@@ -7,8 +7,8 @@
 ; NOT in it: TLS, authentication, a retry of a request that failed, more
 ; than one connection.
 
-package scaly 0.1.0
-package json 0.1.1
+package scaly 0.2.0
+package json 0.2.0
 
 define fhirclient
 {

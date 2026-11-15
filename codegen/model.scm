@@ -133,7 +133,7 @@
 ;
 ;   scaly build " name ".scaly -o build/" name "
 
-package scaly 0.1.0
+package scaly 0.2.0
 package pg 0.2.0
 package fhir 0.1.0
 

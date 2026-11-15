@@ -7,8 +7,8 @@
 ;                             sets this run's resources apart
 ; It prints what failed, or "client: passed" and the number of checks.
 
-package scaly 0.1.0
-package json 0.1.1
+package scaly 0.2.0
+package json 0.2.0
 package fhirclient 0.1.0
 package fireclient 0.1.0
 

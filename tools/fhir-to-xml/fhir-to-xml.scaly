@@ -14,8 +14,8 @@
 ; last characters go where upstream's TrimEnd takes them, and every
 ; resource is active but the eight the model holds for itself.
 
-package scaly 0.1.0
-package json 0.1.1
+package scaly 0.2.0
+package json 0.2.0
 
 use json.Value.JsonValue
 

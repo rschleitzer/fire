@@ -11,9 +11,9 @@
 ; but its operations are written once (fhir/sql) and speak the dialect of
 ; the connection they are given (fhir/Db.scaly).
 
-package scaly 0.1.0
-package http 0.1.0
-package json 0.1.1
+package scaly 0.2.0
+package http 0.2.0
+package json 0.2.0
 package pg 0.2.0
 package sqlite 0.1.0
 package tds 0.1.0

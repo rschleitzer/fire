@@ -62,8 +62,8 @@
 ; The search parameters of " (fhir-name) "'s resources for the package
 ; fhirclient: " name "/Parameters.scaly has a function for each.
 
-package scaly 0.1.0
-package json 0.1.1
+package scaly 0.2.0
+package json 0.2.0
 package fhirclient 0.1.0
 
 define " name "
