@@ -917,9 +917,9 @@ general-practitioner !</screen>
       die Schnittmenge gebildet. Weiter an die Suche gehen die Paare, die keine
       Ketten sind, in ihrer Reihenfolge, und dahinter ein Paar für jede Gruppe:
       der Referenzparameter mit allen Treffern als Wert, durch Kommas getrennt
-      (ein Treffer, dessen ID ein Komma enthält, kann in einem solchen Wert
-      nicht stehen: er wird weggelassen, und streng gelesen führt er zur
-      Ablehnung der Kette),
+      (ein Treffer, dessen ID ein Komma enthält oder am Rand ein
+      Leerzeichen hat, kann in einem solchen Wert nicht stehen: er wird
+      weggelassen, und streng gelesen führt er zur Ablehnung der Kette),
       oder, wenn es keinen Treffer gab, <literal>_id=</literal> ohne Wert, was
       der Builder als eine Bedingung liest, die von nichts erfüllt wird. Eine
       erfundene ID steht dort nie, denn eine Ressource könnte sie haben.</para>
@@ -929,8 +929,9 @@ general-practitioner !</screen>
       Ressource und sammelt die IDs, auf die deren Referenz verweist
       (<function>collect_references</function> entlang dem Pfad aus dem
       <literal>R</literal>-Datensatz). Eine ID wird übernommen, gleich,
-      welche Form sie hat; nur eine leere und eine mit einem Komma werden
-      weggelassen. Aus mehreren
+      welche Form sie hat; nur eine leere, eine mit einem Komma und eine
+      mit einem Leerzeichen am Rand werden weggelassen
+      (<function>unjoinable</function>). Aus mehreren
       umgekehrten Ketten wird die Schnittmenge gebildet. Das Ergebnis
       wird zum <literal>_id</literal> der Paare: die IDs, die übrig sind,
       oder kein Wert. Ein <literal>_id</literal>, das die Anfrage selbst
@@ -1350,7 +1351,9 @@ LIMIT $4 OFFSET $5</programlisting>
         <literal>Patient/a,b</literal> würde deshalb die Patienten
         <literal>a</literal> und <literal>b</literal> nennen. Darum lässt
         <function>reference_line_of</function> eine ID mit einem Komma
-        weg, ebenso eine leere. Beim strengen Lesen hinterlässt die Routine
+        weg, ebenso eine leere – und eine mit einem Leerzeichen am Rand: Es
+        würde beim erneuten Lesen des Werts abgeschnitten, und die ID würde
+        eine andere Ressource nennen. Beim strengen Lesen hinterlässt die Routine
         in der Menge eine Zeile, die nur aus einem Komma besteht, und daran
         erkennt <function>resolve_reverse_chains</function>, dass das
         Kriterium abzulehnen ist: Eine bedingte Interaktion wirkt nicht auf

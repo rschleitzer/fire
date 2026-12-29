@@ -358,13 +358,33 @@ procedure end_transaction(mutable c: ref[DbConn], scope: u64, ok: bool) returns 
 {
     if scope <> 0
         return ok
-    var done false
+    var ended false
     if ok
-        done := c.execute("COMMIT")
+        ended := c.execute("COMMIT")
     else
-        c.execute("ROLLBACK")
+        ended := c.execute("ROLLBACK")
+    if ended
+        release_connection(c)
+    else
+        give_up(c)
+    ok and ended
+}
+
+; Give a connection back on which the BEGIN, COMMIT or ROLLBACK just sent
+; was not carried out (a statement cancelled, a timeout): it may stand in
+; a transaction that is open or aborted, and whatever the next request
+; sent on it would join that transaction or fail, request after request.
+; A connection of PostgreSQL's pool is marked as broken first: the pool
+; closes one that is not open and frees its place, and the server ends
+; what the connection had begun.
+procedure give_up(mutable c: ref[DbConn]) mutable pg_pool, sqlite_thread, tds_pool
+{
+    if c.kind = DATABASE_POSTGRESQL
+    {
+        var p c.pg as ref[PgConn]
+        p.open := false
+    }
     release_connection(c)
-    done
 }
 
 ; Give the connection of an operation that only read back.
@@ -384,7 +404,7 @@ procedure sql_begin() returns u64 mutable pg_pool, sqlite_thread, tds_pool
     var c &held
     if begin(c, 0) = false
     {
-        release_connection(c)
+        give_up(c)
         return 0
     }
     scope_of(c)
@@ -402,7 +422,10 @@ procedure sql_end(scope: u64, commit: bool) returns bool mutable pg_pool, sqlite
         done := c.execute("COMMIT")
     else
         done := c.execute("ROLLBACK")
-    release_connection(c)
+    if done
+        release_connection(c)
+    else
+        give_up(c)
     done
 }
 
@@ -1471,6 +1494,13 @@ procedure bind_parameters(mutable c: ref[DbConn], q: ref[SearchQuery])
 ; what it fails on, FAILED when the database does not answer.
 procedure sql_search(scope: u64, type: Slice[u8], text: Slice[u8], cells: Slice[i64], count: i64, offset: i64, mutable found: ref[Array[u8]], mutable rows: ref[Array[i64]], mutable problem: ref[Array[u8]]) returns StoreResult mutable pg_pool, sqlite_thread, tds_pool
 {
+    ; (the last gate before a statement: a NUL in a key or a value --
+    ; of a request, of a Bundle's entry, of what a chain handed on)
+    if has_byte(text, 0)
+    {
+        put_bytes(problem, "Invalid request: a NUL character (U+0000)")
+        return StoreResult(REFUSED, 0, 0)
+    }
     var q SearchQuery()
     var i: size_t 0
     while i < pair_count(cells)

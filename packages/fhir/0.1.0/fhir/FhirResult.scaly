@@ -175,6 +175,60 @@ procedure write_outcome(mutable out: ref[Array[u8]], severity: Slice[u8], code: 
     out.add(w.bytes())
 }
 
+; Does `text` hold `part`?
+function holds_part(text: Slice[u8], part: Slice[u8]) returns bool
+{
+    var i: size_t 0
+    while i + part.length <= text.length
+    {
+        if text.subslice(i, i + part.length).equals(part)
+            return true
+        i := i + 1
+    }
+    false
+}
+
+; Does a JSON text hold a NUL: the byte itself, or the escape \u0000 in a
+; string? (A backslash escapes what follows it: of two backslashes and
+; u0000 the second is no escape.)
+function json_nul(text: Slice[u8]) returns bool
+{
+    var i: size_t 0
+    while i < text.length
+    {
+        if text[i] = 0
+            return true
+        if text[i] = 92
+        {
+            if i + 5 < text.length and text[i + 1] = 117 and text[i + 2] = 48 and text[i + 3] = 48 and text[i + 4] = 48 and text[i + 5] = 48
+                return true
+            i := i + 1
+        }
+        i := i + 1
+    }
+    false
+}
+
+; Does the request hold a NUL -- U+0000 -- where it could reach a
+; statement: in its target (path and query, as %00 or as the byte), in
+; If-None-Exist, in a form, in any other body (the byte or the escape
+; of JSON: a body is read as JSON whatever its content type says)? A
+; database refuses the byte, and no value of a resource or a search is
+; meant to have it: such a request is answered 400 before a connection
+; is asked for.
+function nul_in_request(req: ref[Request]) returns bool
+{
+    if has_byte(req.target, 0) or holds_part(req.target, "%00")
+        return true
+    let condition req.header("if-none-exist")
+    if has_byte(condition, 0) or holds_part(condition, "%00")
+        return true
+    let kind req.header("content-type")
+    if holds_part(kind, "x-www-form-urlencoded")
+        return has_byte(req.body, 0) or holds_part(req.body, "%00")
+    json_nul(req.body)
+}
+
 ; The answer to a request that failed; nothing of the response may be out.
 procedure send_error(req: ref[Request], mutable res: ref[Response], code: Slice[u8], diagnostics: Slice[u8], status: int)
 {

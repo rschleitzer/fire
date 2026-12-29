@@ -871,8 +871,9 @@ general-practitioner !</screen>
       that go on to the search are those that are no chains, in their
       order, and behind them one pair for each group: the reference
       parameter with all matches as its value, commas between (a match
-      whose id holds a comma cannot stand in such a value: it is left
-      out, and read strictly it refuses the chain), or, when
+      whose id holds a comma or has a blank at its edge cannot stand in
+      such a value: it is left out, and read strictly it refuses the
+      chain), or, when
       nothing matched, <literal>_id=</literal> without a value, which the
       builder reads as a condition nothing meets. It is never a made-up
       id, for an id is one a resource could have.</para>
@@ -882,7 +883,8 @@ general-practitioner !</screen>
       found and collects the ids its reference points to
       (<function>collect_references</function> along the path of the
       <literal>R</literal> record). An id is taken whatever its form; an
-      empty one and one with a comma are left out. Several reverse chains are
+      empty one, one with a comma and one with a blank at its edge are
+      left out (<function>unjoinable</function>). Several reverse chains are
       intersected. The result becomes the <literal>_id</literal> of the
       pairs: the ids that are left, or no value.
       An <literal>_id</literal> the request has itself is dropped for it
@@ -1262,7 +1264,9 @@ LIMIT $4 OFFSET $5</programlisting>
         between, so a stored reference <literal>Patient/a,b</literal>
         would name the Patients <literal>a</literal> and
         <literal>b</literal>. <function>reference_line_of</function>
-        therefore leaves out an id with a comma, as it does an empty one.
+        therefore leaves out an id with a comma, as it does an empty one
+        -- and one with a blank at its edge, which would be trimmed when
+        the value is read again and name another resource.
         Read strictly, it leaves a line in the set that holds a comma
         alone, and <function>resolve_reverse_chains</function> refuses the
         criterion by it: a conditional interaction does not act on the

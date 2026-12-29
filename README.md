@@ -24,7 +24,10 @@ Both servers prepare the statements they send again and again: the Scaly
 server by name, the C# server through its driver (the generator sets
 `Max Auto Prepare` and `No Reset On Close` where the connection string says
 nothing else — before, Npgsql had PostgreSQL parse and plan every query
-anew, and the C# server answered the searches 20 to 35 per cent slower).
+anew, and the C# server answered the searches 20 to 35 per cent slower). The
+price: a statement cancelled while the driver is just preparing it can make
+the next request with the same statement fail with 500, never with another
+one's rows; `Max Auto Prepare=0` in the connection string does without.
 
 | scenario | Scaly req/s | C# req/s | a second | Scaly instructions | C# instructions | fewer |
 |---|---|---|---|---|---|---|
@@ -115,7 +118,7 @@ for the C# server and, for the first, a checkout of
 | | |
 |---|---|
 | `tools/measure.sh both` | pyrtest, 259 black-box tests over HTTP, against each server |
-| `tools/measure.sh turns` | the servers take turns on ONE database: more than 460 requests and 319 writing steps must be answered alike (status, content type, body), and every row either writes must be the same |
+| `tools/measure.sh turns` | the servers take turns on ONE database: more than 460 requests and 327 writing steps must be answered alike (status, content type, body), and every row either writes must be the same |
 | `tools/measure.sh client` | the client's test against each server, and each server's orderly end on SIGTERM |
 | `tools/measure.sh checks` | `tools/checks/`: what the Scaly server alone must hold |
 | `tools/variant-test.sh nohistory`, `tools/upgrade-test.sh` | the same comparison for a changed model, and for a database lifted by upgrade steps |

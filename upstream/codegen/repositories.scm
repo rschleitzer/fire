@@ -2248,6 +2248,8 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
 "    public async Task<(List<"(r-res rn)"> resources, int total)> SearchAsync(
         IQueryCollection queryParams, int count, int offset, bool strict = false)
     {
+        if (NulGate.InQuery(queryParams)) throw new ArgumentException(NulGate.Message);
+
         var whereClauses = new List<""string>();
         var joins = new List<""string>();
         var parameters = new List<""ParamType>();
@@ -3376,13 +3378,18 @@ public static class Db
     // would throw it away). Npgsql's defaults are neither -- every query parsed and planned
     // anew. Nothing here keeps state of a session (SET, temporary tables, locks) that a reset
     // would have to clear.
+    // The price: where the statement the driver is just preparing fails in its Bind -- a cancel
+    // in that moment --, Npgsql keeps it as prepared without knowing what its rows look like,
+    // and the next request that sends the same text on that connection is answered 500. It
+    // never gets another one's rows, and the connection is dropped. Max Auto Prepare=0 in the
+    // connection string does without both.
     public static Npgsql.NpgsqlDataSource PostgreSqlDataSource(string connectionString)
     {
         var given = new DbConnectionStringBuilder { ConnectionString = connectionString };
         var builder = new Npgsql.NpgsqlConnectionStringBuilder(connectionString);
         if (!given.ContainsKey(\"Max Auto Prepare\") && !given.ContainsKey(\"MaxAutoPrepare\"))
             builder.MaxAutoPrepare = 50;
-        if (!given.ContainsKey(\"No Reset On Close\") && !given.ContainsKey(\"NoResetOnClose\"))
+        if (builder.MaxAutoPrepare > 0 && !given.ContainsKey(\"No Reset On Close\") && !given.ContainsKey(\"NoResetOnClose\"))
             builder.NoResetOnClose = true;
         return Npgsql.NpgsqlDataSource.Create(builder.ConnectionString);
     }
@@ -3447,12 +3454,19 @@ public static class Db
         : Name(n);
     private static string Name(int n) => n < Named.Length ? Named[n] : \"@p\" + n;
 
+    // PostgreSQL has no text with a NUL and refuses the statement that brings one -- after it
+    // has parsed it (see PostgreSqlDataSource for what the driver makes of that). A request
+    // with one is refused long before; whatever comes here all the same is not sent.
+    private static object Sendable(object value) => value is string text && text.Contains('\\0')
+        ? throw new ArgumentException(\"Invalid request: a NUL character (U+0000)\")
+        : value;
+
     // The n-th parameter of a command: by its place on PostgreSQL, by its name elsewhere.
     public static void Add(DbCommand cmd, int n, object? value)
     {
         switch (Kind)
         {
-            case DbKind.PostgreSql: ((Npgsql.NpgsqlCommand)cmd).Parameters.AddWithValue(value!); break;
+            case DbKind.PostgreSql: ((Npgsql.NpgsqlCommand)cmd).Parameters.AddWithValue(Sendable(value!)); break;
             case DbKind.SqlServer: ((Microsoft.Data.SqlClient.SqlCommand)cmd).Parameters.AddWithValue(Name(n), value); break;
             default: ((Microsoft.Data.Sqlite.SqliteCommand)cmd).Parameters.AddWithValue(Name(n), value); break;
         }
@@ -3470,7 +3484,7 @@ public static class Db
 
     public static DbParameter Param(int index, object value) => Kind switch
     {
-        DbKind.PostgreSql => new Npgsql.NpgsqlParameter { Value = value },
+        DbKind.PostgreSql => new Npgsql.NpgsqlParameter { Value = Sendable(value) },
         DbKind.SqlServer => new Microsoft.Data.SqlClient.SqlParameter(Name(index), value),
         _ => new Microsoft.Data.Sqlite.SqliteParameter(Name(index), value)
     };

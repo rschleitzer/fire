@@ -162,6 +162,9 @@ procedure process_entry(scope: u64, entry: JsonValue, base: Slice[u8], mutable e
         return error_entry(e, "400", "Entry missing method or url")
     let method request.get("method").text()
     let url request.get("url").text()
+    ; (a NUL written as %00 is one once the address is read)
+    if holds_part(url, "%00") or (request.get("ifNoneExist").is_text() and holds_part(request.get("ifNoneExist").text(), "%00")) or (request.get("ifMatch").is_text() and holds_part(request.get("ifMatch").text(), "%00"))
+        return error_entry(e, "400", "Invalid request: a NUL character (U+0000)")
     var question: size_t 0
     while question < url.length and url[question] <> 63
         question := question + 1
@@ -436,6 +439,8 @@ procedure searchset_entry(scope: u64, entry: JsonValue, base: Slice[u8], mutable
 ; POST /fire
 procedure bundle_post(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let parsed JsonValue.parse(req.body)
     if parsed.ok() = false or parsed.value.is_object() = false
         return send_error(req, res, "invalid", "Invalid JSON", 400)

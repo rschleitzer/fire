@@ -1112,6 +1112,21 @@ hello</screen>
         Skript sendet auf jedem der beiden Wege eine Ressource eines anderen
         Typs, eine ohne Typ und eine mit einer anderen ID und prüft
         hinterher, dass nichts gespeichert wurde.</para>
+      <para>Jeder Handler, der bis zu einer Anweisung gelangt, beginnt mit
+        denselben zwei Zeilen: <function>nul_in_request</function>
+        (<filename>packages/fhir/0.1.0/fhir/FhirResult.scaly</filename>)
+        sucht nach einem NUL-Zeichen, U+0000, in der Adresse der Anfrage, in
+        <literal>If-None-Exist</literal>, in einem Formular und in einem
+        JSON-Rumpf, und der Handler antwortet mit 400, bevor eine
+        Verbindung angefordert wird. PostgreSQL nimmt ein solches
+        Zeichen in keinem Text an, und in keinem Wert einer Ressource oder
+        einer Suche ist eines vorgesehen. Auch ein neuer Handler beginnt so.
+        <function>process_entry</function> tut dasselbe für die Adresse
+        eines Eintrags eines Bundles, <function>sql_search</function> lehnt als
+        letzte Schranke vor einer Anweisung Paare mit einem NUL-Zeichen
+        ab, und eine Datei mit Anfangsdaten, die eines enthält, wird
+        übergangen. Das sichert
+        <filename>tools/checks/small.sh</filename>.</para>
     </section>
 
     <section xml:id="dev-interactions-rollback">

@@ -272,6 +272,17 @@ DELETE Patient/zz{S}-form?_format=xml
 GET Patient/zz{S}-form?_format=xml
 GET Patient/zz{S}-form?_format=html
 
+# A NUL, as its escape in a body or as %00, is refused before anything is
+# written; the text u0000 behind a backslash of its own is a text.
+PUT Patient/zz{S}-nul steps/patient-nul.json
+GET Patient/zz{S}-nul
+PUT Patient/zz{S}-nul steps/patient-nul-text.json
+PATCH Patient/zz{S}-nul steps/patch/nul.json
+PUT Patient/_history/zz{S}-nul steps/patient-nul.json
+POST Patient steps/patient-nul-text.json | If-None-Exist: family=%00
+DELETE Patient?family=%00
+GET Patient/zz{S}-nul/_history
+
 # The criteria of a conditional write: every one must narrow what it is
 # carried out on. What cannot be applied is refused, and nothing is written;
 # a chain, a reverse chain and a composite are applied.

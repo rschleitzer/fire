@@ -503,7 +503,7 @@ b1|1|Hello, fire!</screen>
       for this book, one on SQLite and one on PostgreSQL, passed: a
       Patient went through four turns, the 223 rows of the search tables
       were equal, more than 460 searches, histories and Bundles were
-      answered the same by both servers, and so were 319 writing steps.
+      answered the same by both servers, and so were 327 writing steps.
       It was not run on SQL Server. <xref linkend="dev-testing"/> describes the test,
       and <xref linkend="user-measuring"/> the measuring as a
       whole. Where the Scaly server does something only because the C#

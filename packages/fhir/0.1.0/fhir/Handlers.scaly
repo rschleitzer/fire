@@ -124,6 +124,9 @@ procedure record_provenance(req: ref[Request], content: Slice[u8]) mutable pg_po
     let field trim(req.header("x-provenance"))
     if field.length = 0 or known_type("Provenance") = false
         return
+    ; (a NUL in it: as a field that is no JSON object, passed over)
+    if json_nul(field)
+        return
     let given JsonValue.parse(field)
     let written JsonValue.parse(content)
     if given.ok() = false or given.value.is_object() = false or written.ok() = false
@@ -234,6 +237,8 @@ function has_field(req: ref[Request], lname: Slice[u8]) returns bool
 ; POST /fire/<type>
 procedure resource_post(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     let parsed JsonValue.parse(req.body)
     if parsed.ok() = false or parsed.value.is_object() = false
@@ -313,6 +318,8 @@ procedure resource_post(req: ref[Request], mutable res: ref[Response]) mutable p
 ; GET /fire/<type>/{id}
 procedure resource_read(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     let id req.param("id")
     var content Array[u8]()
@@ -340,6 +347,8 @@ procedure resource_read(req: ref[Request], mutable res: ref[Response]) mutable p
 ; GET /fire/<type>/{id}/_history/{vid}
 procedure resource_vread(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     let id req.param("id")
     let vid req.param("vid")
@@ -387,6 +396,8 @@ function valid_id(id: Slice[u8]) returns bool
 ; PUT /fire/<type>/{id}
 procedure resource_put(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     let id req.param("id")
     if valid_id(id) = false
@@ -464,6 +475,8 @@ procedure resource_put(req: ref[Request], mutable res: ref[Response]) mutable pg
 ; that is no base64) is the unexpected error here too.
 procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     if req.query.length = 0
         return send_error(req, res, "invalid", "Conditional update requires search parameters", 400)
@@ -557,6 +570,8 @@ procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]
 ; or with one the search cannot apply, nothing is deleted.
 procedure resource_remove_conditional(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     if req.query.length = 0
         return send_error(req, res, "invalid", "Conditional delete requires search parameters", 400)
@@ -672,6 +687,8 @@ procedure put_relaxed(mutable out: ref[Array[u8]], s: Slice[u8])
 ; among the resources the parameter finds, as a plain JSON array.
 procedure resource_autocomplete_get(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     var text Array[u8]()
     var cells Array[i64]()
@@ -743,6 +760,8 @@ procedure resource_autocomplete_get(req: ref[Request], mutable res: ref[Response
 ; there, or that never was, is not found.
 procedure resource_undelete(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     let id req.param("id")
     var content Array[u8]()
@@ -789,6 +808,8 @@ procedure undelete(type: Slice[u8], id: Slice[u8], mutable content: ref[Array[u8
 ; is the one named and not the only one.
 procedure resource_rollback_post(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     let id req.param("id")
     let vid req.param("vid")
@@ -830,6 +851,8 @@ procedure resource_rollback_post(req: ref[Request], mutable res: ref[Response]) 
 ; answer is empty.
 procedure resource_import(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     let id req.param("id")
     if valid_id(id) = false
@@ -874,6 +897,8 @@ procedure resource_import(req: ref[Request], mutable res: ref[Response]) mutable
 ; DELETE /fire/<type>/{id}
 procedure resource_remove(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     let id req.param("id")
     let status resource_delete(0, type, id)
@@ -887,7 +912,11 @@ procedure resource_remove(req: ref[Request], mutable res: ref[Response]) mutable
 
 ; POST /fire/<type>/{id}
 procedure resource_post_instance(req: ref[Request], mutable res: ref[Response])
+{
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     send_error(req, res, "invalid", "POST to instance endpoint is not allowed", 405)
+}
 
 ; One link of a bundle: relation and url.
 procedure bundle_link(mutable w: ref[JsonWriter], relation: Slice[u8], url: Slice[u8])
@@ -941,6 +970,8 @@ procedure page_links(mutable w: ref[JsonWriter], address: Slice[u8], asked: Slic
 ; versions as a history Bundle.
 procedure resource_history_get(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type type_of(req)
     let id req.param("id")
     var text Array[u8]()
@@ -1190,6 +1221,8 @@ procedure search(req: ref[Request], mutable res: ref[Response], text: Slice[u8],
 ; GET /fire/<type>?...
 procedure resource_search_get(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     var text Array[u8]()
     var cells Array[i64]()
     parse_pairs(req.query, &text, &cells)
@@ -1200,6 +1233,8 @@ procedure resource_search_get(req: ref[Request], mutable res: ref[Response]) mut
 ; query string.
 procedure resource_search_post(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     var text Array[u8]()
     var cells Array[i64]()
     parse_pairs(req.body, &text, &cells)

@@ -637,7 +637,8 @@ Patient?_has:Observation:subject:value-quantity=bogus =&gt; 400 Invalid value 'b
           takes, such as <literal>old_1</literal> in a database an older
           server wrote, is found as well. A reference that is an id
           alone, without a type before it, names nothing, and neither
-          does one with an empty id or with a comma in its id.</para>
+          does one with an empty id, with a comma in its id or with a
+          blank at the edge of its id.</para>
       </listitem>
       <listitem>
         <para>Like a chain, it looks at ten thousand resources of the type

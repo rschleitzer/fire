@@ -1,0 +1,1 @@
+{"resourceType":"Bundle","type":"transaction","entry":[{"request":{"method":"GET","url":"Patient?family=%00"}}]}

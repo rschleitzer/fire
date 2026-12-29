@@ -54,6 +54,8 @@ procedure put_instant(mutable out: ref[Array[u8]], value: Slice[u8])
 ; GET and POST /purgeschema/{type}[?before=<instant>]
 procedure purge(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type req.param("type")
     if known_type(type) = false
         return send_nothing(res)
@@ -98,6 +100,8 @@ procedure unknown_type(req: ref[Request], mutable res: ref[Response], type: Slic
 ; type the server does not store is refused.
 procedure undelete_all(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let type req.param("type")
     if known_type(type) = false
         return unknown_type(req, res, type)
@@ -129,6 +133,8 @@ procedure undelete_all(req: ref[Request], mutable res: ref[Response]) mutable pg
 ; GET /admin/indexes/create and /admin/indexes/drop
 procedure indexes_create(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     if database_indexes(true) = false
         return send_unavailable(req, res)
     send_information(req, res, "Indexes created")
@@ -136,6 +142,8 @@ procedure indexes_create(req: ref[Request], mutable res: ref[Response]) mutable 
 
 procedure indexes_drop(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     if database_indexes(false) = false
         return send_unavailable(req, res)
     send_information(req, res, "Indexes dropped")
@@ -186,14 +194,24 @@ procedure search_table_route(req: ref[Request], mutable res: ref[Response], crea
 }
 
 procedure create_search(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
+{
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     search_table_route(req, res, true)
+}
 
 procedure drop_search(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
+{
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     search_table_route(req, res, false)
+}
 
 ; GET /admin/seed: the seed data put in again.
 procedure seed(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     var totals Array[i64]()
     if seed_load(0, "", &totals) = false
         return send_information(req, res, "No seed data loaded: there is no seed directory")
@@ -205,6 +223,8 @@ procedure seed(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, s
 ; ReseedSecret, and for the one who knows it.
 procedure reseed(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     let configured setting("ReseedSecret")
     if configured.length = 0 or configured.equals(req.param("secret")) = false
         return send_nothing(res)

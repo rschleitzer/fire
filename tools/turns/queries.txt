@@ -213,6 +213,19 @@ POST Patient/_search?_count=1 gender=male
 BUNDLE batch-read.json
 BUNDLE batch-chains.json
 BUNDLE batch-refused.json
+BUNDLE batch-nul.json
+BUNDLE transaction-nul.json
+BUNDLE nul.json
+GET Patient?family=%00
+GET Patient?fam%00ily=x
+GET Patient?_sort=%00
+GET Patient?general-practitioner.family=a%00b
+GET Patient?_has:Observation:subject:code=%00
+GET Observation?code-value-quantity=8867-4$%00
+GET Patient?family=%2500
+GET Patient/p1?_format=%00
+POST Patient/_search family=%00
+POST Patient/_search family=%2500
 BUNDLE transaction-fails.json
 BUNDLE transaction-invalid.json
 BUNDLE transaction-mismatch.json

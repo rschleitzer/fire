@@ -1394,7 +1394,8 @@ namespace " (project-name) ".Handlers;
     {
         // Handle X-Provenance header
         var xProv = ctx.Request.Headers[\"X-Provenance\"].FirstOrDefault();
-        if (xProv != null)
+        // (one that holds a NUL is as good as malformed)
+        if (xProv != null && !NulGate.InJson(xProv))
         {
             try
             {

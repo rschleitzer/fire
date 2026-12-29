@@ -180,6 +180,10 @@ is "a search by the reference with a comma finds nobody" 0 "$(total 'Patient?_ha
 is "DELETE by a reverse chain over a reference to a version" 204 "$(status DELETE 'Patient?_has:Observation:subject:code=x3')"
 is "deletes the one it names" 410 "$(status GET Patient/p2)"
 is "and nobody else" 3 "$(patients)"
+put Observation/x4 '{"resourceType":"Observation","id":"x4","status":"final","code":{"coding":[{"code":"x4"}]},"subject":{"reference":"Patient/ p4"}}' > /dev/null
+is "DELETE by a reverse chain over a reference with a blank before its id is refused" 400 "$(status DELETE 'Patient?_has:Observation:subject:code=x4')"
+is "and deletes nobody" 3 "$(patients)"
+is "a search by it finds nobody" 0 "$(total 'Patient?_has:Observation:subject:code=x4')"
 
 # --- a search takes _format and _pretty for what they are, and a page
 # before the first is the first

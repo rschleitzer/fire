@@ -97,6 +97,11 @@ procedure seed_load(scope: u64, only: Slice[u8], mutable totals: ref[Array[i64]]
         let name names.as_slice().subslice(cells[which * 2] as size_t, (cells[which * 2] + cells[which * 2 + 1]) as size_t)
         let path "`dir`/`String(name.data as pointer[const_char], name.length)`"
         let text File.read_to_string(path)
+        if json_nul(text.as_slice())
+        {
+            Console.println("Seed data: `path` holds a NUL character (U+0000), nothing of it goes in.")
+            continue
+        }
         let parsed JsonValue.parse(text.as_slice())
         if parsed.ok() = false or parsed.value.is_object() = false
         {

@@ -540,7 +540,7 @@ b1|1|Hello, fire!</screen>
       Docker. Zwei Läufe für dieses Buch, einer mit SQLite und einer mit
       PostgreSQL, sind gelungen: Ein Patient ging durch vier Züge, die 223
       Zeilen der Suchtabellen waren gleich, mehr als 460 Suchen, Historien
-      und Bundles beantworteten beide Server gleich, und ebenso 319
+      und Bundles beantworteten beide Server gleich, und ebenso 327
       schreibende Schritte. Mit SQL Server wurde der Test nicht ausgeführt.
       Beschrieben ist der Test in <xref linkend="dev-testing"/>, das Messen
       insgesamt in <xref linkend="user-measuring"/>. Manches tut der

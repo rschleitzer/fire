@@ -929,6 +929,22 @@ birthdate|0|berta|1980-05-17 00:00:00|1980-05-17 23:59:59.999</screen>
         Typ <literal>transaction</literal>
         (<filename>packages/fhir/0.1.0/fhir/Bundle.scaly</filename>) und
         ein Upgrade-Schritt.</para>
+      <para>Wird das <literal>BEGIN</literal>, das
+        <literal>COMMIT</literal> oder das <literal>ROLLBACK</literal>
+        selbst nicht ausgeführt – die Anweisung wurde abgebrochen oder
+        lief in eine Zeitüberschreitung –, dann kann die Verbindung noch
+        in einer Transaktion stehen, einer offenen oder einer
+        abgebrochenen, und jede Anweisung, die eine spätere Anfrage über
+        sie sendet, würde in diese Transaktion geraten oder scheitern.
+        <function>end_transaction</function>,
+        <function>sql_end</function> und <function>sql_begin</function>
+        geben eine solche Verbindung deshalb über
+        <function>give_up</function> zurück. Diese Prozedur kennzeichnet
+        eine Verbindung aus dem Pool von PostgreSQL als unbrauchbar: Der
+        Pool schließt sie und gibt ihren Platz frei, und der Server
+        beendet, was die Verbindung begonnen hatte. Keine Prüfung sichert
+        das: Dazu müssen Anweisungen von außen abgebrochen werden,
+        während der Server unter Last steht.</para>
     </section>
 
     <section xml:id="dev-storage-search-rows">

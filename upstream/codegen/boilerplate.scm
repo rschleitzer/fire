@@ -12,6 +12,7 @@
         (boilerplate-json-patcher)
         (boilerplate-fhir-validator)
         (boilerplate-fhir-date-helper)
+        (boilerplate-nul-gate)
         (boilerplate-program-cs)
         (boilerplate-database-cs)
         (database-providers)
@@ -730,6 +731,73 @@ internal static class FhirDateHelper
 }
 ")))
 
+; --- NulGate.cs ---
+
+(define (boilerplate-nul-gate)
+    (file "NulGate.cs" ($
+"namespace " (project-name) ";
+
+// U+0000 never reaches a statement: PostgreSQL refuses the byte, and a connection on which it
+// did is of doubtful use. Whatever holds one is refused before a connection is asked for.
+internal static class NulGate
+{
+    public const string Message = \"Invalid request: a NUL character (U+0000)\";
+
+    // In a text that is still encoded as an address is (the query, If-None-Exist).
+    public static bool InEncoded(string? text) =>
+        text != null && (text.Contains('\\0') || text.Contains(\"%00\", StringComparison.Ordinal));
+
+    // In what was decoded: the parameters of a search.
+    public static bool InQuery(IQueryCollection query) =>
+        query.Any(p => p.Key.Contains('\\0') || p.Value.Any(v => v != null && v.Contains('\\0')));
+
+    // In JSON: the byte itself, or its escape (a backslash behind a backslash begins none).
+    public static bool InJson(ReadOnlySpan<""byte> json)
+    {
+        if (json.Contains((byte)0)) return true;
+        for (var at = json.IndexOf((byte)'\\\\'); at >= 0; at = json.IndexOf((byte)'\\\\'))
+        {
+            if (json[(at + 1)..].StartsWith(\"u0000\"u8)) return true;
+            json = json[Math.Min(at + 2, json.Length)..];
+        }
+        return false;
+    }
+
+    public static bool InJson(string json) => InJson(System.Text.Encoding.UTF8.GetBytes(json));
+
+    // In a request: its address, its If-None-Exist, its form or its JSON. The body is read here
+    // and stands for its readers again. (A Binary under a content type of its own is no JSON:
+    // it is its reader's to refuse.)
+    public static async Task<""bool> InRequestAsync(HttpRequest request)
+    {
+        if (InEncoded(request.QueryString.Value) || request.Path.Value?.Contains('\\0') == true ||
+            request.Headers[\"If-None-Exist\"].Any(InEncoded))
+            return true;
+        if (!HttpMethods.IsPost(request.Method) && !HttpMethods.IsPut(request.Method) && !HttpMethods.IsPatch(request.Method))
+            return false;
+
+        var type = request.ContentType ?? \"\";
+        var isForm = type.StartsWith(\"application/x-www-form-urlencoded\", StringComparison.OrdinalIgnoreCase);
+        var body = new MemoryStream();
+        try { await request.Body.CopyToAsync(body, request.HttpContext.RequestAborted); }
+        catch (IOException) when (!isForm)
+        {
+            // (too long, or cut off: no JSON for whoever reads it)
+            request.Body = Stream.Null;
+            return false;
+        }
+        body.Position = 0;
+        request.Body = body;
+        var bytes = body.GetBuffer().AsSpan(0, (int)body.Length);
+        if (isForm) return bytes.Contains((byte)0) || bytes.IndexOf(\"%00\"u8) >= 0;
+        if (bytes.Contains((byte)0) && !type.Contains(\"json\", StringComparison.OrdinalIgnoreCase) &&
+            request.Path.Value!.Split('/').Contains(\"Binary\"))
+            return false;
+        return InJson(bytes);
+    }
+}
+")))
+
 ; --- Program.cs ---
 ; Has variance: routes for each active resource
 
@@ -880,6 +948,13 @@ app.Use(async (ctx, next) =>
         ctx.Response.Clear();
         await FhirResult.Error(ctx, \"error\", code, diagnostics, status).ExecuteAsync(ctx);
     }
+});
+app.Use(async (ctx, next) =>
+{
+    if (await NulGate.InRequestAsync(ctx.Request))
+        await FhirResult.Error(ctx, \"error\", \"invalid\", NulGate.Message, 400).ExecuteAsync(ctx);
+    else
+        await next();
 });
 app.UseDefaultFiles();
 app.UseStaticFiles();
@@ -1265,7 +1340,9 @@ public static class SeedDataLoader
         foreach (var file in Directory.GetFiles(path, \"*.json\").OrderBy(f => f))
         {
             JsonNode? node;
-            try { node = JsonNode.Parse(await File.ReadAllTextAsync(file)); }
+            var text = await File.ReadAllTextAsync(file);
+            if (NulGate.InJson(text)) { Refuse(file, ref totals); continue; }
+            try { node = JsonNode.Parse(text); }
             catch { continue; }
             if (node == null || node[\"resourceType\"]?.GetValue<""string>() != \"Bundle\") continue;
             var bundle = node.AsObject();
@@ -1292,7 +1369,9 @@ public static class SeedDataLoader
         foreach (var file in Directory.GetFiles(path, \"*.json\").OrderBy(f => f))
         {
             JsonNode? node;
-            try { node = JsonNode.Parse(await File.ReadAllTextAsync(file)); }
+            var text = await File.ReadAllTextAsync(file);
+            if (NulGate.InJson(text)) { Refuse(file, ref totals); continue; }
+            try { node = JsonNode.Parse(text); }
             catch { continue; }
             // Skip upgrade bundles (transaction/batch); they are applied explicitly
             // by version steps, not by the searchset reseed path.
@@ -1329,7 +1408,9 @@ public static class SeedDataLoader
         }
 
         var baseUrl = services.GetService<""IConfiguration>()?[\"externalUrl\"] ?? \"\";
-        var node = JsonNode.Parse(await File.ReadAllTextAsync(file));
+        var text = await File.ReadAllTextAsync(file);
+        if (NulGate.InJson(text)) { Refuse(file, ref totals); return totals; }
+        var node = JsonNode.Parse(text);
         if (node == null || node[\"resourceType\"]?.GetValue<""string>() != \"Bundle\")
             throw new InvalidDataException($\"Upgrade bundle '{fileName}' is not a FHIR Bundle.\");
         var bundle = node.AsObject();
@@ -1338,6 +1419,13 @@ public static class SeedDataLoader
             bundle[\"type\"] = \"transaction\";
         Tally(await BundleHandler.ProcessBundleObject(bundle, baseUrl, services), ref totals);
         return totals;
+    }
+
+    // A file that holds a NUL counts as one that failed, and nothing of it is stored.
+    private static void Refuse(string file, ref (int created, int updated, int failed) totals)
+    {
+        Console.Error.WriteLine($\"Seed file '{file}' is not loaded: it holds a NUL character (U+0000).\");
+        totals.failed++;
     }
 
     private static void Tally(JsonObject responseBundle, ref (int created, int updated, int failed) totals)
@@ -1558,6 +1646,9 @@ public static class BundleHandler
         var url = request[\"url\"]?.GetValue<""string>();
         if (method == null || url == null)
             return MakeErrorResponse(\"400\", \"Entry missing method or url\");
+        foreach (var name in new[] { \"url\", \"ifNoneExist\", \"ifMatch\" })
+            if (request[name] is JsonValue encoded && encoded.TryGetValue<""string>(out var text) && NulGate.InEncoded(text))
+                return MakeErrorResponse(\"400\", NulGate.Message);
 
         var urlParts = url.Split('?', 2);
         var pathPart = urlParts[0];
@@ -2153,9 +2244,8 @@ public static class SearchHelper
                         var (contents, ids, total) = await SearchAsync(sp, targetType, targetQC, Resolved, 0, strict);
                         RequireWhole(strict, chainKey, total);
                         searched = true;
-                        // (joined with commas as well: an id that holds one would name others)
                         foreach (var id in ids)
-                            if (!id.Contains(',')) chainRefValues.Add($\"{targetType}/{id}\");
+                            if (IsListable(id)) chainRefValues.Add($\"{targetType}/{id}\");
                             else if (strict) throw new CriterionException(chainKey);
                     }
                     catch (UnknownSearchParameterException e) when (explicitTargetType == null)
@@ -2242,8 +2332,13 @@ public static class SearchHelper
         return resultIds;
     }
 
-    // The ids the references name, whatever their form. The ids are joined with commas: one
-    // that holds a comma would name others, and is left out (false: there was one).
+    // Whether an id can stand in the list of ids a chain hands on: the list is joined with
+    // commas, and split at them and trimmed again -- an id with a comma, or a blank at its edge,
+    // would name others.
+    private static bool IsListable(string id) => !id.Contains(',') && id == id.Trim();
+
+    // The ids the references name, whatever their form. One that cannot be listed is left out
+    // (false: there was one).
     private static bool ExtractReferenceIds(JsonNode content, string propertyName, HashSet<""string> ids, string? only = null)
     {
         var nodes = new List<""JsonNode?> { content };
@@ -2269,8 +2364,8 @@ public static class SearchHelper
             if (refStr == null || !refStr.Contains('/')) continue;
             var (type, id) = ReferenceTarget(refStr);
             if (id == \"\" || (only != null && (type != only || !IsRelative(refStr)))) continue;
-            if (id.Contains(',')) whole = false;
-            else ids.Add(id);
+            if (IsListable(id)) ids.Add(id);
+            else whole = false;
         }
         return whole;
     }

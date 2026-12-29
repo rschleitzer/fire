@@ -1052,6 +1052,20 @@ hello</screen>
         the two a resource of another type, one without a type and one
         with another id, and asks afterwards that nothing was
         stored.</para>
+      <para>Every handler that reaches a statement begins with the same
+        two lines: <function>nul_in_request</function>
+        (<filename>packages/fhir/0.1.0/fhir/FhirResult.scaly</filename>)
+        looks for a NUL character, U+0000, in the target of the request,
+        in <literal>If-None-Exist</literal>, in a form and in a JSON
+        body, and the handler answers 400 before a connection is asked
+        for. PostgreSQL takes no such character in a text, and no value
+        of a resource or of a search is meant to hold one. A new handler
+        begins so too. <function>process_entry</function> does the same
+        for the address of a Bundle's entry,
+        <function>sql_search</function> refuses pairs with a NUL as the
+        last gate before a statement, and a file of seed data that holds
+        one is passed over. <filename>tools/checks/small.sh</filename>
+        holds it.</para>
     </section>
 
     <section xml:id="dev-interactions-rollback">

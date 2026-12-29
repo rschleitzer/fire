@@ -180,6 +180,8 @@ procedure history_order(mutable order: ref[Array[i64]], keys: Slice[i64])
 
 procedure system_history(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
     var text Array[u8]()
     var cells Array[i64]()
     parse_pairs(req.query, &text, &cells)

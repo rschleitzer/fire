@@ -93,6 +93,12 @@ procedure joined_cell(mutable text: ref[Array[u8]], mutable cells: ref[Array[i64
     close_cell(text, cells)
 }
 
+; Can an id not stand in a list joined with commas? One that holds a
+; comma names two there, and one with a blank at its edge is trimmed
+; when the list is read again and names another.
+function unjoinable(id: Slice[u8]) returns bool
+    has_byte(id, 44) or trimmed(id).length <> id.length or blank_at(id, 0) > 0 or blank_before_end(id)
+
 ; The reference of a node as a line of set, once, read by its LAST parts
 ; as the index reads it (Search.reference_cells): type/id -- the base of
 ; an absolute URL and a version behind /_history/ left out --, or, with
@@ -143,7 +149,7 @@ procedure reference_line_of(mutable set: ref[Array[u8]], reference: JsonValue, i
     ; no PUT takes today) -- but for an empty one, which names nothing,
     ; and one with a comma, which the list joined with commas cannot
     ; carry: strictly that is said (the line ","), not passed over
-    if ids and (line.length = 0 or has_byte(line, 44))
+    if ids and (line.length = 0 or unjoinable(line))
     {
         if only.length > 0 and line.length > 0 and has_line(set.as_slice(), ",") = false
         {
@@ -375,7 +381,7 @@ procedure resolve_chains(scope: u64, strict: bool, type: Slice[u8], text: Slice[
                     ; (a resource whose id holds a comma -- an older
                     ; server stored such -- cannot be handed on in a list
                     ; joined with commas: left out, strictly refused)
-                    if has_byte(found.as_slice().subslice(rows[r * 4] as size_t, (rows[r * 4] + rows[r * 4 + 1]) as size_t), 44)
+                    if unjoinable(found.as_slice().subslice(rows[r * 4] as size_t, (rows[r * 4] + rows[r * 4 + 1]) as size_t))
                     {
                         if strict
                             return refuse_chain(key, problem)
