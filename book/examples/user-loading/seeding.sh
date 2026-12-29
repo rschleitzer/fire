@@ -31,7 +31,7 @@ echo '== after the first start'
 cat fire.log
 rows
 echo '== loaded again'
-fire_curl "http://localhost:$FIRE_PORT/admin/seed"
+fire_curl -X POST "http://localhost:$FIRE_PORT/admin/seed"
 echo
 rows
 fire_stop
@@ -41,7 +41,7 @@ echo '== after a second start'
 cat fire.log
 rows
 echo '== reseed, no secret set'
-fire_curl -o /dev/null -w '%{http_code}\n' "http://localhost:$FIRE_PORT/admin/abc/reseed/Practitioner"
+fire_curl -o /dev/null -w '%{http_code}\n' -X POST "http://localhost:$FIRE_PORT/admin/abc/reseed/Practitioner"
 fire_stop
 echo '== reseed, with the secret abc'
 ReseedSecret=abc
@@ -50,8 +50,8 @@ fire_start
 fire_curl -o /dev/null -X PUT -H 'Content-Type: application/fhir+json' \
   -d '{"resourceType":"Practitioner","id":"mine"}' "http://localhost:$FIRE_PORT/fire/Practitioner/mine"
 rows
-fire_curl -o /dev/null -w '%{http_code}\n' "http://localhost:$FIRE_PORT/admin/xyz/reseed/Practitioner"
-fire_curl "http://localhost:$FIRE_PORT/admin/abc/reseed/Practitioner"
+fire_curl -o /dev/null -w '%{http_code}\n' -X POST "http://localhost:$FIRE_PORT/admin/xyz/reseed/Practitioner"
+fire_curl -X POST "http://localhost:$FIRE_PORT/admin/abc/reseed/Practitioner"
 echo
 rows
 sqlite3 fire.db "SELECT count(*) FROM Practitioner_resource_history"

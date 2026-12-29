@@ -4,8 +4,9 @@
     daraus gebauten Programm und einer Datenbank. Dieses Kapitel handelt
     von dem, was sie nach dem ersten Start ändert: von neueren Quellen und
     davon, was ein neuerer Server mit einer Datenbank tut, die ein älterer
-    geschrieben hat; vom Scaly-Server mit der Datenbank des C#-Servers und
-    vom Weg zurück; von einem neueren Modell; und davon, was zu löschen
+    geschrieben hat; von dem, was ein Skript oder eine Seite, die den
+    Server aufruft, vielleicht ändern muss; vom Scaly-Server mit der
+    Datenbank des C#-Servers und vom Weg zurück; von einem neueren Modell; und davon, was zu löschen
     ist, wenn fire entfernt werden soll.</para>
 
   <section xml:id="install-updating-newer">
@@ -37,6 +38,38 @@ scaly build server/fire.scaly -o server/build/fire</programlisting>
       Datenbank (<xref linkend="install-databases"/>): Dieser Start ist der
       einzige Zeitpunkt, zu dem ein Server von sich aus ein Schema
       ändert.</para>
+  </section>
+
+  <section xml:id="install-updating-callers">
+    <title>Skripte, Jobs und Seiten, die Daten ändern</title>
+    <para><indexterm><primary>Aktualisieren von fire</primary></indexterm><indexterm><primary>Wartungsrouten</primary></indexterm>Zweierlei,
+      was einen Server aufruft, kann mit einem älteren fire funktionieren
+      und mit diesem nicht.</para>
+    <para>Ein Skript oder ein zeitgesteuerter Job, der eine Adresse
+      unter <uri>/admin</uri> oder <uri>/purgeschema</uri> mit GET
+      aufruft. Ein älterer Server führte das aus; dieser antwortet mit 405
+      und tut <emphasis>nichts</emphasis>: Nichts wird endgültig gelöscht,
+      kein Index wird angelegt, keine Anfangsdaten werden geladen. Senden
+      Sie ein POST, ohne Rumpf:</para>
+    <programlisting language="sh">curl -f -X POST http://localhost:5080/purgeschema/Patient</programlisting>
+    <para><command>curl</command> für sich gibt die Ablehnung aus und endet
+      mit Status 0; ein Job macht dann weiter, als wäre alles in
+      Ordnung. Mit der Option <option>-f</option> endet es mit Status 22
+      und meldet <literal>The requested URL returned error: 405</literal>
+      (die Adresse antwortete mit dem Fehler 405). Ein älterer Server nimmt
+      das POST nur beim endgültigen Löschen an und beantwortet es bei den
+      anderen mit 405; aktualisieren Sie also zuerst den Server und mit ihm
+      seine Skripte.</para>
+    <para>Eine Seite eines anderen Ursprungs, die schreibt: eine Anwendung
+      im Browser, deren Adresse einen anderen Host oder einen anderen Port
+      hat als die des Servers. Ihre Änderungen werden mit 403 beantwortet,
+      bis die Einstellung <envar>Origins</envar> ihren Ursprung nennt
+      (<xref linkend="install-configuring-origins"/>). Das betrifft vor
+      allem den C#-Server, in dessen Datei mit Einstellungen
+      <literal>"Origins": ["*"]</literal> steht: Lesen darf weiterhin jede
+      Seite, und eine, die schreibt, wird neben dem <literal>*</literal>
+      genannt, in der Umgebung als <envar>Origins__1</envar>. Ein Programm,
+      das kein Browser ist, braucht keine Änderung.</para>
   </section>
 
   <section xml:id="install-updating-version">
@@ -254,6 +287,15 @@ The upgrade to 5.0.1 failed.</screen>
           Antworten mit <literal>https</literal>. Der Scaly-Server liest sie
           nicht, und seine Adressen beginnen mit <literal>http</literal>
           (<xref linkend="install-configuring-front"/>).</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary><envar>Origins</envar></primary></indexterm>Die
+          Einstellung <envar>Origins</envar> sagt dem C#-Server zweierlei:
+          die Seiten welcher Ursprünge in einem Browser seine Antworten
+          lesen dürfen (<literal>*</literal>, die Vorgabe, steht für alle)
+          und welche Daten ändern dürfen. Der Scaly-Server entnimmt ihr nur
+          das Zweite: Er lässt keine Seite eines anderen Ursprungs lesen
+          (<xref linkend="install-configuring-origins"/>).</para>
       </listitem>
       <listitem>
         <para>Upgrade-Schritte, die ein Bundle anwenden oder eine

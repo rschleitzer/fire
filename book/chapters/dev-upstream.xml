@@ -291,7 +291,9 @@ dazzle -t sgml -d codegen/documentation.dsl documentation/fire.xml</programlisti
             the settings, <literal>Program.cs</literal>,
             <literal>Database.cs</literal>, the writing of XML, JSON
             Patch, the validator's frame, the loading of seed
-            data, the helpers of search, and the handlers for a Bundle,
+            data, the helpers of search,
+            <literal>OriginGate.cs</literal>, which refuses a change that a
+            page of another origin asks for, and the handlers for a Bundle,
             for the CapabilityStatement, for the search parameters and
             for the history of everything.
             <filename>upstream/codegen/result.scm</filename> writes
@@ -299,7 +301,9 @@ dazzle -t sgml -d codegen/documentation.dsl documentation/fire.xml</programlisti
             of an answer and has the header fields and the content type
             of an answer that hands a browser what a client stored
             (<function>Sandbox</function>,
-            <function>RawContentType</function>);
+            <function>RawContentType</function>), and the pair of routes of
+            an address that answers to POST alone
+            (<function>MapPostAlone</function>);
             <filename>upstream/codegen/routing.scm</filename> writes
             the class that makes the names of resource types in a route
             match by their case. Neither holds code for

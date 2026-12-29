@@ -503,7 +503,7 @@ b1|1|Hello, fire!</screen>
       for this book, one on SQLite and one on PostgreSQL, passed: a
       Patient went through four turns, the 223 rows of the search tables
       were equal, more than 460 searches, histories and Bundles were
-      answered the same by both servers, and so were 327 writing steps.
+      answered the same by both servers, and so were 353 writing steps.
       It was not run on SQL Server. <xref linkend="dev-testing"/> describes the test,
       and <xref linkend="user-measuring"/> the measuring as a
       whole. Where the Scaly server does something only because the C#
@@ -522,11 +522,10 @@ b1|1|Hello, fire!</screen>
       they have done their work.</para>
     <warning>
       <para><indexterm><primary>authentication</primary></indexterm>None
-        of these requests is protected, but for the reseed with its
-        secret. Whoever reaches the server's port
+        of these requests asks who sends it, and only the reseed asks for
+        something, its secret. Whoever reaches the server's port
         can drop its indexes, purge its deleted data or take a version
-        back, most of it with a plain GET that a browser or a crawler
-        sends as easily as a person. The server is meant to stand behind
+        back. The server is meant to stand behind
         something that decides who may ask
         (<xref linkend="install-configuring"/>); let that something keep
         <uri>/admin</uri> and <uri>/purgeschema</uri> to those who look
@@ -552,31 +551,51 @@ b1|1|Hello, fire!</screen>
             <entry>brings a deleted resource back</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/undelete/{type}</literal></entry>
+            <entry><literal>POST /admin/undelete/{type}</literal></entry>
             <entry>brings every deleted resource of a type back</entry>
           </row>
           <row>
-            <entry><literal>GET</literal> or <literal>POST /purgeschema/{type}</literal></entry>
+            <entry><literal>POST /purgeschema/{type}</literal></entry>
             <entry>removes the deleted resources of a type for good</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/indexes/drop</literal>,
-              <literal>GET /admin/indexes/create</literal></entry>
+            <entry><literal>POST /admin/indexes/drop</literal>,
+              <literal>POST /admin/indexes/create</literal></entry>
             <entry>drops the indexes for searching, makes them again</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/dropsearch/{type}/{parameter}</literal>,
-              <literal>GET /admin/createsearch/{type}/{parameter}</literal></entry>
+            <entry><literal>POST /admin/dropsearch/{type}/{parameter}</literal>,
+              <literal>POST /admin/createsearch/{type}/{parameter}</literal></entry>
             <entry>drops a search table, makes it and fills it</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/seed</literal>,
-              <literal>GET /admin/{secret}/reseed/{type}</literal></entry>
+            <entry><literal>POST /admin/seed</literal>,
+              <literal>POST /admin/{secret}/reseed/{type}</literal></entry>
             <entry>loads the seed data: <xref linkend="user-loading"/></entry>
           </row>
         </tbody>
       </tgroup>
     </informaltable>
+    <para><indexterm><primary>administrative routes</primary></indexterm>Every
+      one of them changes data, and answers to POST alone. A link that is
+      followed, a page a browser fetches ahead or a crawler sends a GET,
+      and a GET does nothing here. It is answered, like every other
+      method, with 405, the field <literal>Allow: POST</literal> and an
+      OperationOutcome:</para>
+    <programlisting language="sh">curl -s -i http://localhost:5080/purgeschema/Patient</programlisting>
+    <screen>HTTP/1.1 405 Method Not Allowed
+Date: &lt;time&gt;
+Allow: POST
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 157
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-supported","diagnostics":"This address changes data: it answers to POST alone"}]}</screen>
+    <para>(For the two requests on a resource, under <uri>/fire</uri>,
+      that answer has no body.) No body is asked for with the POST. A POST
+      that a page of another website lets a browser send is refused with
+      403
+      (<xref linkend="install-configuring-origins"/>).</para>
     <para>The examples of this section begin with three Patients,
       <literal>p1</literal> in its second version; the lines show the
       rows of the resource table (<literal>current</literal>) and of the
@@ -651,7 +670,7 @@ history|p3|1|DELETE</screen>
         with 404 and <computeroutput>Patient/p2 not found or not
         deleted</computeroutput>.</para>
       <para>For all deleted resources of a type at once:</para>
-      <programlisting language="sh">curl -s http://localhost:5080/admin/undelete/Patient</programlisting>
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/admin/undelete/Patient</programlisting>
       <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"1 Patient resource(s) restored"}]}
 current|p1|1|
 history|p2|1|DELETE
@@ -674,7 +693,7 @@ current|p3|2|</screen>
         rows of the history of every resource that is deleted now --
         and on PostgreSQL the bytes of such a Binary. With
         <literal>p3</literal> deleted again:</para>
-      <programlisting language="sh">curl -s http://localhost:5080/purgeschema/Patient</programlisting>
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/purgeschema/Patient</programlisting>
       <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Purge completed for Patient: 1 resource(s) removed"}]}
 current|p1|1|
 history|p2|1|DELETE
@@ -690,7 +709,7 @@ current|p2|2|</screen>
         without a zone is universal time; what is no instant is refused
         with 400. On a database where everything was deleted after noon
         of that day:</para>
-      <programlisting language="sh">curl -s 'http://localhost:5080/purgeschema/Patient?before=2026-12-29T12:00:00Z'</programlisting>
+      <programlisting language="sh">curl -s -X POST 'http://localhost:5080/purgeschema/Patient?before=2026-12-29T12:00:00Z'</programlisting>
       <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Purge completed for Patient: 0 resource(s) deleted before 2026-12-29T12:00:00.0000000Z removed"}]}</screen>
       <para>A type the server does not store is answered with 404 and no
         body.</para>
@@ -706,9 +725,9 @@ current|p2|2|</screen>
         again; the count is that of the indexes the schema made by a
         statement of its own, in the SQLite file:</para>
       <programlisting language="sh">sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
-curl -s http://localhost:5080/admin/indexes/drop
+curl -s -X POST http://localhost:5080/admin/indexes/drop
 sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
-curl -s http://localhost:5080/admin/indexes/create
+curl -s -X POST http://localhost:5080/admin/indexes/create
 sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"</programlisting>
       <screen>2552
 {"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Indexes dropped"}]}
@@ -735,8 +754,8 @@ sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql
         as a search names it (<literal>address-city</literal>). The use
         is a table that is missing or whose rows are in doubt: drop it,
         make it anew.</para>
-      <programlisting language="sh">curl -s http://localhost:5080/admin/dropsearch/Patient/family
-curl -s http://localhost:5080/admin/createsearch/Patient/family
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/admin/dropsearch/Patient/family
+curl -s -X POST http://localhost:5080/admin/createsearch/Patient/family
 sqlite3 fire.db "SELECT * FROM Patient_search_family"</programlisting>
       <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Search table \u0027family\u0027 dropped for Patient"}]}
 {"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Search table \u0027family\u0027 created for Patient"}]}

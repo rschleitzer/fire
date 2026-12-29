@@ -86,6 +86,7 @@ package tds 0.1.0</programlisting>
           <row><entry><literal>Subset</literal></entry><entry>eine Ressource aus der Antwort einer Suche, durch <literal>_summary</literal> oder <literal>_elements</literal> gekürzt</entry><entry><xref linkend="dev-runtime-subset"/></entry></row>
           <row><entry><literal>Files</literal></entry><entry>die Dateien des Web-Verzeichnisses (web root)</entry><entry><xref linkend="dev-runtime-files"/></entry></row>
           <row><entry><literal>Metadata</literal></entry><entry>das CapabilityStatement, die Suchparameter eines Typs, die beiden Routen zur Zustandsabfrage</entry><entry><xref linkend="dev-interactions"/></entry></row>
+          <row><entry><literal>Origin</literal></entry><entry>die Schranke vor jeder Route: Eine Änderung, die eine Seite eines anderen Ursprungs verlangt, wird abgelehnt</entry><entry><xref linkend="dev-runtime-origin-gate"/></entry></row>
           <row><entry><literal>Handlers</literal></entry><entry>die Routen eines Ressourcentyps und ihre Handler</entry><entry><xref linkend="dev-runtime-routes"/></entry></row>
           <row><entry><literal>SystemHistory</literal></entry><entry>die Historie aller Typen in einem Bundle</entry><entry><xref linkend="dev-interactions"/></entry></row>
           <row><entry><literal>Patch</literal></entry><entry>ein JSON Patch, angewandt auf eine gespeicherte Ressource</entry><entry><xref linkend="dev-interactions"/></entry></row>
@@ -200,7 +201,9 @@ package tds 0.1.0</programlisting>
         Verbindungszeichenfolge, die fehlt, sich nicht lesen lässt oder
         etwas verlangt, was der Server nicht tut. Jeder dieser Fälle wird in
         einer Zeile gemeldet, und das Programm endet mit Status 2
-        (<xref linkend="dev-runtime-setting-refused"/>).</para></listitem>
+        (<xref linkend="dev-runtime-setting-refused"/>). Danach meldet
+        <function>say_origins</function>, was die Einstellung
+        <envar>Origins</envar> bedeutet, wenn es eine gibt.</para></listitem>
       <listitem><para><indexterm><primary><function>port_is_free</function></primary></indexterm><function>port_is_free</function>
         lauscht auf dem Port und hört gleich wieder damit auf. Kann auf
         einem Port nicht gelauscht werden, wird das gemeldet –
@@ -221,7 +224,8 @@ package tds 0.1.0</programlisting>
         geladen.</para></listitem>
       <listitem><para>Der Router wird angelegt, und die Routen werden
         eingetragen (<xref linkend="dev-runtime-routes"/>): vor allen
-        anderen das Web-Verzeichnis, wenn es vorhanden ist; die Routen, die
+        anderen die Schranke aus <xref linkend="dev-runtime-origin-gate"/>
+        und hinter ihr das Web-Verzeichnis, wenn es vorhanden ist; die Routen, die
         zu keinem Ressourcentyp gehören; die aller Typen; und
         <literal>POST</literal> auf die Route des Modells selbst, für ein
         Bundle.</para></listitem>
@@ -279,7 +283,10 @@ status 4</screen>
       <function>setting_or</function> einen Ersatzwert, wenn der Wert nicht
       gesetzt oder leer ist. Wer eine Einstellung braucht, ruft dort, wo er
       sie braucht, eine der beiden Routinen auf; beim Start wird nichts in
-      einen Record eingelesen. Es gibt sieben Einstellungen:</para>
+      einen Record eingelesen. Nur die Liste <envar>Origins</envar> wird
+      anderswo gelesen, von <function>origin_setting</function> in
+      <filename>packages/fhir/0.1.0/fhir/Origin.scaly</filename>, Eintrag
+      für Eintrag. Es gibt acht Einstellungen:</para>
     <informaltable>
       <tgroup cols="3">
         <colspec colwidth="5*"/>
@@ -296,6 +303,7 @@ status 4</screen>
           <row><entry><envar>SeedDataPath</envar></entry><entry><literal>Seed</literal></entry><entry>das Verzeichnis <filename role="made">seed</filename> dort, wo der Server läuft</entry></row>
           <row><entry><envar>externalUrl</envar></entry><entry><literal>Seed</literal></entry><entry>leer</entry></row>
           <row><entry><envar>ReseedSecret</envar></entry><entry><literal>Admin</literal></entry><entry>die Route, die danach fragt, antwortet mit 404</entry></row>
+          <row><entry><envar>Origins__0</envar>, <envar>Origins__1</envar> …</entry><entry><literal>Origin</literal></entry><entry>keine Seite eines anderen Ursprungs darf Daten ändern</entry></row>
         </tbody>
       </tgroup>
     </informaltable>
@@ -495,7 +503,9 @@ Application is shutting down...</screen>
       <literal>/fire/SearchParameter</literal> und
       <literal>/fire/_history</literal>; außerhalb der Route des Modells die
       Wartungsrouten (<literal>/purgeschema/{type}</literal> und sieben
-      unter <literal>/admin/</literal>) und die beiden Routen zur
+      unter <literal>/admin/</literal>), jede ein Paar, das
+      <function>change_route</function> einträgt
+      (<xref linkend="dev-interactions-post-alone"/>), und die beiden Routen zur
       Zustandsabfrage <literal>/healthz</literal> und
       <literal>/readyz</literal>; und zuletzt <literal>POST</literal> auf
       <literal>/fire</literal> selbst, <function>bundle_post</function>.
@@ -515,7 +525,8 @@ Application is shutting down...</screen>
       mit 405 und einer Kopfzeile <literal>Allow</literal> beantwortet, ein
       Pfad, der auf keines passt, mit 404 – beides vom Router, mit leerem
       Rumpf und ohne die Kopfzeilen, die die Antwort eines Handlers
-      hat:</para>
+      hat. (Nur eine Wartungsroute hat einen Handler für ihre übrigen
+      Methoden und sagt mehr.)</para>
     <programlisting language="sh">fire_curl -i "$BASE/Nonsense/1"
 fire_curl -i -X DELETE "$BASE/metadata"</programlisting>
     <screen>HTTP/1.1 404 Not Found
@@ -544,7 +555,9 @@ Content-Length: 0</screen>
       <literal>if-none-exist</literal>, <literal>prefer</literal> und
       <literal>x-provenance</literal>. (Eine achte,
       <literal>expect</literal>, liest vor jedem Handler die Verbindung:
-      <xref linkend="dev-runtime-every-answer"/>.) Nach
+      <xref linkend="dev-runtime-every-answer"/>; und
+      <literal>origin</literal> und <literal>sec-fetch-site</literal> liest
+      die Schranke: <xref linkend="dev-runtime-origin-gate"/>.) Nach
       <literal>content-type</literal> fragt keiner: Ein Rumpf wird als JSON
       gelesen, wie auch immer die Anfrage ihn bezeichnet, und eine
       Ressource, die als XML gesendet wird, wird als
@@ -1224,7 +1237,7 @@ Content-Length: 447
 
     <section xml:id="dev-runtime-settings-names">
       <title>Eine Einstellung heißt so, wie der C#-Server sie liest</title>
-      <para><indexterm><primary>Einstellungen</primary><secondary>die Namen sind die von upstream</secondary></indexterm>Die sieben Variablen aus dem Abschnitt
+      <para><indexterm><primary>Einstellungen</primary><secondary>die Namen sind die von upstream</secondary></indexterm>Die acht Variablen aus dem Abschnitt
         <xref linkend="dev-runtime-config"/> sind geschrieben wie in der
         Konfiguration von upstream, die Adresse mit den zwei
         Unterstrichen, die der Host von upstream zwischen die Ebenen
@@ -1236,10 +1249,12 @@ Content-Length: 447
         Laufzeitsystem eine eigene für etwas gibt, wofür upstream schon
         eine hat, macht das zunichte, ohne dass eine Anfrage
         scheitert. Die Vergleiche sichern sechs
-        der sieben: <function>start_server</function> in
+        der acht: <function>start_server</function> in
         <filename>tools/measure.sh</filename> exportiert eine einzige
         Umgebung und startet darin den Server, der verlangt ist; nur das
-        Web-Verzeichnis wird allein dem Scaly-Server mitgegeben. Braucht der
+        Web-Verzeichnis wird allein dem Scaly-Server mitgegeben, und
+        <envar>Origins</envar>, das dort keiner bekommt, prüft
+        <filename>tools/checks/origin.sh</filename> an ihm. Braucht der
         Scaly-Server eine Einstellung, die upstream nicht hat, so ist das
         eine Entscheidung, die im README festzuhalten ist, wo die
         Einstellungen aufgeführt sind.</para>
@@ -1444,6 +1459,70 @@ Content-Length: 447
         und die Antworten müssen gleich sein.</para>
     </section>
 
+    <section xml:id="dev-runtime-origin-gate">
+      <title>Eine Änderung wird nach ihrem Ursprung beurteilt, bevor irgendetwas anderes geschieht</title>
+      <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Origin.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><function>foreign_change</function></primary></indexterm><indexterm><primary>Ursprung einer Anfrage</primary></indexterm>Der
+        Server fragt niemanden, wer er ist, und ein Browser, der ihn
+        erreicht, sendet ihm, was eine Seite irgendeiner Website verlangt.
+        Deshalb trägt <function>serve_model</function> mit
+        <literal>app.before</literal> und einem leeren Präfix
+        <function>foreign_change</function> vor allem anderen ein, auch vor
+        dem Web-Verzeichnis: Sagt ein Browser, dass eine Seite eines
+        anderen Ursprungs eine Änderung verlangt, so ist die Antwort 403,
+        und kein Handler hat die Anfrage gesehen. Die Reihenfolge der
+        Fragen ist die Regel, und sie ist die des C#-Servers:</para>
+      <orderedlist>
+        <listitem><para><function>asks_for_change</function>:
+          <literal>GET</literal>, <literal>HEAD</literal>,
+          <literal>OPTIONS</literal> und <literal>TRACE</literal> kommen
+          durch, ebenso ein <literal>POST</literal> an einen Pfad, der auf
+          <literal>/_search</literal> endet. Jede andere Methode ist eine
+          Änderung.</para></listitem>
+        <listitem><para><function>origin_named</function>: Ein
+          <literal>Origin</literal>, den die Einstellung
+          <envar>Origins</envar> nennt, kommt durch. Ein Eintrag zählt nur als
+          Schema, Host und, wenn einer dasteht, Port, ohne etwas dahinter;
+          <literal>*</literal> und <literal>null</literal> nennen
+          keinen.</para></listitem>
+        <listitem><para>Ist <literal>Sec-Fetch-Site</literal> da, so
+          entscheidet diese Kopfzeile: <literal>same-origin</literal> und
+          <literal>none</literal> kommen durch, sonst
+          nichts.</para></listitem>
+        <listitem><para>Ohne <literal>Origin</literal> kommt die Anfrage
+          durch: Sie ist nicht die eines Browsers, oder er ist zu alt, um ihn zu
+          nennen. Mit einem prüft
+          <function>is_own_origin</function> Host und Port daraus an der
+          Kopfzeile <literal>Host</literal>, ohne den Port, den das Schema
+          der Adresse von sich aus hat. Das Schema wird nicht verglichen,
+          denn hinter einem Proxy, der TLS terminiert, kennt der Server nur
+          sein eigenes. <literal>null</literal> hat keinen Host und wird
+          abgelehnt.</para></listitem>
+      </orderedlist>
+      <para>Diese Schranke verlangt von einer neuen Route zweierlei. Eine, die
+        Daten ändert, ist kein <literal>GET</literal>
+        (<xref linkend="dev-interactions-post-alone"/>): Die Schranke ließe
+        es durch. Und eine, die per <literal>POST</literal> nur liest, wird
+        einer Seite eines anderen Ursprungs verweigert, wenn
+        <function>asks_for_change</function> sie nicht kennt, wie es
+        <literal>_search</literal> kennt; eine Ausnahme kommt dort nur für
+        das hinein, was nichts ändert, und kein Pfad, unter dem etwas
+        geschrieben wird, darf so enden. Eine Prüfung in einem Handler käme
+        zu spät und wäre immer nur in einem einzelnen Handler. Auch die
+        Einstellung wird nicht gelockert: Ein <literal>*</literal>, das jede Seite
+        schreiben ließe, würde jeden Server der C#-Seite öffnen, in dessen
+        Datei mit Einstellungen es zum Lesen steht.</para>
+      <para>Das sichert <filename>tools/checks/origin.sh</filename>: jeder
+        Weg, Daten zu ändern, mit einem fremden <literal>Origin</literal>,
+        die Werte von <literal>Sec-Fetch-Site</literal>, was durchkommt,
+        die Einstellung, und dass nach einer Ablehnung nichts gespeichert
+        ist; für beide Server sichern es die Zeilen von
+        <filename>tools/turns/steps.txt</filename>, die einen
+        <literal>Origin</literal> oder ein
+        <literal>Sec-Fetch-Site</literal> senden. Was die Schranke nicht
+        ist, eine Anmeldung, steht in
+        <xref linkend="install-configuring-origins"/>.</para>
+    </section>
+
     <section xml:id="dev-runtime-one-door">
       <title>Eine FHIR-Antwort geht durch send_resource hinaus, Status und Kopfzeilen sind vorher angegeben</title>
       <para><indexterm><primary><function>send_resource</function></primary></indexterm>Ein Handler, der eine Ressource, ein Bundle oder ein
@@ -1580,8 +1659,9 @@ Content-Length: 447
     <para><indexterm><primary><filename>tools/checks/start.sh</filename></primary></indexterm><indexterm><primary><filename>tools/checks/expect.sh</filename></primary></indexterm>Die
       Skripte aus <filename>tools/checks/</filename> fragen den
       Scaly-Server allein nach dem, was gelten muss, gleich, was der
-      andere Server tut. Vier davon sichern Regeln dieses Kapitels:
-      <filename>tools/checks/start.sh</filename> die Einstellungen und
+      andere Server tut. Fünf davon sichern Regeln dieses Kapitels:
+      <filename>tools/checks/origin.sh</filename> die Schranke vor den
+      Routen, <filename>tools/checks/start.sh</filename> die Einstellungen und
       womit ein Start endet, <filename>tools/checks/expect.sh</filename>
       die Anfragen, deren Rumpf spät kommt oder abgelehnt wird,
       <filename>tools/checks/pages.sh</filename> und

@@ -128,24 +128,24 @@ GET Patient/zz{S}-rb1/_history
 
 # the purge: /purgeschema/<Type>. (A line with ! is carried out and not
 # compared: the two servers find different leftovers of the turns before.)
-!GET ../purgeschema/Practitioner
+!POST ../purgeschema/Practitioner
 PUT Practitioner/zz{S}-pg1 steps/practitioner.json
 DELETE Practitioner/zz{S}-pg1
 PUT Practitioner/zz{S}-pg2 steps/practitioner.json
 PUT Practitioner/zz{S}-pg2 steps/practitioner2.json
 DELETE Practitioner/zz{S}-pg2
 PUT Practitioner/zz{S}-pg3 steps/practitioner.json
-GET ../purgeschema/Practitioner?before=2000-01-01
-GET ../purgeschema/Practitioner?before=nonsense
-GET ../purgeschema/Practitioner?before=
+POST ../purgeschema/Practitioner?before=2000-01-01
+POST ../purgeschema/Practitioner?before=nonsense
+POST ../purgeschema/Practitioner?before=
 GET Practitioner/zz{S}-pg2/_history
 POST ../purgeschema/Practitioner?before=2099-06-01T12:00:00%2B02:00
 GET Practitioner/zz{S}-pg1/_history
 GET Practitioner/zz{S}-pg2/_history
 GET Practitioner/zz{S}-pg2
 GET Practitioner/zz{S}-pg3/_history
-GET ../purgeschema/Practitioner
-GET ../purgeschema/Nope
+POST ../purgeschema/Practitioner
+POST ../purgeschema/Nope
 
 # every deleted resource of a type back: /admin/undelete/<type>
 PUT Practitioner/zz{S}-pg1 steps/practitioner.json
@@ -153,40 +153,40 @@ PUT Practitioner/zz{S}-pg2 steps/practitioner2.json
 DELETE Practitioner/zz{S}-pg1
 DELETE Practitioner/zz{S}-pg2
 DELETE Practitioner/zz{S}-pg3
-GET ../admin/undelete/Practitioner
+POST ../admin/undelete/Practitioner
 GET Practitioner/zz{S}-pg1
 GET Practitioner/zz{S}-pg3/_history
-GET ../admin/undelete/Practitioner
-GET ../admin/undelete/Nope
+POST ../admin/undelete/Practitioner
+POST ../admin/undelete/Nope
 
 # the search indexes dropped and made
-GET ../admin/indexes/drop
+POST ../admin/indexes/drop
 GET Practitioner?identifier=urn:steps|zz{S}-pg&_summary=count
 GET Practitioner?identifier=urn:steps|zz{S}-pg&active=false
-GET ../admin/indexes/create
-GET ../admin/indexes/create
+POST ../admin/indexes/create
+POST ../admin/indexes/create
 
 # a search parameter's table dropped, and made anew from the stored resources
-GET ../admin/dropsearch/Practitioner/family
+POST ../admin/dropsearch/Practitioner/family
 GET Practitioner?family=Purged&_summary=count
-GET ../admin/createsearch/Practitioner/family
+POST ../admin/createsearch/Practitioner/family
 GET Practitioner?family=Purged&identifier=urn:steps|zz{S}-pg&_summary=count
-GET ../admin/createsearch/Practitioner/family
-GET ../admin/dropsearch/Practitioner/identifier
-GET ../admin/createsearch/Practitioner/identifier
+POST ../admin/createsearch/Practitioner/family
+POST ../admin/dropsearch/Practitioner/identifier
+POST ../admin/createsearch/Practitioner/identifier
 GET Practitioner?identifier=urn:steps|zz{S}-pg&active=false
-GET ../admin/dropsearch/Practitioner/qualification-period
-GET ../admin/createsearch/Practitioner/qualification-period
+POST ../admin/dropsearch/Practitioner/qualification-period
+POST ../admin/createsearch/Practitioner/qualification-period
 GET Practitioner?qualification-period=ge2011&family=Listed
-GET ../admin/createsearch/Practitioner/gender
-GET ../admin/dropsearch/Practitioner/gender
-GET ../admin/createsearch/Practitioner/active
+POST ../admin/createsearch/Practitioner/gender
+POST ../admin/dropsearch/Practitioner/gender
+POST ../admin/createsearch/Practitioner/active
 GET Practitioner?identifier=urn:steps|zz{S}-pg&active=true&_summary=count
-GET ../admin/createsearch/Practitioner/nonsense
-GET ../admin/dropsearch/Practitioner/nonsense
-GET ../admin/createsearch/Practitioner/_lastUpdated
-GET ../admin/createsearch/Nope/family
-GET ../admin/dropsearch/Nope/family
+POST ../admin/createsearch/Practitioner/nonsense
+POST ../admin/dropsearch/Practitioner/nonsense
+POST ../admin/createsearch/Practitioner/_lastUpdated
+POST ../admin/createsearch/Nope/family
+POST ../admin/dropsearch/Nope/family
 
 # the Provenance a write brings along (X-Provenance), and other fields of a
 # request: what stands behind " | " is sent as a header
@@ -217,7 +217,7 @@ POST Patient steps/patient-prov1.json | If-None-Exist: gender=male
 GET Patient/zz{S}-prov/_history
 
 # the seed data put in again
-GET ../admin/seed
+POST ../admin/seed
 GET Patient?_id=seed-p1&_summary=count
 GET Practitioner?family=Seeded&_summary=count
 GET Patient/seed-never
@@ -253,7 +253,7 @@ POST Binary/zz{S}-bu/_rollback/4
 GET Binary/zz{S}-bu
 PUT Binary/zz{S}-bv binary.json
 DELETE Binary/zz{S}-bv
-!GET ../admin/undelete/Binary
+!POST ../admin/undelete/Binary
 GET Binary/zz{S}-bv
 PUT Binary/_history/zz{S}-bi binary.json
 GET Binary/zz{S}-bi
@@ -364,5 +364,35 @@ DELETE Patient/zz{S}-none
 POST ../fire steps/small/bundle-gone.json
 
 # a search table there is already, and one that is a column
+POST ../admin/createsearch/Practitioner/family
+POST ../admin/dropsearch/Practitioner/active
+
+# an address that changes data answers to POST alone
+GET ../admin/undelete/Practitioner
+GET ../admin/undelete/Nope
+GET ../admin/indexes/drop
+PUT ../admin/indexes/create
 GET ../admin/createsearch/Practitioner/family
-GET ../admin/dropsearch/Practitioner/active
+DELETE ../admin/dropsearch/Practitioner/family
+GET ../admin/dropsearch/Nope/family
+GET ../admin/seed
+GET ../admin/some-secret/reseed/Practitioner
+GET ../purgeschema/Practitioner
+GET ../purgeschema/Practitioner?before=2099-06-01T12:00:00Z
+GET ../purgeschema/Nope
+GET Practitioner?family=Purged&identifier=urn:steps|zz{S}-pg&_summary=count
+
+# a change asked for by a page of another origin
+PUT Patient/zz{S}-origin steps/admin/patient-origin.json | Origin: http://evil.example
+PUT Patient/zz{S}-origin steps/admin/patient-origin.json | Origin: null
+PUT Patient/zz{S}-origin steps/admin/patient-origin.json | Sec-Fetch-Site: cross-site
+PUT Patient/zz{S}-origin steps/admin/patient-origin.json | Sec-Fetch-Site: same-site
+GET Patient/zz{S}-origin | Origin: http://evil.example
+PUT Patient/zz{S}-origin steps/admin/patient-origin.json | Sec-Fetch-Site: same-origin
+PATCH Patient/zz{S}-origin steps/patch/replace.json | Origin: http://evil.example
+DELETE Patient/zz{S}-origin | Origin: http://evil.example
+DELETE Patient?identifier=urn:steps|zz{S}-origin | Origin: http://evil.example
+POST ../fire steps/small/bundle-gone.json | Origin: http://evil.example
+POST ../admin/undelete/Practitioner | Origin: http://evil.example
+POST ../purgeschema/Practitioner | Sec-Fetch-Site: cross-site
+GET Patient/zz{S}-origin

@@ -1048,12 +1048,13 @@ ETag: W/"1"</screen>
       als Text gezeigt, ein Narrativ steht in einem Rahmen, der kein Skript
       ausführt, und die Links, die die Seiten selbst aus den Daten erzeugen,
       führen zu anderen Servern oder zu Adressen unter <uri>/fire</uri>. Aber
-      die Anfragen zur Pflege der Datenbank
-      (<xref linkend="user-databases"/>), die außerhalb von
-      <uri>/fire</uri> liegen, löschen und ändern schon auf ein einfaches GET
-      hin. Ein Link, den jemand in ein Narrativ geschrieben hat, kann eine
-      solche Anfrage senden, ebenso jede andere Website, die in einem Browser
-      geöffnet ist, der den Server erreicht. Was vor dem Server steht, sollte
+      ein Link, den jemand in ein Narrativ geschrieben hat, führt, wohin
+      sein Verfasser wollte. Er sendet ein GET, und kein GET ändert etwas,
+      auch nicht bei den Anfragen zur Pflege der Datenbank
+      (<xref linkend="user-databases"/>). Eine Änderung, die eine Seite
+      einer anderen Website den Browser senden lässt, wird abgelehnt
+      (<xref linkend="install-configuring-origins"/>). Beides fragt nicht,
+      wer vor dem Browser sitzt: Was vor dem Server steht, sollte
       <uri>/admin</uri> und <uri>/purgeschema</uri> für alle sperren, die nur
       die Seiten benutzen.</para>
     <para>Beim Speichern wird das Formular geschrieben, nicht die Ressource,

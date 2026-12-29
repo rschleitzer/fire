@@ -1002,12 +1002,14 @@ ETag: W/"1"</screen>
       from a source that is not trusted can be looked at: its values are
       shown as text, a narrative stands in a frame that runs no script,
       and the links the pages make themselves out of the data lead to
-      other servers or below <uri>/fire</uri>. But
-      the requests that maintain the database
-      (<xref linkend="user-databases"/>), outside
-      <uri>/fire</uri>, delete and change on a plain GET. A link
-      somebody wrote into a narrative, or any other website open in a
-      browser that reaches the server, can send one. Whatever stands in
+      other servers or below <uri>/fire</uri>. But a
+      link somebody wrote into a narrative leads wherever its writer
+      chose. What it sends is a GET, and no GET changes anything, the
+      requests that maintain the database
+      (<xref linkend="user-databases"/>) included. A change that a page of
+      another website lets the browser send is refused
+      (<xref linkend="install-configuring-origins"/>). Neither asks who
+      sits before the browser: whatever stands in
       front of the server should keep <uri>/admin</uri> and
       <uri>/purgeschema</uri> from those who only use the pages.</para>
     <para>A save writes the form, not the resource, and what the form

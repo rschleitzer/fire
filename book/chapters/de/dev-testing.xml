@@ -676,7 +676,7 @@ all                                259 / 259    259 / 259</screen>
       <programlisting language="sh">PUT Patient?identifier=urn:steps|zz{S}-cu steps/patient-cu.json
 GET Patient?identifier=urn:steps|zz{S}-cu
 PUT Patient/zz{S}-prov steps/patient-prov2.json | X-Provenance: {}
-!GET ../purgeschema/Practitioner</programlisting>
+!POST ../purgeschema/Practitioner</programlisting>
       <para><indexterm><primary>Marke eines Servers in den Schritten</primary></indexterm>Jeder
         Server führt die Schritte in einem eigenen Zug aus, an der
         Datenbank, in die der andere schon geschrieben hat. Deshalb
@@ -972,6 +972,14 @@ client: csharp ended in order on SIGTERM</screen>
             <entry>eine fehlerhafte Anfrage wird abgelehnt und der Fehler genannt, mit 400 und nicht mit 500 oder 503; die Links eines Bundles führen zu dem, was sie nennen; ein Wert einer Suche steht für sich selbst; ein Schreibvorgang, der eine andere Version verlangt oder den Typ einer Ressource ändern würde, wird nicht ausgeführt</entry>
           </row>
           <row>
+            <entry><filename>tools/checks/admin.sh</filename></entry>
+            <entry>eine Adresse neben FHIR, die Daten ändert, tut es auf POST; jede andere Methode wird mit 405 abgelehnt, und nichts wird geändert</entry>
+          </row>
+          <row>
+            <entry><filename>tools/checks/origin.sh</filename></entry>
+            <entry>eine Änderung, die eine Seite eines anderen Ursprungs verlangt, wird abgelehnt, auf jedem Weg, Daten zu ändern; was durchkommt, und die Einstellung <envar>Origins</envar></entry>
+          </row>
+          <row>
             <entry><filename>tools/checks/limits.sh</filename></entry>
             <entry>keine Anfrage beendet den Prozess: Suchen mit bis zu 2500 Alternativen, eine Kette, die auf 1200 Ressourcen passt; und eine bedingte Interaktion wird abgelehnt, wenn auf ihre Kette oder umgekehrte Kette mehr als zehntausend Ressourcen passen</entry>
           </row>
@@ -998,11 +1006,12 @@ client: csharp ended in order on SIGTERM</screen>
       (<xref linkend="dev-building"/>). Dann führt
       <filename>tools/checks/run.sh</filename> die genannten Prüfungen aus
       oder, wenn keine genannt ist, alle:</para>
-    <screen><userinput>FIRE_CHECK_PORT=5972 tools/checks/run.sh alive conditional writes</userinput>
+    <screen><userinput>FIRE_CHECK_PORT=5972 tools/checks/run.sh alive admin origin writes</userinput>
 alive: passed -- 4 checks
-conditional: passed -- 120 checks
+admin: passed -- 217 checks
+origin: passed -- 112 checks
 writes: passed -- 43 checks
-checks: passed -- 3 scripts</screen>
+checks: passed -- 4 scripts</screen>
     <para>Eine Prüfung, die fehlschlägt, meldet jede Abweichung in einer
       eigenen Zeile und macht weiter, und der Lauf endet mit Status 1.
       Folgendes meldet <filename>tools/checks/writes.sh</filename> bei

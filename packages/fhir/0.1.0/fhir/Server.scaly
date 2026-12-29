@@ -146,6 +146,15 @@ procedure fhir_connection()
     serve_connection[Connection](&c, router)
 }
 
+; An address outside FHIR that changes data: done on POST, and any other
+; method is told so (the router takes the first of two equal patterns
+; whose method fits).
+procedure change_route(mutable app: ref[Router], pattern: Slice[u8], mutable handler: pointer[void])
+{
+    app.post(pattern, handler)
+    app.any(pattern, &post_only)
+}
+
 procedure serve_model(model: Slice[u8]) returns int mutable pg_pool, sqlite_thread, tds_pool
 {
     ; (before any thread is started: they inherit it)
@@ -158,6 +167,7 @@ procedure serve_model(model: Slice[u8]) returns int mutable pg_pool, sqlite_thre
 
     if settings_taken(database_type, connection_string) = false
         return 2
+    say_origins()
     if port_is_free(port) = false
     {
         Console.println("Cannot listen on port `port`")
@@ -175,21 +185,21 @@ procedure serve_model(model: Slice[u8]) returns int mutable pg_pool, sqlite_thre
     }
 
     var app Router.create(page)
+    app.before("", &foreign_change)
     var files web_root()
     if Directory.exists(files)
         app.before("/", &web_file)
     app.get(pattern(page, "metadata", ""), &metadata)
     app.get(pattern(page, "SearchParameter", ""), &search_parameters)
     app.get(pattern(page, "_history", ""), &system_history)
-    app.get("/purgeschema/{type}", &purge)
-    app.post("/purgeschema/{type}", &purge)
-    app.get("/admin/undelete/{type}", &undelete_all)
-    app.get("/admin/createsearch/{type}/{parameter}", &create_search)
-    app.get("/admin/dropsearch/{type}/{parameter}", &drop_search)
-    app.get("/admin/seed", &seed)
-    app.get("/admin/{secret}/reseed/{type}", &reseed)
-    app.get("/admin/indexes/create", &indexes_create)
-    app.get("/admin/indexes/drop", &indexes_drop)
+    change_route(app, "/purgeschema/{type}", &purge)
+    change_route(app, "/admin/undelete/{type}", &undelete_all)
+    change_route(app, "/admin/createsearch/{type}/{parameter}", &create_search)
+    change_route(app, "/admin/dropsearch/{type}/{parameter}", &drop_search)
+    change_route(app, "/admin/seed", &seed)
+    change_route(app, "/admin/{secret}/reseed/{type}", &reseed)
+    change_route(app, "/admin/indexes/create", &indexes_create)
+    change_route(app, "/admin/indexes/drop", &indexes_drop)
     app.get("/healthz", &healthz)
     app.get("/readyz", &readyz)
     add_resource_routes(app, page)

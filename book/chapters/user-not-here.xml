@@ -40,19 +40,26 @@
           and that includes the routes for maintenance under
           <literal>/admin</literal> and
           <literal>/purgeschema</literal>
-          (<xref linkend="user-databases"/>), several of which change
-          the database on a plain GET. Only the reseed route asks for
+          (<xref linkend="user-databases"/>). Only the reseed route asks for
           something, the secret of <envar>ReseedSecret</envar> in its
           path.</para>
       </listitem>
       <listitem>
         <para>A page from another origin cannot read in a browser what
           the API answers: OPTIONS is answered with 405, and no answer
-          has an <literal>Access-Control</literal> field. The server
-          does not look at the origin of a request, though. A GET, or
-          a POST that calls its body <literal>text/plain</literal>, is
-          carried out wherever it comes from, and a browser sends
-          these for any page without asking the server first.</para>
+          has an <literal>Access-Control</literal> field. A change such
+          a page asks for is refused with 403 unless the setting
+          <envar>Origins</envar> names its origin
+          (<xref linkend="install-configuring-origins"/>).</para>
+      </listitem>
+      <listitem>
+        <para>That refusal is no login. It rests on what a browser says
+          of the page, in <literal>Origin</literal> or
+          <literal>Sec-Fetch-Site</literal>; a browser that says
+          neither, a very old one, is not recognised, and any other
+          program may say what it likes. A page whose own name is made
+          to point to the server's address is of the server's origin for
+          the browser, and reads and writes.</para>
       </listitem>
       <listitem>
         <para>The addresses the server writes -- the
@@ -711,12 +718,12 @@
           is empty.</para>
       </listitem>
       <listitem>
-        <para>The routes for maintenance, most of which change the
-          database on a plain GET, ask for no login
-          (<xref linkend="user-not-here-front"/>). Any website open
-          in a browser that reaches the server can send such a
-          request, and so can a link in a narrative that somebody
-          follows (<xref linkend="user-pages-care"/>).</para>
+        <para>The pages have no login, and neither have the routes for
+          maintenance (<xref linkend="user-not-here-front"/>). Whoever
+          reaches the server with a browser has every button. A link in
+          a narrative that somebody follows changes nothing, and neither
+          does another website open in that browser
+          (<xref linkend="user-pages-care"/>).</para>
       </listitem>
     </itemizedlist>
   </section>

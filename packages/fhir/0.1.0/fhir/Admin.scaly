@@ -1,7 +1,10 @@
 ; What upstream offers beside FHIR for the upkeep of a database: the purge
 ; of deleted resources, the restoring of all of a type, the search indexes
 ; made and dropped. The routes are upstream's, outside /fire; the answers
-; are OperationOutcomes of severity information.
+; are OperationOutcomes of severity information. Every one of them changes
+; data: it answers to POST, and any other method is refused (post_only) --
+; an address that is only looked at, by a browser that fetches ahead, a
+; crawler or a link in a page, does nothing.
 
 use http.Request.Request
 use http.Response.Response
@@ -20,6 +23,23 @@ procedure send_nothing(mutable res: ref[Response])
 {
     res.set_status(404)
     res.send_empty()
+}
+
+; Every method but POST on an address that changes data. A type the server
+; does not store has no such address (where the route of a type is one of
+; its own: undelete and reseed say for themselves what they do not know).
+procedure post_only(req: ref[Request], mutable res: ref[Response])
+{
+    if nul_in_request(req)
+        return send_error(req, res, "invalid", "Invalid request: a NUL character (U+0000)", 400)
+    let type req.param("type")
+    if req.pattern.starts_with("/admin/undelete/") = false and req.pattern.starts_with("/admin/{secret}/") = false and type.length > 0 and known_type(type) = false
+        return send_nothing(res)
+    var out Array[u8]()
+    write_outcome(&out, "error", "not-supported", "This address changes data: it answers to POST alone")
+    res.set_status(405)
+    res.header("Allow", "POST")
+    send_resource(req, res, out.as_slice())
 }
 
 ; An instant as the database reads it, with its zone: one that names none
@@ -51,7 +71,7 @@ procedure put_instant(mutable out: ref[Array[u8]], value: Slice[u8])
     put_bytes(out, "Z")
 }
 
-; GET and POST /purgeschema/{type}[?before=<instant>]
+; POST /purgeschema/{type}[?before=<instant>]
 procedure purge(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
     if nul_in_request(req)
@@ -96,7 +116,7 @@ procedure unknown_type(req: ref[Request], mutable res: ref[Response], type: Slic
     send_error(req, res, "not-supported", message.as_slice(), 400)
 }
 
-; GET /admin/undelete/{type}: every deleted resource of the type back. A
+; POST /admin/undelete/{type}: every deleted resource of the type back. A
 ; type the server does not store is refused.
 procedure undelete_all(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
@@ -130,7 +150,7 @@ procedure undelete_all(req: ref[Request], mutable res: ref[Response]) mutable pg
     send_information(req, res, message.as_slice())
 }
 
-; GET /admin/indexes/create and /admin/indexes/drop
+; POST /admin/indexes/create and /admin/indexes/drop
 procedure indexes_create(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
     if nul_in_request(req)
@@ -149,7 +169,7 @@ procedure indexes_drop(req: ref[Request], mutable res: ref[Response]) mutable pg
     send_information(req, res, "Indexes dropped")
 }
 
-; GET /admin/createsearch/{type}/{parameter} and /admin/dropsearch/...: the
+; POST /admin/createsearch/{type}/{parameter} and /admin/dropsearch/...: the
 ; table of a search parameter made and filled from the stored resources,
 ; or dropped.
 procedure search_table_route(req: ref[Request], mutable res: ref[Response], create: bool) mutable pg_pool, sqlite_thread, tds_pool
@@ -207,7 +227,7 @@ procedure drop_search(req: ref[Request], mutable res: ref[Response]) mutable pg_
     search_table_route(req, res, false)
 }
 
-; GET /admin/seed: the seed data put in again.
+; POST /admin/seed: the seed data put in again.
 procedure seed(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
     if nul_in_request(req)
@@ -218,7 +238,7 @@ procedure seed(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, s
     send_information(req, res, "Seed data loaded")
 }
 
-; GET /admin/{secret}/reseed/{type}: everything of a type gone and put in
+; POST /admin/{secret}/reseed/{type}: everything of a type gone and put in
 ; anew from the seed data. There only when the environment names a
 ; ReseedSecret, and for the one who knows it.
 procedure reseed(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool

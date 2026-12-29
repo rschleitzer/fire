@@ -40,40 +40,44 @@ fire_curl -X POST "$BASE/Patient/p2/\$undelete"
 echo
 rows
 echo '== all deleted Patients brought back'
-fire_curl "$HOST/admin/undelete/Patient"
+fire_curl -X POST "$HOST/admin/undelete/Patient"
 echo
 rows
 
-echo '== p3 deleted again, the deleted purged'
+echo '== p3 deleted again, a GET of the purge'
 fire_curl -X DELETE "$BASE/Patient/p3"
-fire_curl "$HOST/purgeschema/Patient"
+fire_curl -i "$HOST/purgeschema/Patient"
+echo
+rows
+echo '== the deleted purged'
+fire_curl -X POST "$HOST/purgeschema/Patient"
 echo
 rows
 fire_curl -o /dev/null -w '%{http_code}\n' "$BASE/Patient/p3"
 
 echo '== the indexes'
 sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
-fire_curl "$HOST/admin/indexes/drop"
+fire_curl -X POST "$HOST/admin/indexes/drop"
 echo
 sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
-fire_curl "$HOST/admin/indexes/create"
+fire_curl -X POST "$HOST/admin/indexes/create"
 echo
 sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
 
 echo '== a search table dropped'
-fire_curl "$HOST/admin/dropsearch/Patient/family"
+fire_curl -X POST "$HOST/admin/dropsearch/Patient/family"
 echo
 fire_curl -o /dev/null -w '%{http_code}\n' "$BASE/Patient?family=windsor"
 fire_curl -o /dev/null -w '%{http_code}\n' -X PUT -H "$JSON" "$BASE/Patient/p4" -d '{"resourceType":"Patient","id":"p4","name":[{"family":"Doe"}]}'
 echo '== and made again'
-fire_curl "$HOST/admin/createsearch/Patient/family"
+fire_curl -X POST "$HOST/admin/createsearch/Patient/family"
 echo
 sqlite3 fire.db "SELECT * FROM Patient_search_family"
 fire_curl -o /dev/null -w '%{http_code}\n' "$BASE/Patient?family=windsor"
 echo '== made a second time'
-fire_curl -w ' %{http_code}\n' "$HOST/admin/createsearch/Patient/family"
+fire_curl -w ' %{http_code}\n' -X POST "$HOST/admin/createsearch/Patient/family"
 echo '== what the routes refuse'
-fire_curl -w ' %{http_code}\n' "$HOST/admin/dropsearch/Patient/gender"
-fire_curl -w ' %{http_code}\n' "$HOST/admin/dropsearch/Patient/nonsense"
-fire_curl -w ' %{http_code}\n' "$HOST/admin/undelete/Nonsense"
+fire_curl -w ' %{http_code}\n' -X POST "$HOST/admin/dropsearch/Patient/gender"
+fire_curl -w ' %{http_code}\n' -X POST "$HOST/admin/dropsearch/Patient/nonsense"
+fire_curl -w ' %{http_code}\n' -X POST "$HOST/admin/undelete/Nonsense"
 fire_stop

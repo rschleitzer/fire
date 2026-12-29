@@ -1,0 +1,160 @@
+; Changes that a page of another website asks for. A browser sends a request
+; wherever a page tells it to, and this server asks nobody who they are: any
+; page open in a browser that reaches the server could write, delete or
+; purge. But the browser says where such a request comes from -- Origin, and
+; Sec-Fetch-Site where the address is https or this machine --, and a page
+; cannot change either field. So before anything else is done, a request
+; that changes something is refused when a browser says that a page of
+; another origin sent it. What is no browser sends neither field and is not
+; asked.
+;
+; An origin whose pages may change data is named in the setting Origins, a
+; list as the C# server's configuration reads it: Origins__0, Origins__1 ...
+; There `*` lets every origin READ (this server sends no Access-Control
+; field: a page of another origin reads nothing here); it lets none change.
+
+use http.Request.Request
+use http.Response.Response
+use http.Text.equals_lower
+
+; The entry i of the setting Origins, empty when it is not set.
+procedure origin_setting(i: int) returns Slice[u8]
+{
+    let name "Origins__`i`"
+    os.environment_variable(name.to_c_string())
+}
+
+; Are a and b the same but for the case of ASCII letters?
+function same_but_case(a: Slice[u8], b: Slice[u8]) returns bool
+{
+    if a.length <> b.length
+        return false
+    var i: size_t 0
+    while i < a.length
+    {
+        var x a[i]
+        var y b[i]
+        if x >= 65 and x <= 90
+            x := x + 32
+        if y >= 65 and y <= 90
+            y := y + 32
+        if x <> y
+            return false
+        i := i + 1
+    }
+    true
+}
+
+; Where the authority of an origin begins (behind `://`); 0 when it has none.
+function authority_start(origin: Slice[u8]) returns size_t
+{
+    var i: size_t 1
+    while i + 3 < origin.length
+    {
+        if origin[i] = 58 and origin[i + 1] = 47 and origin[i + 2] = 47
+            return i + 3
+        i := i + 1
+    }
+    0
+}
+
+; host without the port that the scheme of origin has by itself.
+function without_default_port(host: Slice[u8], origin: Slice[u8]) returns Slice[u8]
+{
+    if origin.length >= 7 and same_but_case(origin.slice_to(7), "http://") and host.ends_with(":80")
+        return host.slice_to(host.length - 3)
+    if origin.length >= 8 and same_but_case(origin.slice_to(8), "https://") and host.ends_with(":443")
+        return host.slice_to(host.length - 4)
+    host
+}
+
+; Is origin the one this request was sent to? Its scheme is not compared:
+; behind a proxy that ends TLS the server knows only its own.
+function is_own_origin(origin: Slice[u8], host: Slice[u8]) returns bool
+{
+    let start authority_start(origin)
+    if start = 0
+        return false
+    same_but_case(without_default_port(origin.slice_from(start), origin), without_default_port(host, origin))
+}
+
+; Is s an origin as the setting names one: scheme://host[:port], nothing
+; behind it? (`null` is what a browser says of a page without an origin,
+; and any page can be one.)
+function plain_origin(s: Slice[u8]) returns bool
+{
+    let start authority_start(s)
+    if start = 0
+        return false
+    var i start
+    while i < s.length
+    {
+        if s[i] = 47
+            return false
+        i := i + 1
+    }
+    true
+}
+
+; Is origin named in the setting Origins?
+procedure origin_named(origin: Slice[u8]) returns bool
+{
+    var i 0
+    repeat
+    {
+        let named origin_setting(i)
+        if named.length = 0
+            break
+        if plain_origin(named) and same_but_case(named, origin)
+            return true
+        i := i + 1
+    }
+    false
+}
+
+; Does the request ask for a change? A search sent as a form does not.
+function asks_for_change(req: ref[Request]) returns bool
+{
+    if req.is_method("GET") or req.is_method("HEAD") or req.is_method("OPTIONS") or req.is_method("TRACE")
+        return false
+    req.is_method("POST") = false or req.path.ends_with("/_search") = false
+}
+
+; Before everything else: a change asked for by a page of another origin is
+; answered here.
+procedure foreign_change(req: ref[Request], mutable res: ref[Response])
+{
+    if asks_for_change(req) = false
+        return
+    let origin req.header("origin")
+    if origin.length > 0 and origin_named(origin)
+        return
+    let site req.header("sec-fetch-site")
+    if site.length > 0
+    {
+        if equals_lower(site, "same-origin") or equals_lower(site, "none")
+            return
+    }
+    else if origin.length = 0 or is_own_origin(origin, req.header("host"))
+        return
+    send_error(req, res, "forbidden", "A change asked for by a page of another origin is refused. The setting Origins names the origins whose pages may change data.", 403)
+}
+
+; What the start says of the setting Origins.
+procedure say_origins()
+{
+    var i 0
+    repeat
+    {
+        let named origin_setting(i)
+        if named.length = 0
+            break
+        i := i + 1
+        if named.equals("*")
+            continue
+        if plain_origin(named) = false
+            Console.println("Origins names `String(named)`, which is no origin (scheme://host or scheme://host:port, nothing behind it): it has no effect.")
+    }
+    if i > 0
+        Console.println("Origins: a page of an origin named there may change data. It reads no answer: this server sends no Access-Control field.")
+}

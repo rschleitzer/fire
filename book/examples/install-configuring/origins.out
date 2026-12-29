@@ -1,0 +1,25 @@
+== a page of another origin
+HTTP/1.1 403 Forbidden
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 227
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"forbidden","diagnostics":"A change asked for by a page of another origin is refused. The setting Origins names the origins whose pages may change data."}]}
+== it reads, and it searches with a form
+200
+200
+== a program that is no browser
+201
+== a page of the server itself
+200
+== behind a proxy that hands on the Host, and behind one that does not
+200
+403
+== the origin named
+Origins names https://other.example.org/, which is no origin (scheme://host or scheme://host:port, nothing behind it): it has no effect.
+Origins: a page of an origin named there may change data. It reads no answer: this server sends no Access-Control field.
+Now listening on: http://localhost:<port>
+200
+== one that is not
+403

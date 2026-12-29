@@ -44,6 +44,7 @@ define fhir
     module Subset
     module Files
     module Metadata
+    module Origin
     module Handlers
     module SystemHistory
     module Patch

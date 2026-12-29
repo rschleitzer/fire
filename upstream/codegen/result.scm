@@ -87,6 +87,13 @@ public static class FhirResult
         return Resource(ctx, JsonSerializer.SerializeToUtf8Bytes(outcome), statusCode);
     }
 
+    // What an address that changes data answers to every method but POST.
+    public static Task PostAlone(HttpContext ctx)
+    {
+        ctx.Response.Headers[\"Allow\"] = \"POST\";
+        return Error(ctx, \"error\", \"not-supported\", \"This address changes data: it answers to POST alone\", 405).ExecuteAsync(ctx);
+    }
+
     public static IResult ValidationErrors(HttpContext ctx, List<""string> errors)
     {
         var outcome = FhirResponse.OperationOutcome(errors);
@@ -164,6 +171,17 @@ public static class FhirResult
             httpContext.Response.ContentLength = _content.Length;
             await httpContext.Response.Body.WriteAsync(_content);
         }
+    }
+}
+
+public static class PostAloneRoutes
+{
+    // An address that changes data: the POST that does it, and beside it a route for every method,
+    // which answers whatever is no POST (routing prefers the one that names the method).
+    public static RouteHandlerBuilder MapPostAlone(this IEndpointRouteBuilder routes, string pattern, Delegate handler)
+    {
+        routes.Map(pattern, FhirResult.PostAlone);
+        return routes.MapPost(pattern, handler);
     }
 }
 "]]>)))

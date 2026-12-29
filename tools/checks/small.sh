@@ -49,13 +49,13 @@ status GET '_history?_count=1' > /dev/null
 is "the system's history says its own address" "$BASE/_history?_count=1" "$(link self)"
 
 # --- search tables
-is "a search table of no parameter" 400 "$(status GET /admin/createsearch/Patient/nonsense)"
-is "one of no parameter dropped" 400 "$(status GET /admin/dropsearch/Patient/nonsense)"
-is "one of a column dropped" 400 "$(status GET /admin/dropsearch/Patient/gender)"
-is "one there is already" 409 "$(status GET /admin/createsearch/Patient/family)"
+is "a search table of no parameter" 400 "$(status POST /admin/createsearch/Patient/nonsense)"
+is "one of no parameter dropped" 400 "$(status POST /admin/dropsearch/Patient/nonsense)"
+is "one of a column dropped" 400 "$(status POST /admin/dropsearch/Patient/gender)"
+is "one there is already" 409 "$(status POST /admin/createsearch/Patient/family)"
 is "and it finds what it found" 1 "$(total 'Patient?family=underx')"
-is "dropped" 200 "$(status GET /admin/dropsearch/Patient/family)"
-is "made anew" 200 "$(status GET /admin/createsearch/Patient/family)"
+is "dropped" 200 "$(status POST /admin/dropsearch/Patient/family)"
+is "made anew" 200 "$(status POST /admin/createsearch/Patient/family)"
 is "and it finds again" 1 "$(total 'Patient?family=underx')"
 
 # --- autocomplete
@@ -98,9 +98,9 @@ holds "the system's history" says '"history-system"'
 holds "the _id of a search" says '{"name":"_id","type":"token"}'
 
 # --- answers that say what is
-is "seeding without a directory" 200 "$(status GET /admin/seed)"
+is "seeding without a directory" 200 "$(status POST /admin/seed)"
 holds "says that nothing was loaded" says "No seed data loaded"
-is "undelete of a type there is none of" 400 "$(status GET /admin/undelete/Nonsense)"
+is "undelete of a type there is none of" 400 "$(status POST /admin/undelete/Nonsense)"
 is "a PUT without a type" 400 "$(put Patient/p1 '{"id":"p1"}')"
 holds "says what is missing" says "Missing required field: resourceType"
 is "a conditional PUT without one" 400 "$(put 'Patient?identifier=urn:a|v1' '{"id":"p1"}')"

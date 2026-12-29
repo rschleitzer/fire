@@ -11,7 +11,6 @@ public abstract class TestBase : IAsyncLifetime
 {
     private static readonly string BaseUrl =
         Environment.GetEnvironmentVariable("FHIR_BASE_URL") ?? "http://localhost:5080/fhir";
-    private const string PurgeKey = "c522382c-8656-463e-8277-b913e4466f53";
 
     protected readonly FhirClient Client = new(BaseUrl);
     protected readonly HttpClient Http;
@@ -127,10 +126,6 @@ public abstract class TestBase : IAsyncLifetime
         foreach (var (type, id) in _tracked.AsEnumerable().Reverse())
         {
             try { await Http.DeleteAsync($"{type}/{id}"); } catch { }
-        }
-        foreach (var type in _tracked.Select(x => x.Type).Distinct())
-        {
-            try { await Http.GetAsync($"purgeschema/{type}/{PurgeKey}"); } catch { }
         }
     }
 }

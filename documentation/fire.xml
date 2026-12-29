@@ -511,6 +511,11 @@
                 authenticate anyone, the <link linkend="schemas">administrative routes</link> included. It is meant to
                 stand behind a proxy that terminates TLS and decides who may ask.</para>
 
+                <para>A change that a page of another website lets a browser send is refused with 403, unless
+                the setting <link linkend="configuring">Origins</link> names the origin of that page. Programs
+                that are no browser are not concerned, nor is reading. The proxy hands on the
+                <literal>Host</literal> the client asked for: by it the server knows its own pages.</para>
+
                 <para>A request's body may be 16 MB at most; a larger one is refused with 413. A client that
                 sends <literal>Expect: 100-continue</literal> gets the server's word before it sends the body:
                 <literal>100 Continue</literal>, or the refusal.</para>
@@ -606,6 +611,13 @@
                             it that route refuses.</para></listitem></varlistentry>
 
                     <varlistentry>
+                        <term><parameter>Origins__0</parameter>, <parameter>Origins__1</parameter> …</term>
+                            <listitem><para>The origins, other than the server's own, whose pages may change data,
+                            as <literal>https://app.example.org</literal>: scheme, host and, unless it is the
+                            scheme's own, port, nothing behind them. <literal>*</literal> names none. By default there is
+                            none.</para></listitem></varlistentry>
+
+                    <varlistentry>
                         <term><parameter>DATABASE_MAX_CONN</parameter></term>
                             <listitem><para>PostgreSQL: the number of connections the server may hold.</para></listitem></varlistentry>
 
@@ -633,25 +645,27 @@
                 a step's action, or when the steps' versions do not rise up to the model's own.</para>
 
                 <para>The routes of this section are not protected by the server; see
-                <link linkend="surroundings">In Front of the Server</link>.</para>
+                <link linkend="surroundings">In Front of the Server</link>. They change data and answer to
+                <literal>POST</literal> alone, without a body; any other method is refused with 405 and does
+                nothing.</para>
 
                 <sect2 xml:id="indexes"><title>Managing Indexes</title>
 
                     <para>To drop all search indexes, for instance before a large import, and to create them
                     again:</para>
-                    <para><literal>GET /admin/indexes/drop</literal></para>
-                    <para><literal>GET /admin/indexes/create</literal></para>
+                    <para><literal>POST /admin/indexes/drop</literal></para>
+                    <para><literal>POST /admin/indexes/create</literal></para>
 
                 </sect2>
 
                 <sect2 xml:id="searchtables"><title>Managing Search Tables</title>
 
                     <para>To create the table of a search parameter and fill it from all stored resources:</para>
-                    <para><literal>GET /admin/createsearch/{Resource}/{parameter}</literal></para>
+                    <para><literal>POST /admin/createsearch/{Resource}/{parameter}</literal></para>
                     <para>A table that has rows already is left as it is, and the answer is 409.</para>
 
                     <para>To drop it:</para>
-                    <para><literal>GET /admin/dropsearch/{Resource}/{parameter}</literal></para>
+                    <para><literal>POST /admin/dropsearch/{Resource}/{parameter}</literal></para>
 
                 </sect2>
 
@@ -660,7 +674,7 @@
                     <para>A deleted resource keeps its versions in the
                     <database>resource_history</database> table. To remove the history of all deleted resources
                     of a type for good:</para>
-                    <para><literal>GET /purgeschema/{Resource}</literal></para>
+                    <para><literal>POST /purgeschema/{Resource}</literal></para>
 
                 </sect2>
 
@@ -686,7 +700,7 @@
                     <para><literal>POST /fire/{Resource}/{id}/$undelete</literal></para>
 
                     <para>To undelete all deleted resources of a type:</para>
-                    <para><literal>GET /admin/undelete/{Resource}</literal></para>
+                    <para><literal>POST /admin/undelete/{Resource}</literal></para>
 
                 </sect2>
 
@@ -696,14 +710,14 @@
                     <link linkend="configuring">seed directory</link>. Each resource in them is stored under the
                     id it has. They are loaded, in the order of the file names, when the server creates the
                     schema. To load them again:</para>
-                    <para><literal>GET /admin/seed</literal></para>
+                    <para><literal>POST /admin/seed</literal></para>
 
                     <para>What does not go in is said in the server's output: a file that cannot be read or is
                     no Bundle, how many resources of a file were refused, and at the end the count of all. The
                     answer of <literal>/admin/seed</literal> does not tell it.</para>
 
                     <para>To remove everything of a type and load its seed data anew:</para>
-                    <para><literal>GET /admin/{ReseedSecret}/reseed/{Resource}</literal></para>
+                    <para><literal>POST /admin/{ReseedSecret}/reseed/{Resource}</literal></para>
 
                 </sect2>
 

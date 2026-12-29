@@ -540,7 +540,7 @@ b1|1|Hello, fire!</screen>
       Docker. Zwei Läufe für dieses Buch, einer mit SQLite und einer mit
       PostgreSQL, sind gelungen: Ein Patient ging durch vier Züge, die 223
       Zeilen der Suchtabellen waren gleich, mehr als 460 Suchen, Historien
-      und Bundles beantworteten beide Server gleich, und ebenso 327
+      und Bundles beantworteten beide Server gleich, und ebenso 353
       schreibende Schritte. Mit SQL Server wurde der Test nicht ausgeführt.
       Beschrieben ist der Test in <xref linkend="dev-testing"/>, das Messen
       insgesamt in <xref linkend="user-measuring"/>. Manches tut der
@@ -559,13 +559,12 @@ b1|1|Hello, fire!</screen>
       OperationOutcome vom Schweregrad
       <literal>information</literal>.</para>
     <warning>
-      <para><indexterm><primary>Authentifizierung</primary></indexterm>Keine
-        dieser Anfragen ist geschützt, außer dem Neuladen der Anfangsdaten
-        mit seinem Geheimnis. Wer den Port des Servers erreicht, kann die
-        Indizes der Datenbank entfernen, ihre gelöschten Daten endgültig
-        löschen oder eine Version zurücknehmen, das meiste davon mit einem
-        einfachen GET, das ein Browser oder ein Crawler ebenso leicht
-        sendet wie ein Mensch. Der Server ist dafür gedacht, hinter etwas
+      <para><indexterm><primary>Authentifizierung</primary></indexterm>Bei
+        keiner dieser Anfragen wird gefragt, wer sie sendet, und nur das
+        Neuladen der Anfangsdaten verlangt etwas, sein Geheimnis. Wer den
+        Port des Servers erreicht, kann die Indizes der Datenbank
+        entfernen, ihre gelöschten Daten endgültig löschen oder eine
+        Version zurücknehmen. Der Server ist dafür gedacht, hinter etwas
         zu stehen, das entscheidet, wer anfragen darf
         (<xref linkend="install-configuring"/>). Sorgen Sie dafür, dass
         das, was davor steht, <uri>/admin</uri> und
@@ -592,35 +591,57 @@ b1|1|Hello, fire!</screen>
             <entry>stellt eine gelöschte Ressource wieder her</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/undelete/{type}</literal></entry>
+            <entry><literal>POST /admin/undelete/{type}</literal></entry>
             <entry>stellt alle gelöschten Ressourcen eines Typs wieder
               her</entry>
           </row>
           <row>
-            <entry><literal>GET</literal> oder <literal>POST /purgeschema/{type}</literal></entry>
+            <entry><literal>POST /purgeschema/{type}</literal></entry>
             <entry>löscht die gelöschten Ressourcen eines Typs
               endgültig</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/indexes/drop</literal>,
-              <literal>GET /admin/indexes/create</literal></entry>
+            <entry><literal>POST /admin/indexes/drop</literal>,
+              <literal>POST /admin/indexes/create</literal></entry>
             <entry>entfernt die Indizes für die Suche, legt sie neu
               an</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/dropsearch/{type}/{parameter}</literal>,
-              <literal>GET /admin/createsearch/{type}/{parameter}</literal></entry>
+            <entry><literal>POST /admin/dropsearch/{type}/{parameter}</literal>,
+              <literal>POST /admin/createsearch/{type}/{parameter}</literal></entry>
             <entry>entfernt eine Suchtabelle, legt sie an und füllt
               sie</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/seed</literal>,
-              <literal>GET /admin/{secret}/reseed/{type}</literal></entry>
+            <entry><literal>POST /admin/seed</literal>,
+              <literal>POST /admin/{secret}/reseed/{type}</literal></entry>
             <entry>lädt die Anfangsdaten: <xref linkend="user-loading"/></entry>
           </row>
         </tbody>
       </tgroup>
     </informaltable>
+    <para><indexterm><primary>Wartungsrouten</primary></indexterm>Sie
+      alle ändern Daten und antworten nur auf POST. Ein Link, dem jemand
+      folgt, eine Seite, die ein Browser im Voraus holt, oder ein Crawler
+      sendet ein GET, und ein GET tut hier nichts. Es wird, wie jede
+      andere Methode, mit 405 beantwortet, mit der Kopfzeile
+      <literal>Allow: POST</literal> und einem OperationOutcome (diese
+      Adresse ändert Daten: sie antwortet nur auf POST):</para>
+    <programlisting language="sh">curl -s -i http://localhost:5080/purgeschema/Patient</programlisting>
+    <screen>HTTP/1.1 405 Method Not Allowed
+Date: &lt;time&gt;
+Allow: POST
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 157
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-supported","diagnostics":"This address changes data: it answers to POST alone"}]}</screen>
+    <para>(Bei den beiden Anfragen an eine Ressource, unter
+      <uri>/fire</uri>, hat diese Antwort keinen Rumpf.) Das POST
+      braucht keinen Rumpf. Ein POST, das eine Seite einer anderen Website
+      einen Browser senden lässt, wird
+      mit 403 abgelehnt
+      (<xref linkend="install-configuring-origins"/>).</para>
     <para>Die Beispiele dieses Abschnitts beginnen mit drei Patienten,
       <literal>p1</literal> in seiner zweiten Version. Die Zeilen zeigen,
       was in der Ressourcentabelle (<literal>current</literal>) und in der
@@ -702,7 +723,7 @@ history|p3|1|DELETE</screen>
         not deleted</computeroutput> (nicht gefunden oder nicht gelöscht)
         beantwortet.</para>
       <para>Alle gelöschten Ressourcen eines Typs auf einmal:</para>
-      <programlisting language="sh">curl -s http://localhost:5080/admin/undelete/Patient</programlisting>
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/admin/undelete/Patient</programlisting>
       <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"1 Patient resource(s) restored"}]}
 current|p1|1|
 history|p2|1|DELETE
@@ -728,7 +749,7 @@ current|p3|2|</screen>
         gelöscht sind – und bei PostgreSQL auch die Bytes der gelöschten
         Binarys.
         Hier ist <literal>p3</literal> wieder gelöscht:</para>
-      <programlisting language="sh">curl -s http://localhost:5080/purgeschema/Patient</programlisting>
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/purgeschema/Patient</programlisting>
       <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Purge completed for Patient: 1 resource(s) removed"}]}
 current|p1|1|
 history|p2|1|DELETE
@@ -746,7 +767,7 @@ current|p2|2|</screen>
         Zeitzone gilt als Weltzeit; was kein Zeitpunkt ist, wird mit 400
         abgelehnt. In einer Datenbank, in der alles nach zwölf Uhr mittags
         dieses Tages gelöscht wurde:</para>
-      <programlisting language="sh">curl -s 'http://localhost:5080/purgeschema/Patient?before=2026-12-29T12:00:00Z'</programlisting>
+      <programlisting language="sh">curl -s -X POST 'http://localhost:5080/purgeschema/Patient?before=2026-12-29T12:00:00Z'</programlisting>
       <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Purge completed for Patient: 0 resource(s) deleted before 2026-12-29T12:00:00.0000000Z removed"}]}</screen>
       <para>Ein Typ, den der Server nicht speichert, wird mit 404 und ohne
         Rumpf beantwortet.</para>
@@ -763,9 +784,9 @@ current|p2|2|</screen>
         SQLite-Datei die Indizes, die das Schema mit einer eigenen
         Anweisung angelegt hat:</para>
       <programlisting language="sh">sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
-curl -s http://localhost:5080/admin/indexes/drop
+curl -s -X POST http://localhost:5080/admin/indexes/drop
 sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
-curl -s http://localhost:5080/admin/indexes/create
+curl -s -X POST http://localhost:5080/admin/indexes/create
 sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"</programlisting>
       <screen>2552
 {"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Indexes dropped"}]}
@@ -794,8 +815,8 @@ sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql
         (<literal>address-city</literal>). Nützlich ist das bei einer
         Tabelle, die fehlt oder deren Zeilen zweifelhaft sind: Entfernen
         Sie sie, und legen Sie sie neu an.</para>
-      <programlisting language="sh">curl -s http://localhost:5080/admin/dropsearch/Patient/family
-curl -s http://localhost:5080/admin/createsearch/Patient/family
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/admin/dropsearch/Patient/family
+curl -s -X POST http://localhost:5080/admin/createsearch/Patient/family
 sqlite3 fire.db "SELECT * FROM Patient_search_family"</programlisting>
       <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Search table \u0027family\u0027 dropped for Patient"}]}
 {"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Search table \u0027family\u0027 created for Patient"}]}

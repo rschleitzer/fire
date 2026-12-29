@@ -3,7 +3,8 @@
   <para>An installation of fire is a tree of sources, a program built
     from it, and a database. This chapter is about what changes them
     after the first start: newer sources, and what a newer server does
-    with a database an older one wrote; the Scaly server on the
+    with a database an older one wrote; what a script or a page that
+    calls the server may have to change; the Scaly server on the
     database of the C# server and the way back; a newer model; and
     what is to be removed when fire is to go.</para>
 
@@ -36,6 +37,34 @@ scaly build server/fire.scaly -o server/build/fire</programlisting>
       first start (<xref linkend="install-databases"/>): that start
       is the one moment a server changes a schema of its own
       accord.</para>
+  </section>
+
+  <section xml:id="install-updating-callers">
+    <title>Scripts, Jobs and Pages That Change Data</title>
+    <para><indexterm><primary>updating</primary></indexterm><indexterm><primary>administrative routes</primary></indexterm>Two
+      things that call a server may work with an older fire and not with
+      this one.</para>
+    <para>A script or a timed job that asks an address under
+      <uri>/admin</uri> or <uri>/purgeschema</uri> with GET. An older
+      server carried that out; this one answers 405 and does
+      <emphasis>nothing</emphasis>: nothing is purged, no index is made, no
+      seed data is loaded. Send a POST, without a body:</para>
+    <programlisting language="sh">curl -f -X POST http://localhost:5080/purgeschema/Patient</programlisting>
+    <para><command>curl</command> by itself prints the refusal and ends
+      with status 0, so a job goes on as if all were well. With the option
+      <option>-f</option> it ends with status 22 and says
+      <literal>The requested URL returned error: 405</literal>. An older
+      server takes the POST for the purge alone and answers 405 to the
+      others; so update the server first, and its scripts with it.</para>
+    <para>A page of another origin that writes: an application in a browser
+      whose address is another than the server's, in host or in port. Its
+      changes are answered 403 until the setting <envar>Origins</envar>
+      names its origin (<xref linkend="install-configuring-origins"/>).
+      That concerns the C# server above all, whose file of settings says
+      <literal>"Origins": ["*"]</literal>: every page may still read, and
+      one that writes is named beside the <literal>*</literal>, as
+      <envar>Origins__1</envar> in the environment. A program that is no
+      browser needs no change.</para>
   </section>
 
   <section xml:id="install-updating-version">
@@ -241,6 +270,15 @@ The upgrade to 5.0.1 failed.</screen>
           <literal>https</literal>. The Scaly server does not read it,
           and its addresses begin with <literal>http</literal> (<xref
           linkend="install-configuring-front"/>).</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary><envar>Origins</envar></primary></indexterm>The
+          setting <envar>Origins</envar> says two things to the C# server:
+          the pages of which origins may read its answers in a browser
+          (<literal>*</literal>, the default, is all of them), and which may
+          change data. The Scaly server takes only the second from it: it
+          lets no page of another origin read
+          (<xref linkend="install-configuring-origins"/>).</para>
       </listitem>
       <listitem>
         <para>Upgrade steps that apply a Bundle or run a data

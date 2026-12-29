@@ -929,7 +929,12 @@ hello</screen>
       <literal>information</literal>
       (<function>send_information</function>), das in einem Satz sagt, was
       getan wurde; wann welche Route gebraucht wird, steht in
-      <xref linkend="user-databases"/>.</para>
+      <xref linkend="user-databases"/>. Jede trägt
+      <function>change_route</function> aus
+      <filename>packages/fhir/0.1.0/fhir/Server.scaly</filename> ein: den
+      Handler für <literal>POST</literal> und
+      <function>post_only</function>, die Ablehnung, für jede andere
+      Methode (<xref linkend="dev-interactions-post-alone"/>).</para>
     <informaltable>
       <tgroup cols="3">
         <colspec colwidth="7*"/>
@@ -944,7 +949,7 @@ hello</screen>
         </thead>
         <tbody>
           <row>
-            <entry><literal>GET</literal>, <literal>POST /purgeschema/</literal><replaceable>Typ</replaceable></entry>
+            <entry><literal>POST /purgeschema/</literal><replaceable>Typ</replaceable></entry>
             <entry><function>purge</function></entry>
             <entry>entfernt endgültig, was von jeder gelöschten Ressource
               des Typs übrig ist: ihre Historie
@@ -957,14 +962,14 @@ hello</screen>
               Status 400</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/undelete/</literal><replaceable>Typ</replaceable></entry>
+            <entry><literal>POST /admin/undelete/</literal><replaceable>Typ</replaceable></entry>
             <entry><function>undelete_all</function></entry>
             <entry>stellt jede gelöschte Ressource des Typs wieder her, jede
               so, wie es <function>undelete</function> aus den Handlern mit
               einer einzelnen tut, und meldet, wie viele es waren</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/indexes/create</literal>,
+            <entry><literal>POST /admin/indexes/create</literal>,
               <literal>/admin/indexes/drop</literal></entry>
             <entry><function>indexes_create</function>,
               <function>indexes_drop</function></entry>
@@ -972,7 +977,7 @@ hello</screen>
               (<function>database_indexes</function>)</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/createsearch/</literal><replaceable>Typ</replaceable><literal>/</literal><replaceable>Parameter</replaceable>,
+            <entry><literal>POST /admin/createsearch/</literal><replaceable>Typ</replaceable><literal>/</literal><replaceable>Parameter</replaceable>,
               <literal>/admin/dropsearch/</literal>...</entry>
             <entry><function>create_search</function>,
               <function>drop_search</function></entry>
@@ -986,7 +991,7 @@ hello</screen>
               die Zeilen enthält</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/seed</literal></entry>
+            <entry><literal>POST /admin/seed</literal></entry>
             <entry><function>seed</function></entry>
             <entry>lädt die Anfangsdaten noch einmal
               (<xref linkend="dev-interactions-seed"/>); die Antwort ist
@@ -996,7 +1001,7 @@ hello</screen>
               geladen: es gibt kein Verzeichnis dafür)</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/</literal><replaceable>Geheimnis</replaceable><literal>/reseed/</literal><replaceable>Typ</replaceable></entry>
+            <entry><literal>POST /admin/</literal><replaceable>Geheimnis</replaceable><literal>/reseed/</literal><replaceable>Typ</replaceable></entry>
             <entry><function>reseed</function></entry>
             <entry>leert den Typ (<function>resource_truncate</function>)
               und lädt seine Anfangsdaten neu; die Antwort zählt, wie viele
@@ -1575,6 +1580,51 @@ hello</screen>
         geladen werden.</para>
     </section>
 
+    <section xml:id="dev-interactions-post-alone">
+      <title>Eine Adresse, die Daten ändert, antwortet nur auf POST</title>
+      <para><indexterm significance="preferred"><primary><function>change_route</function></primary></indexterm><indexterm significance="preferred"><primary><function>post_only</function></primary></indexterm><indexterm><primary>Methoden von HTTP</primary></indexterm>Ein
+        GET sendet alles, was nur etwas ansehen will: ein Link, dem jemand
+        folgt, ein Browser, der im Voraus holt, eine Vorschau, ein Crawler,
+        ein Bild in einer Seite. Es darf nichts tun. Unter
+        <literal>/fire</literal> sorgen die Methoden von FHIR dafür; eine
+        Route neben FHIR muss so eingetragen werden. Eingetragen wird sie
+        mit <function>change_route</function> und nie mit
+        <literal>app.get</literal>: der Handler für
+        <literal>POST</literal>, <function>post_only</function> für alles
+        andere, auch für <literal>HEAD</literal>, und in dieser
+        Reihenfolge, denn von zwei gleichen Mustern, deren Methode passt,
+        nimmt der Router das erste.</para>
+      <para><function>post_only</function> antwortet mit Status 405, mit
+        <literal>Allow: POST</literal> und einem OperationOutcome mit dem
+        Code <literal>not-supported</literal>, <literal>This address
+        changes data: it answers to POST alone</literal> (diese Adresse
+        ändert Daten: sie antwortet nur auf POST). Hat der C#-Server für
+        jeden Typ, den er speichert, eine eigene Route – beim endgültigen
+        Löschen und den beiden Routen einer Suchtabelle –, so ist ein Typ,
+        den er nicht speichert, keine Route, und
+        <function>post_only</function> antwortet wie der Handler mit 404
+        ohne Rumpf. Bei den beiden Routen, die jedes Wort als Typ annehmen,
+        <function>undelete_all</function> und
+        <function>reseed</function>, ist es 405, welcher Typ es auch ist
+        und welches Geheimnis: Die Antwort sagt, dass es eine solche
+        Adresse im Code gibt, nicht, ob ein Geheimnis gesetzt ist. Bei
+        einer neuen Route mit einem Typ ist zu fragen, welche der beiden
+        Arten sie ist.</para>
+      <para>Eine Route, die auf GET Daten änderte, würde für eine Seite
+        jeder beliebigen Website ausgeführt, denn die Schranke, die nach
+        dem Ursprung einer Änderung fragt, lässt ein GET durch
+        (<xref linkend="dev-runtime-origin-gate"/>). Der C#-Generator
+        schreibt dasselbe Paar von Routen mit
+        <function>MapPostAlone</function> aus
+        <filename>upstream/codegen/result.scm</filename>. Das sichert
+        <filename>tools/checks/admin.sh</filename>: Das Skript sendet jede
+        andere Methode an jede dieser Adressen und prüft hinterher, dass
+        nichts geändert wurde. Für beide Server sichern es die Zeilen von
+        <filename>tools/turns/steps.txt</filename> mit einem
+        <literal>GET</literal>, einem <literal>PUT</literal> und einem
+        <literal>DELETE</literal> an sie.</para>
+    </section>
+
     <section xml:id="dev-interactions-seed-put">
       <title>Anfangsdaten gehen den Weg eines eingesandten Searchsets: geprüft und unter ihrer eigenen ID</title>
       <para><indexterm><primary>Anfangsdaten</primary></indexterm><function>seed_load</function>
@@ -1598,7 +1648,7 @@ hello</screen>
         müssen; geprüft wird mit den Zeilen von
         <filename>tools/turns/queries.txt</filename>, die nach IDs mit
         <literal>seed-</literal> fragen, mit
-        <literal>GET ../admin/seed</literal> in
+        <literal>POST ../admin/seed</literal> in
         <filename>tools/turns/steps.txt</filename> und mit
         <filename>tools/turns/last.txt</filename>.</para>
     </section>
@@ -1633,7 +1683,7 @@ hello</screen>
             und <literal>readyz</literal> sowie die Anfangsdaten, wie der
             Start sie geladen hat.
             <filename>tools/turns/steps.txt</filename>: die Patches, die
-            Wartungsrouten, <literal>GET ../admin/seed</literal> und ein
+            Wartungsrouten, <literal>POST ../admin/seed</literal> und ein
             Binary, das gepatcht, gelöscht, wiederhergestellt und auf die
             vorige Version zurückgenommen wird.
             <filename>tools/turns/last.txt</filename>:
@@ -1658,7 +1708,9 @@ hello</screen>
             Anlegen und die Suche in einem Eintrag eines Bundles.
             <filename>tools/checks/writes.sh</filename>: die übernommene
             Version, das <literal>PUT</literal> eines Eintrags, der
-            Rollback. <filename>tools/checks/binary.sh</filename>: die rohe
+            Rollback. <filename>tools/checks/admin.sh</filename>: die
+            Methoden der Wartungsrouten.
+            <filename>tools/checks/binary.sh</filename>: die rohe
             Antwort eines Binarys.
             <filename>tools/checks/small.sh</filename>: der Typ, den ein
             Patch hinterlässt, eine gelöschte Ressource, die in einem Bundle

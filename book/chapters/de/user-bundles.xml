@@ -714,8 +714,8 @@ Content-Length: 748
               dieses Kapitel ist keine Datenbank ausgefallen)</entry>
           </row>
           <row>
-            <entry><literal>/purgeschema/...</literal>,
-              <literal>/admin/...</literal></entry>
+            <entry><literal>POST /purgeschema/...</literal>,
+              <literal>POST /admin/...</literal></entry>
             <entry>die Pflege der Datenbank, außerhalb von
               <literal>/fire</literal>: <xref linkend="user-databases"/></entry>
           </row>

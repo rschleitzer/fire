@@ -11,6 +11,8 @@
 ;   SeedDataPath                              the directory of the seed data (fhir/Seed.scaly)
 ;   externalUrl                               the base of the addresses seed data are answered with
 ;   ReseedSecret                              the word that opens /admin/{secret}/reseed (fhir/Admin.scaly)
+;   Origins__0, Origins__1 ...                the origins, other than its own, whose pages may change data
+;                                             (fhir/Origin.scaly)
 ;
 ; A setting that asks for what this server does not do is refused at the
 ; start, or said there: never passed over.

@@ -24,7 +24,9 @@
     <programlisting language="sh">BASE=http://localhost:5830/fire</programlisting>
     <para>und so steht sie auch in den Beispielen dieses Handbuchs. Der
       Server spricht HTTP, nicht HTTPS, und fragt niemanden, wer er ist:
-      Jede Anfrage, die ihn erreicht, wird ausgeführt. Was daraus für einen
+      Jede Anfrage, die ihn erreicht, wird ausgeführt, außer einer Änderung,
+      die eine Seite einer anderen Website einen Browser senden lässt
+      (<xref linkend="install-configuring-origins"/>). Was daraus für einen
       Server folgt, den andere erreichen können, steht in
       <xref linkend="install-configuring"/> und in
       <xref linkend="user-not-here"/>.</para>
@@ -480,6 +482,10 @@ Content-Length: 1060
             <entry>die Adressen, die der Server schreibt – <literal>Location</literal>, die Links und jede <literal>fullUrl</literal> eines Bundles –, bestehen aus <literal>http://</literal>, dieser Kopfzeile und dem Pfad</entry>
           </row>
           <row>
+            <entry><literal>Origin</literal>, <literal>Sec-Fetch-Site</literal></entry>
+            <entry>eine Änderung wird abgelehnt, wenn ein Browser damit sagt, dass eine Seite einer anderen Website sie verlangt (<xref linkend="install-configuring-origins"/>)</entry>
+          </row>
+          <row>
             <entry><literal>If-Match</literal></entry>
             <entry>eine Aktualisierung oder ein Patch wird nur an der genannten Version ausgeführt</entry>
           </row>
@@ -639,14 +645,19 @@ Content-Length: 239
             <entry>die Anfrage kann so, wie sie ist, nicht ausgeführt werden: kein JSON, ein anderer Typ oder eine andere ID als in der Adresse, eine Ressource, die nicht gültig ist, eine Suche, die der Server nicht versteht, eine bedingte Anfrage ohne Kriterium oder mit einem, das sich nicht anwenden lässt, ein Patch, der sich nicht anwenden lässt. (<literal>required</literal>: eine Transaktion mit einer Ressource, der ein erforderlicher Member fehlt, und eine Anfrage nach Werten zum Vervollständigen, die keinen Parameter nennt – <xref linkend="user-bundles"/>. Zwei weitere Codes kommen mit diesem Status: <literal>not-supported</literal>, wenn gelöschte Ressourcen eines unbekannten Typs wiederhergestellt werden sollen, und <literal>exception</literal>, mit PostgreSQL, bei einem Binary, dessen Daten kein base64 sind.)</entry>
           </row>
           <row>
+            <entry>403</entry>
+            <entry><literal>forbidden</literal></entry>
+            <entry>eine Änderung, die eine Seite einer anderen Website einen Browser senden ließ (<xref linkend="install-configuring-origins"/>)</entry>
+          </row>
+          <row>
             <entry>404<indexterm><primary>Status</primary><secondary>404</secondary></indexterm></entry>
             <entry><literal>not-found</literal></entry>
             <entry>keine Ressource mit dieser ID oder keine solche Version. (Ohne Rumpf: kein solcher Pfad.)</entry>
           </row>
           <row>
             <entry>405</entry>
-            <entry><literal>invalid</literal></entry>
-            <entry>ein <literal>POST</literal> an die Adresse einer Ressource. (Ohne Rumpf, mit <literal>Allow</literal>: eine Methode, die der Pfad nicht annimmt.)</entry>
+            <entry><literal>invalid</literal>, <literal>not-supported</literal></entry>
+            <entry>ein <literal>POST</literal> an die Adresse einer Ressource; <literal>not-supported</literal>: eine andere Methode als <literal>POST</literal> bei einer Adresse für die Pflege der Datenbank (<xref linkend="user-databases-upkeep"/>). (Ohne Rumpf, mit <literal>Allow</literal>: eine Methode, die der Pfad nicht annimmt.)</entry>
           </row>
           <row>
             <entry>409<indexterm><primary>Status</primary><secondary>409</secondary></indexterm></entry>

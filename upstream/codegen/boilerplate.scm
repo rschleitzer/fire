@@ -13,6 +13,7 @@
         (boilerplate-fhir-validator)
         (boilerplate-fhir-date-helper)
         (boilerplate-nul-gate)
+        (boilerplate-origin-gate)
         (boilerplate-program-cs)
         (boilerplate-database-cs)
         (database-providers)
@@ -798,6 +799,60 @@ internal static class NulGate
 }
 ")))
 
+; --- OriginGate.cs ---
+
+(define (boilerplate-origin-gate)
+    (file "OriginGate.cs" ($
+"using System.Text;
+
+namespace " (project-name) ";
+
+// A browser sends a request that changes data for whatever page asks for it, with the reach of
+// whoever sits before it: CORS keeps the answer from the page and lets the change happen. A
+// change is done for a page of the server's own origin, for one of an origin the setting names,
+// and for a client that is no browser and says no origin.
+internal static class OriginGate
+{
+    public const string Message = \"A change asked for by a page of another origin is refused. The setting Origins names the origins whose pages may change data.\";
+
+    // Whether the request is a change that a page of another origin asks for. `origins` is the
+    // setting: its entry * lets every origin read and is no origin here, nor is null, which a
+    // browser says of a page without one: any page can be that.
+    public static bool Refuses(HttpRequest request, IReadOnlyCollection<""string> origins)
+    {
+        // reading, and the search that is a POST
+        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) ||
+            HttpMethods.IsOptions(request.Method) || HttpMethods.IsTrace(request.Method))
+            return false;
+        if (HttpMethods.IsPost(request.Method) && request.Path.Value?.EndsWith(\"/_search\", StringComparison.Ordinal) == true)
+            return false;
+
+        var origin = request.Headers.Origin.FirstOrDefault()?.Trim() ?? \"\";
+        if (origin != \"\" && origins.Any(o => IsOrigin(o) && Same(o, origin)))
+            return false;
+
+        // what the browser itself says of the page, where it does
+        if (request.Headers[\"Sec-Fetch-Site\"].FirstOrDefault()?.Trim() is { Length: > 0 } site)
+            return !Same(site, \"same-origin\") && !Same(site, \"none\");
+
+        if (origin == \"\") return false;
+        var at = origin.IndexOf(\"://\", StringComparison.Ordinal);
+        if (at < 0) return true;
+        var port = Same(origin[..at], \"https\") ? \":443\" : Same(origin[..at], \"http\") ? \":80\" : \"\";
+        return !Same(WithoutPort(origin[(at + 3)..], port), WithoutPort(request.Host.Value ?? \"\", port));
+    }
+
+    // scheme://host[:port], and nothing behind it
+    private static bool IsOrigin(string entry) =>
+        entry.IndexOf(\"://\", StringComparison.Ordinal) is > 0 and var at &""& entry.IndexOf('/', at + 3) < 0;
+
+    private static bool Same(string one, string other) => Ascii.EqualsIgnoreCase(one, other);
+
+    private static string WithoutPort(string authority, string port) =>
+        port != \"\" && authority.EndsWith(port, StringComparison.Ordinal) ? authority[..^port.Length] : authority;
+}
+")))
+
 ; --- Program.cs ---
 ; Has variance: routes for each active resource
 
@@ -949,6 +1004,14 @@ app.Use(async (ctx, next) =>
         await FhirResult.Error(ctx, \"error\", code, diagnostics, status).ExecuteAsync(ctx);
     }
 });
+// (before the body is read)
+app.Use(async (ctx, next) =>
+{
+    if (OriginGate.Refuses(ctx.Request, allowedOrigins))
+        await FhirResult.Error(ctx, \"error\", \"forbidden\", OriginGate.Message, 403).ExecuteAsync(ctx);
+    else
+        await next();
+});
 app.Use(async (ctx, next) =>
 {
     if (await NulGate.InRequestAsync(ctx.Request))
@@ -979,8 +1042,9 @@ app.MapGet(\"/" (route-prefix) "/SearchParameter\", SearchParameterHandler.Get);
 // Bundle endpoint
 app.MapPost(\"/" (route-prefix) "\", (Delegate)BundleHandler.ProcessBundle);
 
-// Admin endpoints (no authorization: access has to be restricted in front of the server)
-app.MapGet(\"/admin/undelete/{type}\", async (string type, HttpContext ctx) =>
+// Admin endpoints (no authorization: access has to be restricted in front of the server). Each
+// changes data and answers to POST alone: a GET is what a link, a preview or a crawler sends.
+app.MapPostAlone(\"/admin/undelete/{type}\", async (string type, HttpContext ctx) =>
 {
     var count = 0;
     switch (type)
@@ -1006,19 +1070,19 @@ app.MapGet(\"/admin/undelete/{type}\", async (string type, HttpContext ctx) =>
     return FhirResult.Error(ctx, \"information\", \"informational\", $\"{count} {type} resource(s) restored\", 200);
 });
 
-app.MapGet(\"/admin/indexes/create\", async (HttpContext ctx) =>
+app.MapPostAlone(\"/admin/indexes/create\", async (HttpContext ctx) =>
 {
     await databaseProvider.ExecuteSqlAsync(databaseProvider.CreateIndexesSql);
     return FhirResult.Error(ctx, \"information\", \"informational\", \"Indexes created\", 200);
 });
 
-app.MapGet(\"/admin/indexes/drop\", async (HttpContext ctx) =>
+app.MapPostAlone(\"/admin/indexes/drop\", async (HttpContext ctx) =>
 {
     await databaseProvider.ExecuteSqlAsync(databaseProvider.DropIndexesSql);
     return FhirResult.Error(ctx, \"information\", \"informational\", \"Indexes dropped\", 200);
 });
 
-app.MapGet(\"/admin/seed\", async (HttpContext ctx) =>
+app.MapPostAlone(\"/admin/seed\", async (HttpContext ctx) =>
 {
     var seedDir = SeedDataLoader.ResolveSeedDir(builder.Configuration[\"SeedDataPath\"]);
     if (!Directory.Exists(seedDir))
@@ -1030,7 +1094,7 @@ app.MapGet(\"/admin/seed\", async (HttpContext ctx) =>
 // Dev/test: drop and recreate one resource kind from its seed file.
 // Guarded by an unguessable secret in the path (capability URL). Disabled
 // (404) unless ReseedSecret is configured.
-app.MapGet(\"/admin/{secret}/reseed/{type}\", async (string secret, string type, HttpContext ctx) =>
+app.MapPostAlone(\"/admin/{secret}/reseed/{type}\", async (string secret, string type, HttpContext ctx) =>
 {
     var configured = builder.Configuration[\"ReseedSecret\"];
     if (string.IsNullOrEmpty(configured) || secret != configured)

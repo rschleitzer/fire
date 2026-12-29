@@ -697,12 +697,12 @@
 
                     <varlistentry>
                         <term><parameter>Origins</parameter></term>
-                            <listitem><para>The URLs that are allowed for cross-origin access.</para></listitem></varlistentry>
-
-                    <varlistentry>
-                        <term><parameter>PurgeKey</parameter></term>
-                            <listitem><para>The key required for administrative operations such as
-                            index management, purging deleted data, and managing search tables.</para></listitem></varlistentry>
+                            <listitem><para>The origins that are allowed for cross-origin access, as
+                            <literal>https://app.example.org</literal>: scheme, host and, unless it is the
+                            scheme's own, port, nothing behind them. The default, <literal>*</literal>, lets the
+                            pages of every origin read. It lets none change data: a change that a page of another
+                            origin asks for is refused with 403 unless its origin is named here. Clients that are
+                            no browser are not concerned.</para></listitem></varlistentry>
 
                     <varlistentry>
                         <term><parameter>SeedDataPath</parameter></term>
@@ -732,35 +732,35 @@
                 <para>In a development or testing environment, you can reset the database by dropping and recreating it,
                 then restarting the server.</para>
 
+                <para>The administrative endpoints of this section change data. They answer to
+                <literal>POST</literal> alone; any other method is refused with 405 and does nothing. They
+                ask for no key and no login: restrict the access to them in front of the server.</para>
+
                 <sect2 xml:id="indexes"><title>Managing Indexes</title>
 
-                    <para>Fire provides administrative endpoints for managing search indexes. These endpoints
-                    require the <link linkend="configuring">PurgeKey</link> for authorization.</para>
+                    <para>Fire provides administrative endpoints for managing search indexes.</para>
 
                     <para>To create all search indexes:</para>
-                    <para><literal>/admin/indexes/create/{PurgeKey}</literal></para>
-                    <para>Example: <olink targetdoc="/admin/indexes/create/c522382c-8656-463e-8277-b913e4466f53">/admin/indexes/create/c522382c-8656-463e-8277-b913e4466f53</olink></para>
+                    <para><literal>POST /admin/indexes/create</literal></para>
 
                     <para>To drop all search indexes:</para>
-                    <para><literal>/admin/indexes/drop/{PurgeKey}</literal></para>
-                    <para>Example: <olink targetdoc="/admin/indexes/drop/c522382c-8656-463e-8277-b913e4466f53">/admin/indexes/drop/c522382c-8656-463e-8277-b913e4466f53</olink></para>
+                    <para><literal>POST /admin/indexes/drop</literal></para>
 
                 </sect2>
 
                 <sect2 xml:id="searchtables"><title>Managing Search Tables</title>
 
                     <para>If a software update introduces new search parameters, the following endpoints
-                    allow you to create or drop individual search tables. These endpoints require the
-                    <link linkend="configuring">PurgeKey</link> for authorization.</para>
+                    allow you to create or drop individual search tables.</para>
 
                     <para>To create a search table and populate it with index data from all existing resources:</para>
-                    <para><literal>/admin/createsearch/{Resource}/{parameter}/{PurgeKey}</literal></para>
-                    <para>Example: <olink targetdoc="/admin/createsearch/Patient/family/c522382c-8656-463e-8277-b913e4466f53">/admin/createsearch/Patient/family/c522382c-8656-463e-8277-b913e4466f53</olink></para>
+                    <para><literal>POST /admin/createsearch/{Resource}/{parameter}</literal></para>
+                    <para>Example: <literal>POST /admin/createsearch/Patient/family</literal></para>
                     <para>If the table already contains data, the server answers 409 and does not populate it again.</para>
 
                     <para>To drop a search table:</para>
-                    <para><literal>/admin/dropsearch/{Resource}/{parameter}/{PurgeKey}</literal></para>
-                    <para>Example: <olink targetdoc="/admin/dropsearch/Patient/family/c522382c-8656-463e-8277-b913e4466f53">/admin/dropsearch/Patient/family/c522382c-8656-463e-8277-b913e4466f53</olink></para>
+                    <para><literal>POST /admin/dropsearch/{Resource}/{parameter}</literal></para>
+                    <para>Example: <literal>POST /admin/dropsearch/Patient/family</literal></para>
 
                 </sect2>
 
@@ -769,8 +769,8 @@
                     <para>When resources are deleted, their history records are retained in the
                     <database>resource_history</database> table. To permanently remove all history
                     records of deleted resources:</para>
-                    <para><literal>/purgeschema/{Resource}/{PurgeKey}</literal></para>
-                    <para>Example: <olink targetdoc="/purgeschema/Patient/c522382c-8656-463e-8277-b913e4466f53">/purgeschema/Patient/c522382c-8656-463e-8277-b913e4466f53</olink></para>
+                    <para><literal>POST /purgeschema/{Resource}</literal></para>
+                    <para>Example: <literal>POST /purgeschema/Patient</literal></para>
 
                 </sect2>
 
@@ -795,11 +795,11 @@
                     <para><literal>/fire/{Resource}/{id}/$undelete</literal></para>
 
                     <para>To undelete all deleted resources of a certain resource type:</para>
-                    <para><literal>/admin/undelete/{Resource}/{PurgeKey}</literal></para>
-                    <para>Example: <olink targetdoc="/admin/undelete/Patient/c522382c-8656-463e-8277-b913e4466f53">/admin/undelete/Patient/c522382c-8656-463e-8277-b913e4466f53</olink></para>
+                    <para><literal>POST /admin/undelete/{Resource}</literal></para>
+                    <para>Example: <literal>POST /admin/undelete/Patient</literal></para>
 
-                    <para>The response includes the number of restored resources, for example:
-                    <literal>{"restored": 5}</literal>.</para>
+                    <para>The response is an OperationOutcome that says the number of restored resources, for example:
+                    <literal>5 Patient resource(s) restored</literal>.</para>
 
                 </sect2>
 
@@ -808,8 +808,7 @@
                     <para>If a <parameter>SeedDataPath</parameter> is configured in
                     <link linkend="configuring">appsettings.json</link>, the server loads the seed data
                     from that directory on startup. To reload the seed data at runtime:</para>
-                    <para><literal>/admin/seed/{PurgeKey}</literal></para>
-                    <para>Example: <olink targetdoc="/admin/seed/c522382c-8656-463e-8277-b913e4466f53">/admin/seed/c522382c-8656-463e-8277-b913e4466f53</olink></para>
+                    <para><literal>POST /admin/seed</literal></para>
 
                 </sect2>
 

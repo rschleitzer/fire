@@ -685,8 +685,8 @@ Content-Length: 748
               no database failed in the runs of this chapter)</entry>
           </row>
           <row>
-            <entry><literal>/purgeschema/...</literal>,
-              <literal>/admin/...</literal></entry>
+            <entry><literal>POST /purgeschema/...</literal>,
+              <literal>POST /admin/...</literal></entry>
             <entry>the upkeep of the database, outside
               <literal>/fire</literal>: <xref linkend="user-databases"/></entry>
           </row>

@@ -84,6 +84,7 @@ package tds 0.1.0</programlisting>
           <row><entry><literal>Subset</literal></entry><entry>a resource of a search's answer cut down by <literal>_summary</literal> or <literal>_elements</literal></entry><entry><xref linkend="dev-runtime-subset"/></entry></row>
           <row><entry><literal>Files</literal></entry><entry>the files of the web root</entry><entry><xref linkend="dev-runtime-files"/></entry></row>
           <row><entry><literal>Metadata</literal></entry><entry>the capability statement, a type's search parameters, the two health routes</entry><entry><xref linkend="dev-interactions"/></entry></row>
+          <row><entry><literal>Origin</literal></entry><entry>the gate before every route: a change that a page of another origin asks for is refused</entry><entry><xref linkend="dev-runtime-origin-gate"/></entry></row>
           <row><entry><literal>Handlers</literal></entry><entry>the routes of a resource type and their handlers</entry><entry><xref linkend="dev-runtime-routes"/></entry></row>
           <row><entry><literal>SystemHistory</literal></entry><entry>the history of all types in one Bundle</entry><entry><xref linkend="dev-interactions"/></entry></row>
           <row><entry><literal>Patch</literal></entry><entry>a JSON Patch on a stored resource</entry><entry><xref linkend="dev-interactions"/></entry></row>
@@ -191,7 +192,9 @@ package tds 0.1.0</programlisting>
         address the server cannot listen at, a connection string that
         is missing, cannot be read or asks for what the server does not
         do. Each is said in a line, and the program ends with status 2
-        (<xref linkend="dev-runtime-setting-refused"/>).</para></listitem>
+        (<xref linkend="dev-runtime-setting-refused"/>). Then
+        <function>say_origins</function> says what the setting
+        <envar>Origins</envar> means, where there is one.</para></listitem>
       <listitem><para><indexterm><primary><function>port_is_free</function></primary></indexterm><function>port_is_free</function>
         listens on the port and stops again. A port that cannot be
         listened on is said -- <literal>Cannot listen on port</literal>
@@ -208,8 +211,9 @@ package tds 0.1.0</programlisting>
         (<function>database_is_fresh</function>), the seed data is
         loaded with <function>seed_load</function>.</para></listitem>
       <listitem><para>The router is made and the routes are set
-        (<xref linkend="dev-runtime-routes"/>): the web root before all
-        of them, when its directory is there; the routes that are no
+        (<xref linkend="dev-runtime-routes"/>): before all of them the
+        gate of <xref linkend="dev-runtime-origin-gate"/> and behind it the
+        web root, when its directory is there; the routes that are no
         resource type's; those of every type; and
         <literal>POST</literal> on the model's route itself for a
         Bundle.</para></listitem>
@@ -263,8 +267,11 @@ status 4</screen>
       the variable's value, empty when it is not set, and
       <function>setting_or</function> a fallback for a value that is
       not set or empty. Whoever needs a setting calls one of the two
-      where it needs it; nothing is read into a record at the start.
-      There are seven:</para>
+      where it needs it; nothing is read into a record at the start. Only
+      the list <envar>Origins</envar> is read elsewhere, by
+      <function>origin_setting</function> of
+      <filename>packages/fhir/0.1.0/fhir/Origin.scaly</filename>, an entry
+      at a time. There are eight:</para>
     <informaltable>
       <tgroup cols="3">
         <colspec colwidth="5*"/>
@@ -281,6 +288,7 @@ status 4</screen>
           <row><entry><envar>SeedDataPath</envar></entry><entry><literal>Seed</literal></entry><entry>the directory <filename role="made">seed</filename> where the server runs</entry></row>
           <row><entry><envar>externalUrl</envar></entry><entry><literal>Seed</literal></entry><entry>empty</entry></row>
           <row><entry><envar>ReseedSecret</envar></entry><entry><literal>Admin</literal></entry><entry>the route that asks for it answers 404</entry></row>
+          <row><entry><envar>Origins__0</envar>, <envar>Origins__1</envar> ...</entry><entry><literal>Origin</literal></entry><entry>no page of another origin may change data</entry></row>
         </tbody>
       </tgroup>
     </informaltable>
@@ -474,7 +482,9 @@ Application is shutting down...</screen>
       <literal>/fire/SearchParameter</literal> and
       <literal>/fire/_history</literal>; outside the model's route the
       routes for upkeep (<literal>/purgeschema/{type}</literal>, seven
-      under <literal>/admin/</literal>) and the two health routes
+      under <literal>/admin/</literal>), each a pair that
+      <function>change_route</function> sets
+      (<xref linkend="dev-interactions-post-alone"/>), and the two health routes
       <literal>/healthz</literal> and <literal>/readyz</literal>; and
       last <literal>POST</literal> on <literal>/fire</literal> itself,
       <function>bundle_post</function>. Their handlers are the subject
@@ -493,7 +503,8 @@ Application is shutting down...</screen>
       under another method is answered 405 with an
       <literal>Allow</literal> field, a path that matches nothing 404
       -- both by the router, with an empty body and none of the fields
-      a handler's answer has:</para>
+      a handler's answer has. (Only a route for upkeep has a handler for
+      its other methods, and says more.)</para>
     <programlisting language="sh">fire_curl -i "$BASE/Nonsense/1"
 fire_curl -i -X DELETE "$BASE/metadata"</programlisting>
     <screen>HTTP/1.1 404 Not Found
@@ -521,7 +532,9 @@ Content-Length: 0</screen>
       <literal>if-none-exist</literal>, <literal>prefer</literal> and
       <literal>x-provenance</literal>. (An eighth,
       <literal>expect</literal>, is read before any handler, by the
-      connection: <xref linkend="dev-runtime-every-answer"/>.) None asks for
+      connection: <xref linkend="dev-runtime-every-answer"/>; and
+      <literal>origin</literal> and <literal>sec-fetch-site</literal> by
+      the gate: <xref linkend="dev-runtime-origin-gate"/>.) None asks for
       <literal>content-type</literal>: a body is read as JSON whatever
       the request calls it, and a resource sent as XML is refused as
       <literal>Invalid JSON</literal>. A value is compared as it came,
@@ -1153,7 +1166,7 @@ Content-Length: 447
 
     <section xml:id="dev-runtime-settings-names">
       <title>A setting has the name the C# server reads it by</title>
-      <para><indexterm><primary>settings</primary><secondary>the names are upstream's</secondary></indexterm>The seven variables of
+      <para><indexterm><primary>settings</primary><secondary>the names are upstream's</secondary></indexterm>The eight variables of
         <xref linkend="dev-runtime-config"/> are spelled as upstream's
         configuration spells them, the address with the two
         underscores its host puts between the levels of a key, the web
@@ -1162,11 +1175,13 @@ Content-Length: 447
         replacement" means for whoever runs it. A setting renamed for
         taste, or a new one of the runtime's own for something upstream
         has a setting for, breaks that without any request failing.
-        The comparisons hold six of the seven:
+        The comparisons hold six of the eight:
         <function>start_server</function> in
         <filename>tools/measure.sh</filename> exports one environment
         and starts whichever server is asked for in it; only the web
-        root is given to the Scaly server alone. A setting the
+        root is given to the Scaly server alone, and
+        <envar>Origins</envar>, which neither gets there, is asked of it by
+        <filename>tools/checks/origin.sh</filename>. A setting the
         Scaly server needs and upstream does not have is a decision to
         record in the README, where the settings are listed.</para>
     </section>
@@ -1353,6 +1368,68 @@ Content-Length: 447
         the same.</para>
     </section>
 
+    <section xml:id="dev-runtime-origin-gate">
+      <title>A change is judged by its origin before anything else is done</title>
+      <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Origin.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><function>foreign_change</function></primary></indexterm><indexterm><primary>origin of a request</primary></indexterm>The
+        server asks nobody who they are, and a browser that reaches it
+        sends it whatever a page of any website asks for. So
+        <function>serve_model</function> sets
+        <function>foreign_change</function> before everything with
+        <literal>app.before</literal> and an empty prefix, before the web
+        root too: where a browser says that a page of another origin asks
+        for a change, the answer is 403, and no handler has seen the
+        request. The order of its questions is the rule, and it is the C#
+        server's:</para>
+      <orderedlist>
+        <listitem><para><function>asks_for_change</function>:
+          <literal>GET</literal>, <literal>HEAD</literal>,
+          <literal>OPTIONS</literal> and <literal>TRACE</literal> pass, and
+          so does a <literal>POST</literal> to a path that ends in
+          <literal>/_search</literal>. Every other method is a
+          change.</para></listitem>
+        <listitem><para><function>origin_named</function>: an
+          <literal>Origin</literal> that the setting
+          <envar>Origins</envar> names passes. An entry counts only as scheme,
+          host and, where there is one, port, with nothing behind them;
+          <literal>*</literal> and <literal>null</literal> name
+          none.</para></listitem>
+        <listitem><para>A <literal>Sec-Fetch-Site</literal> decides where
+          it is there: <literal>same-origin</literal> and
+          <literal>none</literal> pass, and nothing else
+          does.</para></listitem>
+        <listitem><para>Without an <literal>Origin</literal> the request
+          passes: it is no browser's, or that of one too old to say it. With one,
+          <function>is_own_origin</function> holds its host and port
+          against the field <literal>Host</literal>, the port left out that
+          the scheme has by itself. The scheme is not compared, since
+          behind a proxy that ends TLS the server knows only its
+          own. <literal>null</literal> has no host and is
+          refused.</para></listitem>
+      </orderedlist>
+      <para>A new route owes this gate two things. One that changes data
+        is no <literal>GET</literal>
+        (<xref linkend="dev-interactions-post-alone"/>): the gate would let
+        it pass. And one that only reads by <literal>POST</literal> is
+        refused to a page of another origin unless
+        <function>asks_for_change</function> knows it, as it knows
+        <literal>_search</literal>; an exception is made there only for
+        what changes nothing, and no path under which something is written
+        may end so. A test in a handler would come too late and in one
+        handler at a time. The setting is not loosened either: a
+        <literal>*</literal> that let every page write would open every
+        server of the C# side whose file of settings has it for
+        reading.</para>
+      <para>Held by <filename>tools/checks/origin.sh</filename>: every way
+        to change data with a foreign <literal>Origin</literal>, the words
+        of <literal>Sec-Fetch-Site</literal>, what passes, the setting, and
+        that nothing was stored after a refusal; and for both
+        servers by the lines of
+        <filename>tools/turns/steps.txt</filename> that send an
+        <literal>Origin</literal> or a
+        <literal>Sec-Fetch-Site</literal>. What it is not, a login, is
+        said in <xref linkend="install-configuring-origins"/>.</para>
+    </section>
+
     <section xml:id="dev-runtime-one-door">
       <title>A FHIR answer leaves through send_resource, with its status and fields set before</title>
       <para><indexterm><primary><function>send_resource</function></primary></indexterm>A handler that has a resource, a Bundle or an OperationOutcome
@@ -1479,9 +1556,10 @@ Content-Length: 447
       database a file; none was run for this chapter.</para>
     <para><indexterm><primary><filename>tools/checks/start.sh</filename></primary></indexterm><indexterm><primary><filename>tools/checks/expect.sh</filename></primary></indexterm>The
       scripts of <filename>tools/checks/</filename> ask the Scaly server
-      alone, for what must hold whatever the other server does. Four of
+      alone, for what must hold whatever the other server does. Five of
       them hold rules of this chapter:
-      <filename>tools/checks/start.sh</filename> the settings and the
+      <filename>tools/checks/origin.sh</filename> the gate before the
+      routes, <filename>tools/checks/start.sh</filename> the settings and the
       ends of a start, <filename>tools/checks/expect.sh</filename> the
       requests whose body comes late or is refused,
       <filename>tools/checks/pages.sh</filename> and

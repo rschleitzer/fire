@@ -29,7 +29,21 @@ history|p2|1|DELETE
 current|p2|2|
 history|p3|1|DELETE
 current|p3|2|
-== p3 deleted again, the deleted purged
+== p3 deleted again, a GET of the purge
+HTTP/1.1 405 Method Not Allowed
+Date: <time>
+Allow: POST
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 157
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-supported","diagnostics":"This address changes data: it answers to POST alone"}]}
+current|p1|1|
+history|p2|1|DELETE
+current|p2|2|
+history|p3|1|DELETE
+history|p3|2|DELETE
+== the deleted purged
 {"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Purge completed for Patient: 1 resource(s) removed"}]}
 current|p1|1|
 history|p2|1|DELETE

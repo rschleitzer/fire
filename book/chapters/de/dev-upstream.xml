@@ -306,7 +306,9 @@ dazzle -t sgml -d codegen/documentation.dsl documentation/fire.xml</programlisti
             Projektdatei und die Einstellungen,
             <literal>Program.cs</literal>, <literal>Database.cs</literal>,
             das Schreiben von XML, JSON Patch, das Gerüst des Validators,
-            das Laden der Anfangsdaten, die Hilfsroutinen der Suche und
+            das Laden der Anfangsdaten, die Hilfsroutinen der Suche,
+            <literal>OriginGate.cs</literal>, das eine Änderung ablehnt,
+            die eine Seite eines anderen Ursprungs verlangt, und
             die Handler für ein Bundle, für das CapabilityStatement, für
             die Suchparameter und für die Gesamthistorie.
             <filename>upstream/codegen/result.scm</filename> schreibt
@@ -314,7 +316,9 @@ dazzle -t sgml -d codegen/documentation.dsl documentation/fire.xml</programlisti
             einer Antwort und enthält die Kopfzeilen und den Inhaltstyp
             einer Antwort, die einem Browser übergibt, was ein Client
             gespeichert hat (<function>Sandbox</function>,
-            <function>RawContentType</function>).
+            <function>RawContentType</function>), und das Paar von Routen
+            einer Adresse, die nur auf POST antwortet
+            (<function>MapPostAlone</function>).
             <filename>upstream/codegen/routing.scm</filename> schreibt die
             Klasse, die dafür sorgt, dass bei den Namen der Ressourcentypen
             in einer Route Groß- und Kleinschreibung unterschieden wird.

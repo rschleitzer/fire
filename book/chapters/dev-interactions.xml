@@ -879,7 +879,11 @@ hello</screen>
       OperationOutcome of the severity <literal>information</literal>
       (<function>send_information</function>) that says in a sentence what
       was done; <xref linkend="user-databases"/> says when to use
-      which.</para>
+      which. Every one is set by <function>change_route</function> of
+      <filename>packages/fhir/0.1.0/fhir/Server.scaly</filename>: the
+      handler on <literal>POST</literal>, and
+      <function>post_only</function>, the refusal, on every other method
+      (<xref linkend="dev-interactions-post-alone"/>).</para>
     <informaltable>
       <tgroup cols="3">
         <colspec colwidth="7*"/>
@@ -894,7 +898,7 @@ hello</screen>
         </thead>
         <tbody>
           <row>
-            <entry><literal>GET</literal>, <literal>POST /purgeschema/</literal><replaceable>type</replaceable></entry>
+            <entry><literal>POST /purgeschema/</literal><replaceable>type</replaceable></entry>
             <entry><function>purge</function></entry>
             <entry>removes for good what is left of every deleted resource
               of the type, its history
@@ -906,14 +910,14 @@ hello</screen>
               is status 400</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/undelete/</literal><replaceable>type</replaceable></entry>
+            <entry><literal>POST /admin/undelete/</literal><replaceable>type</replaceable></entry>
             <entry><function>undelete_all</function></entry>
             <entry>brings back every deleted resource of the type, each as
               <function>undelete</function> of the handlers does it for
               one, and says how many</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/indexes/create</literal>,
+            <entry><literal>POST /admin/indexes/create</literal>,
               <literal>/admin/indexes/drop</literal></entry>
             <entry><function>indexes_create</function>,
               <function>indexes_drop</function></entry>
@@ -921,7 +925,7 @@ hello</screen>
               (<function>database_indexes</function>)</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/createsearch/</literal><replaceable>type</replaceable><literal>/</literal><replaceable>parameter</replaceable>,
+            <entry><literal>POST /admin/createsearch/</literal><replaceable>type</replaceable><literal>/</literal><replaceable>parameter</replaceable>,
               <literal>/admin/dropsearch/</literal>...</entry>
             <entry><function>create_search</function>,
               <function>drop_search</function></entry>
@@ -934,7 +938,7 @@ hello</screen>
               made that is there and has rows</entry>
           </row>
           <row>
-            <entry><literal>GET /admin/seed</literal></entry>
+            <entry><literal>POST /admin/seed</literal></entry>
             <entry><function>seed</function></entry>
             <entry>puts the seed data in again
               (<xref linkend="dev-interactions-seed"/>); the answer is
@@ -943,7 +947,7 @@ hello</screen>
               directory</literal></entry>
           </row>
           <row>
-            <entry><literal>GET /admin/</literal><replaceable>secret</replaceable><literal>/reseed/</literal><replaceable>type</replaceable></entry>
+            <entry><literal>POST /admin/</literal><replaceable>secret</replaceable><literal>/reseed/</literal><replaceable>type</replaceable></entry>
             <entry><function>reseed</function></entry>
             <entry>empties the type (<function>resource_truncate</function>)
               and puts its seed data in; the answer counts created,
@@ -1475,6 +1479,48 @@ hello</screen>
         wrong type and four types reseeded.</para>
     </section>
 
+    <section xml:id="dev-interactions-post-alone">
+      <title>An address that changes data answers to POST alone</title>
+      <para><indexterm significance="preferred"><primary><function>change_route</function></primary></indexterm><indexterm significance="preferred"><primary><function>post_only</function></primary></indexterm><indexterm><primary>methods of HTTP</primary></indexterm>A
+        GET is sent by whatever only wants to look: a link somebody
+        follows, a browser that fetches ahead, a preview, a crawler, a
+        picture in a page. It must do nothing. Under
+        <literal>/fire</literal> the methods of FHIR see to that; a route
+        beside FHIR has to be set so. It is set with
+        <function>change_route</function> and never with
+        <literal>app.get</literal>: the handler on
+        <literal>POST</literal>, <function>post_only</function> on
+        whatever else comes, <literal>HEAD</literal> included, and in this
+        order, since of two equal patterns whose method fits the router
+        takes the first.</para>
+      <para><function>post_only</function> answers status 405 with
+        <literal>Allow: POST</literal> and an OperationOutcome of the code
+        <literal>not-supported</literal>, <literal>This address changes
+        data: it answers to POST alone</literal>. Where the C# server has
+        a route for each type it stores -- the purge, the two routes of a
+        search table -- a type it does not store is no route, and
+        <function>post_only</function> answers 404 without a body as the
+        handler does. For the two routes that take any word as a type,
+        <function>undelete_all</function> and
+        <function>reseed</function>, it is 405 whatever the type is, and
+        whatever the secret: the answer says that such an address is in
+        the code, not whether a secret is set. A new route with a type
+        asks which of the two it is.</para>
+      <para>A route on GET that changed data would be carried out for a
+        page of any website, since the gate that asks for the origin of a
+        change lets a GET pass
+        (<xref linkend="dev-runtime-origin-gate"/>). The C# generator
+        writes the same pair of routes with
+        <function>MapPostAlone</function> of
+        <filename>upstream/codegen/result.scm</filename>. Held by
+        <filename>tools/checks/admin.sh</filename>, which sends every
+        other method to each of these addresses and asks afterwards that
+        nothing was changed, and, for both servers, by the lines of
+        <filename>tools/turns/steps.txt</filename> with a
+        <literal>GET</literal>, a <literal>PUT</literal> and a
+        <literal>DELETE</literal> of them.</para>
+    </section>
+
     <section xml:id="dev-interactions-seed-put">
       <title>Seed data goes the way of a posted searchset: checked, and under its own id</title>
       <para><indexterm><primary>seed data</primary></indexterm><function>seed_load</function>
@@ -1494,7 +1540,7 @@ hello</screen>
         directory with one file of each kind and resources that must be
         refused: the lines of
         <filename>tools/turns/queries.txt</filename> that ask for
-        <literal>seed-</literal> ids, <literal>GET ../admin/seed</literal>
+        <literal>seed-</literal> ids, <literal>POST ../admin/seed</literal>
         in <filename>tools/turns/steps.txt</filename>, and
         <filename>tools/turns/last.txt</filename>.</para>
     </section>
@@ -1527,7 +1573,7 @@ hello</screen>
             <literal>SearchParameter</literal>, <literal>healthz</literal>
             and <literal>readyz</literal>, and the seed data as the start
             loaded it. <filename>tools/turns/steps.txt</filename>: the
-            patches, the upkeep routes, <literal>GET ../admin/seed</literal>,
+            patches, the upkeep routes, <literal>POST ../admin/seed</literal>,
             and a Binary patched, deleted, brought back and rolled back.
             <filename>tools/turns/last.txt</filename>:
             <function>reseed</function>. And the script's own function
@@ -1551,7 +1597,8 @@ hello</screen>
             conditional create and the search in an entry of a Bundle.
             <filename>tools/checks/writes.sh</filename>: the version taken
             in, the <literal>PUT</literal> of an entry, the rollback.
-            <filename>tools/checks/binary.sh</filename>: the raw answer of
+            <filename>tools/checks/admin.sh</filename>: the methods of the
+            maintenance routes. <filename>tools/checks/binary.sh</filename>: the raw answer of
             a Binary. <filename>tools/checks/small.sh</filename>: the
             type a patch leaves, a deleted resource read in a Bundle, the
             numbers and links of the histories, what the maintenance

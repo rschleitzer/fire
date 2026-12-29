@@ -1306,9 +1306,7 @@ namespace " (project-name) ".Handlers;
 ; 'before' keeps a grace period: only resources deleted before that instant are purged,
 ; everything younger stays recoverable via $undelete. Without it the whole set goes.
 ;
-; The same handler answers GET and POST. POST is what a client uses when it relies on the
-; bound - a server generated before this parameter existed has only the GET route, so a POST
-; comes back 405 instead of silently ignoring 'before' and purging everything.
+; It answers to POST alone, as every address that changes data (resource-routes).
 (define (handler-purge rn)
     ($
 "    public static async Task<""IResult> Purge(HttpContext ctx, "(h-repo rn)" repo)
@@ -1444,12 +1442,14 @@ namespace " (project-name) ".Handlers;
 ; ===================================================================
 ; Emits the MapXxx endpoint registrations for one resource. When `with-auth?`
 ; is #t, .RequireAuthorization() is chained on every route except the 405
-; stub for POST /{id} (no business logic to gate); /admin/createsearch,
-; /admin/dropsearch, /purgeschema additionally require the "admin" role.
+; stubs (no business logic to gate): POST /{id}, and every method but POST on
+; /admin/createsearch, /admin/dropsearch and /purgeschema, whose POST
+; additionally requires the "admin" role.
 ; When `with-auth?` is #f, no authorization is chained, including on the
 ; admin/purge routes: access has to be restricted in front of the server.
-; Rollback and $undelete are POST (state-changing); everything else follows
-; FHIR REST verb conventions.
+; Rollback, $undelete, the search tables and the purge are POST
+; (state-changing); everything else follows FHIR REST verb conventions.
+; app.MapPostAlone (FhirResult.cs) makes the POST and the 405 beside it.
 (define (resource-routes resource with-auth?)
     (let ((rn (name-of resource))
           (has-history (history? resource))
@@ -1482,12 +1482,11 @@ app.MapPost(\"/" (route-prefix) "/" rn "/{id}\", (string id, HttpContext ctx) =>
 app.MapGet(\"/" (route-prefix) "/" rn "/$autocomplete\", " rn "Handlers.Autocomplete)" auth ";
 
 // Search table management
-app.MapGet(\"/admin/createsearch/" rn "/{parameter}\", " rn "Handlers.CreateSearch)" admin-auth ";
-app.MapGet(\"/admin/dropsearch/" rn "/{parameter}\", " rn "Handlers.DropSearch)" admin-auth ";
+app.MapPostAlone(\"/admin/createsearch/" rn "/{parameter}\", " rn "Handlers.CreateSearch)" admin-auth ";
+app.MapPostAlone(\"/admin/dropsearch/" rn "/{parameter}\", " rn "Handlers.DropSearch)" admin-auth ";
 
-// Purge deleted resources from history. POST is the form that carries 'before'; see handler-purge.
-app.MapGet(\"/purgeschema/" rn "\", " rn "Handlers.Purge)" admin-auth ";
-app.MapPost(\"/purgeschema/" rn "\", " rn "Handlers.Purge)" admin-auth ";
+// Purge deleted resources from history
+app.MapPostAlone(\"/purgeschema/" rn "\", " rn "Handlers.Purge)" admin-auth ";
 
 ")))
 

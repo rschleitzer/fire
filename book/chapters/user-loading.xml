@@ -298,7 +298,7 @@ Practitioner|drx|2</screen>
     <para><indexterm><primary><uri>/admin/seed</uri></primary></indexterm>The
       versions are 2 there because the seed data were loaded once more
       in between, on request:</para>
-    <programlisting language="sh">curl -s http://localhost:5080/admin/seed</programlisting>
+    <programlisting language="sh">curl -s -X POST http://localhost:5080/admin/seed</programlisting>
     <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Seed data loaded"}]}</screen>
     <para>That request reads the directory again and puts every
       resource again: what is there gets a new version with the seed
@@ -319,7 +319,7 @@ Practitioner|drx|2</screen>
       without a body. On a server started with the secret
       <literal>abc</literal>, after a Practitioner
       <literal>mine</literal> was added by hand:</para>
-    <programlisting language="sh">curl -s http://localhost:5080/admin/abc/reseed/Practitioner</programlisting>
+    <programlisting language="sh">curl -s -X POST http://localhost:5080/admin/abc/reseed/Practitioner</programlisting>
     <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"warning","code":"informational","diagnostics":"Practitioner reseeded: 1 created, 0 updated, 2 failed"}]}
 Organization|clinic|2
 Practitioner|drx|1</screen>

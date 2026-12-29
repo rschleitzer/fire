@@ -105,17 +105,17 @@ GET Practitioner/nt1
 GET _history
 GET metadata
 GET SearchParameter?base=Practitioner
-GET ../purgeschema/Practitioner
-GET ../purgeschema/Practitioner?before=2020-01-01T00:00:00Z
-GET ../purgeschema/Practitioner?before=nonsense
-GET ../purgeschema/Binary
-GET ../admin/undelete/Practitioner
-GET ../admin/undelete/Patient
-GET ../admin/createsearch/Practitioner/family
-GET ../admin/dropsearch/Practitioner/family
-GET ../admin/createsearch/Practitioner/family
+POST ../purgeschema/Practitioner
+POST ../purgeschema/Practitioner?before=2020-01-01T00:00:00Z
+POST ../purgeschema/Practitioner?before=nonsense
+POST ../purgeschema/Binary
+POST ../admin/undelete/Practitioner
+POST ../admin/undelete/Patient
+POST ../admin/createsearch/Practitioner/family
+POST ../admin/dropsearch/Practitioner/family
+POST ../admin/createsearch/Practitioner/family
 GET Practitioner?family=ohne&_sort=_id
-GET ../admin/variant-secret/reseed/Practitioner
+POST ../admin/variant-secret/reseed/Practitioner
 GET Practitioner?_sort=_id
 
 # without versions there is none to ask for, and no deletion remembered; a
@@ -127,5 +127,5 @@ GET Practitioner/np7
 POST Practitioner practitioner.json | If-None-Exist: _id=np7
 DELETE Practitioner/np7
 GET Practitioner/np7
-GET ../admin/undelete/Practitioner
-GET ../admin/undelete/Nonsense
+POST ../admin/undelete/Practitioner
+POST ../admin/undelete/Nonsense

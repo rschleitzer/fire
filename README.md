@@ -101,11 +101,14 @@ The server listens on port 5080; `http://localhost:5080/` is its
 documentation, `http://localhost:5080/fire/Patient` a search. The settings
 have the names the C# server reads them by and are taken from the
 environment: `DatabaseType` (`PostgreSql`, `SqlServer`, `Sqlite`),
-`ConnectionString`, `Kestrel__Endpoints__MyHttpEndpoint__Url`. The
+`ConnectionString`, `Kestrel__Endpoints__MyHttpEndpoint__Url`, `Origins`. The
 documentation's chapter on deployment has the rest.
 
 It speaks HTTP without TLS, on the loopback address, and authenticates
-nobody: it is meant to stand behind something that does.
+nobody: it is meant to stand behind something that does. The addresses
+beside FHIR that change data (`/admin/...`, `/purgeschema/...`) answer to
+POST alone, and a change that a page of another website asks a browser for
+is refused unless the setting `Origins` names that page's origin.
 
 ## Measuring
 
@@ -118,7 +121,7 @@ for the C# server and, for the first, a checkout of
 | | |
 |---|---|
 | `tools/measure.sh both` | pyrtest, 259 black-box tests over HTTP, against each server |
-| `tools/measure.sh turns` | the servers take turns on ONE database: more than 460 requests and 327 writing steps must be answered alike (status, content type, body), and every row either writes must be the same |
+| `tools/measure.sh turns` | the servers take turns on ONE database: more than 460 requests and 353 writing steps must be answered alike (status, content type, body), and every row either writes must be the same |
 | `tools/measure.sh client` | the client's test against each server, and each server's orderly end on SIGTERM |
 | `tools/measure.sh checks` | `tools/checks/`: what the Scaly server alone must hold |
 | `tools/variant-test.sh nohistory`, `tools/upgrade-test.sh` | the same comparison for a changed model, and for a database lifted by upgrade steps |
@@ -130,8 +133,10 @@ the Scaly server does the same as long as an answer or a stored row would
 differ otherwise. The documentation lists what a user can see of that.
 
 What the Scaly server must hold whatever the other one does — a request that
-is refused, a start that fails, a process that goes on — is checked by the
-scripts of `tools/checks/`. They need no C# server and run on SQLite, or on
+is refused, an upkeep address asked with anything but POST (`admin.sh`), a
+change that a page of another website asks for (`origin.sh`), a start that
+fails, a process that goes on — is checked by the scripts of
+`tools/checks/`. They need no C# server and run on SQLite, or on
 PostgreSQL with `FIRE_DATABASE=postgresql`. `tools/pages-test.sh` runs the
 scripts of the generated pages under node, on values that try to be markup.
 

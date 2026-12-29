@@ -316,7 +316,7 @@ Practitioner|drx|2</screen>
     <para><indexterm><primary><uri>/admin/seed</uri></primary></indexterm>Dass
       hier jeweils Version 2 steht, liegt daran, dass die Anfangsdaten
       dazwischen auf Anfrage noch einmal geladen wurden:</para>
-    <programlisting language="sh">curl -s http://localhost:5080/admin/seed</programlisting>
+    <programlisting language="sh">curl -s -X POST http://localhost:5080/admin/seed</programlisting>
     <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Seed data loaded"}]}</screen>
     <para>Diese Anfrage liest das Verzeichnis noch einmal und speichert jede
       Ressource von Neuem: Was schon da ist, bekommt eine neue Version mit dem
@@ -338,7 +338,7 @@ Practitioner|drx|2</screen>
       ist die Antwort 404 ohne Rumpf. Hier wurde der Server mit dem Geheimnis
       <literal>abc</literal> gestartet und danach von Hand ein Practitioner
       <literal>mine</literal> angelegt:</para>
-    <programlisting language="sh">curl -s http://localhost:5080/admin/abc/reseed/Practitioner</programlisting>
+    <programlisting language="sh">curl -s -X POST http://localhost:5080/admin/abc/reseed/Practitioner</programlisting>
     <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"warning","code":"informational","diagnostics":"Practitioner reseeded: 1 created, 0 updated, 2 failed"}]}
 Organization|clinic|2
 Practitioner|drx|1</screen>

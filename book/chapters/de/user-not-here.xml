@@ -44,8 +44,7 @@
           gefragt, wer sie sendet, auch nicht bei den Wartungsrouten
           unter <literal>/admin</literal> und
           <literal>/purgeschema</literal>
-          (<xref linkend="user-databases"/>), von denen mehrere die
-          Datenbank schon auf ein einfaches GET hin ändern. Nur die Route
+          (<xref linkend="user-databases"/>). Nur die Route
           zum Neuladen der Anfangsdaten verlangt etwas, nämlich das
           Geheimnis aus <envar>ReseedSecret</envar> in ihrem
           Pfad.</para>
@@ -54,12 +53,21 @@
         <para>Eine Seite mit einem anderen Ursprung kann in einem Browser
           nicht lesen, was die API antwortet: OPTIONS wird mit 405
           beantwortet, und keine Antwort hat eine
-          <literal>Access-Control</literal>-Kopfzeile. Den Ursprung einer
-          Anfrage beachtet der Server allerdings nicht. Ein GET oder ein
-          POST, das seinen Rumpf als <literal>text/plain</literal>
-          bezeichnet, wird ausgeführt, gleich, woher es kommt, und ein
-          Browser sendet solche Anfragen für jede beliebige Seite, ohne
-          vorher den Server zu fragen.</para>
+          <literal>Access-Control</literal>-Kopfzeile. Eine Änderung, die
+          eine solche Seite verlangt, wird mit 403 abgelehnt, es sei
+          denn, die Einstellung <envar>Origins</envar> nennt ihren
+          Ursprung
+          (<xref linkend="install-configuring-origins"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Diese Ablehnung ist keine Anmeldung. Sie stützt sich darauf,
+          was ein Browser in <literal>Origin</literal> oder
+          <literal>Sec-Fetch-Site</literal> über die Seite sagt; ein
+          Browser, der keines von beiden sendet, ein sehr alter, wird
+          nicht erkannt, und jedes andere Programm kann sagen, was es
+          will. Eine Seite, deren eigener Name auf die Adresse des Servers
+          gelenkt wird, hat für den Browser den Ursprung des Servers und
+          liest und schreibt.</para>
       </listitem>
       <listitem>
         <para>Die Adressen, die der Server schreibt – die
@@ -747,12 +755,13 @@
           <literal>differential</literal> ist leer.</para>
       </listitem>
       <listitem>
-        <para>Die Wartungsrouten, von denen die meisten die Datenbank schon
-          auf ein einfaches GET hin ändern, verlangen keine Anmeldung
-          (<xref linkend="user-not-here-front"/>). Jede Website, die in
-          einem Browser offen ist, der den Server erreicht, kann eine
-          solche Anfrage senden, und ebenso ein Link in einem Narrativ,
-          dem jemand folgt (<xref linkend="user-pages-care"/>).</para>
+        <para>Die Seiten verlangen keine Anmeldung, und die Wartungsrouten
+          ebenso wenig (<xref linkend="user-not-here-front"/>). Wer den
+          Server mit einem Browser erreicht, dem stehen alle
+          Schaltflächen zur Verfügung. Ein Link in einem Narrativ, dem
+          jemand folgt, ändert nichts, und eine andere Website, die in
+          diesem Browser offen ist, ebenso wenig
+          (<xref linkend="user-pages-care"/>).</para>
       </listitem>
     </itemizedlist>
   </section>
