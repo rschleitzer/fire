@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE set PUBLIC "-//dazy//DTD DocBook V5.2.1-Based Variant dazy V1.0//EN"
+  "docbook/dazy.dtd" [
+  <!ENTITY install-what SYSTEM "chapters/de/install-what.xml">
+  <!ENTITY install-building SYSTEM "chapters/de/install-building.xml">
+  <!ENTITY install-starting SYSTEM "chapters/de/install-starting.xml">
+  <!ENTITY install-configuring SYSTEM "chapters/de/install-configuring.xml">
+  <!ENTITY install-databases SYSTEM "chapters/de/install-databases.xml">
+  <!ENTITY install-updating SYSTEM "chapters/de/install-updating.xml">
+
+  <!ENTITY user-overview SYSTEM "chapters/de/user-overview.xml">
+  <!ENTITY user-rest SYSTEM "chapters/de/user-rest.xml">
+  <!ENTITY user-search SYSTEM "chapters/de/user-search.xml">
+  <!ENTITY user-bundles SYSTEM "chapters/de/user-bundles.xml">
+  <!ENTITY user-pages SYSTEM "chapters/de/user-pages.xml">
+  <!ENTITY user-databases SYSTEM "chapters/de/user-databases.xml">
+  <!ENTITY user-loading SYSTEM "chapters/de/user-loading.xml">
+  <!ENTITY user-clients SYSTEM "chapters/de/user-clients.xml">
+  <!ENTITY user-measuring SYSTEM "chapters/de/user-measuring.xml">
+  <!ENTITY user-not-here SYSTEM "chapters/de/user-not-here.xml">
+
+  <!ENTITY dev-overview SYSTEM "chapters/de/dev-overview.xml">
+  <!ENTITY dev-building SYSTEM "chapters/de/dev-building.xml">
+  <!ENTITY dev-testing SYSTEM "chapters/de/dev-testing.xml">
+  <!ENTITY dev-model SYSTEM "chapters/de/dev-model.xml">
+  <!ENTITY dev-upstream SYSTEM "chapters/de/dev-upstream.xml">
+  <!ENTITY dev-generator SYSTEM "chapters/de/dev-generator.xml">
+  <!ENTITY dev-runtime SYSTEM "chapters/de/dev-runtime.xml">
+  <!ENTITY dev-interactions SYSTEM "chapters/de/dev-interactions.xml">
+  <!ENTITY dev-storage SYSTEM "chapters/de/dev-storage.xml">
+  <!ENTITY dev-search SYSTEM "chapters/de/dev-search.xml">
+  <!ENTITY dev-client SYSTEM "chapters/de/dev-client.xml">
+  <!ENTITY dev-change SYSTEM "chapters/de/dev-change.xml">
+  <!ENTITY dev-books SYSTEM "chapters/de/dev-books.xml">
+]>
+<set xmlns="http://docbook.org/ns/docbook" version="5.2" xml:lang="de" xml:id="fire">
+  <info>
+    <title>Das fire-Buch</title>
+    <subtitle>Ein FHIR-R5-Server, erzeugt aus den Definitionen von HL7</subtitle>
+    <releaseinfo>Ein erster Entwurf</releaseinfo>
+    <abstract>
+      <para>fire ist ein FHIR-R5-Server, erzeugt aus den Definitionen
+        von HL7: Die Definitionen liegen als ein einziges XML-Modell
+        vor, ein Generator macht aus dem Modell ein in Scaly
+        geschriebenes Programm, und ein Laufzeitsystem, das keinen
+        Ressourcentyp kennt, bedient jedes Modell, das man ihm übergibt.
+        Gemessen wird fire am C#-Server, für den derselbe Generator
+        zuerst geschrieben wurde, und zwar mit PostgreSQL, SQLite und
+        SQL Server. Dies sind die drei Bücher zu fire.
+        <citetitle>Installation</citetitle> baut den Server aus seinen
+        Quellen, startet ihn und versieht ihn mit einer Datenbank. Das
+        <citetitle>Benutzerhandbuch</citetitle> ist die Anleitung für
+        alle, die den Server über HTTP befragen, und für alle, die einen
+        betreiben. Das <citetitle>Entwicklerhandbuch</citetitle> sagt,
+        wie fire gemacht ist, für alle, die es ändern.</para>
+      <para>Die drei sind ein einziges DocBook-Dokument, eine Reihe von
+        Büchern. Gesetzt wird es von dazzle, dem Programm, das auch den
+        Generator von fire ausführt, mit der Ausstattung für DocBook,
+        die dazy mitbringt.</para>
+    </abstract>
+  </info>
+
+  <book xml:id="book-install">
+    <info>
+      <title>Installation</title>
+      <subtitle>fire bauen, starten und mit einer Datenbank versehen</subtitle>
+      <releaseinfo>Ein erster Entwurf</releaseinfo>
+      <abstract>
+        <para>Wie fire auf einen Rechner kommt und dort antwortet: was
+          dafür nötig ist, wie der Server aus seinen Quellen erzeugt
+          und gebaut wird, der erste Start und die ersten Anfragen, jede
+          Einstellung, die der Server liest, die drei Datenbanken und
+          was der Server beim ersten Start in einer Datenbank anlegt,
+          ein neueres fire mit einer älteren Datenbank und wie man fire
+          wieder entfernt.</para>
+        <para>Dies ist das erste der drei Bücher des
+          <citetitle>fire-Buchs</citetitle>. Wie man den Server
+          befragt und wie man einen betreibt, ist Thema des
+          <citetitle>Benutzerhandbuchs</citetitle>; wie fire gemacht
+          ist, steht im <citetitle>Entwicklerhandbuch</citetitle>.</para>
+      </abstract>
+    </info>
+
+    &install-what;
+    &install-building;
+    &install-starting;
+    &install-configuring;
+    &install-databases;
+    &install-updating;
+
+    <index xml:id="index-install"/>
+  </book>
+  <book xml:id="book-user">
+    <info>
+      <title>Benutzerhandbuch</title>
+      <subtitle>Einen FHIR-R5-Server befragen und betreiben</subtitle>
+      <releaseinfo>Ein erster Entwurf</releaseinfo>
+      <abstract>
+        <para>Die Anleitung zu fire, in zwei Teilen. Der erste ist für
+          alle, die den Server über HTTP befragen: was er antwortet und in
+          welchen Formaten, die Interaktionen mit einer Ressource und
+          mit einem Typ, die Suche und was als Bundle gesendet und
+          beantwortet wird. Der zweite ist für alle, die einen Server
+          betreiben: die Seiten, die er neben der Schnittstelle
+          ausliefert, die drei Datenbanken aus der Sicht der Benutzer,
+          das Laden von Daten, der Client für Scaly-Programme und wie
+          der Scaly-Server und der C#-Server aneinander gemessen werden.
+          Ein Anhang sagt, was nicht enthalten ist.</para>
+        <para>Dies ist das zweite der drei Bücher des
+          <citetitle>fire-Buchs</citetitle>. Wie man fire baut und
+          startet, ist Thema von <citetitle>Installation</citetitle>;
+          wie fire gemacht ist, steht im
+          <citetitle>Entwicklerhandbuch</citetitle>.</para>
+      </abstract>
+    </info>
+
+    <part xml:id="part-user-requests">
+      <title>Den Server befragen</title>
+      &user-overview;
+      &user-rest;
+      &user-search;
+      &user-bundles;
+    </part>
+
+    <part xml:id="part-user-running">
+      <title>Einen Server betreiben</title>
+      &user-pages;
+      &user-databases;
+      &user-loading;
+      &user-clients;
+      &user-measuring;
+    </part>
+
+    &user-not-here;
+
+    <index xml:id="index-user"/>
+  </book>
+  <book xml:id="book-developer">
+    <info>
+      <title>Entwicklerhandbuch</title>
+      <subtitle>Wie fire gemacht ist, für alle, die es ändern</subtitle>
+      <releaseinfo>Ein erster Entwurf</releaseinfo>
+      <abstract>
+        <para>Wie fire gebaut ist, und warum so: das Modell aus den
+          Definitionen von HL7, der Generator, der es als Daten
+          ausschreibt, die C#-Seite, an der der Scaly-Server gemessen
+          wird, das Laufzeitsystem mit seinen Interaktionen, seiner
+          Speicherung und seiner Suche, der Client und diese Bücher.
+          Jedes Kapitel sagt, wozu der Teil da ist, den es behandelt,
+          wie dessen Bestandteile zusammenarbeiten und was darin gelten
+          muss: die Regeln, die man bricht, wenn man das Naheliegende
+          tut, jede mit dem Test, der sie sichert.</para>
+        <para>Dies ist das dritte der drei Bücher des
+          <citetitle>fire-Buchs</citetitle>. Was fire für alle tut, die
+          es benutzen, steht im
+          <citetitle>Benutzerhandbuch</citetitle>, und wie es gebaut und
+          gestartet wird, in <citetitle>Installation</citetitle>.</para>
+      </abstract>
+    </info>
+
+    <part xml:id="part-dev-work">
+      <title>An die Arbeit</title>
+      &dev-overview;
+      &dev-building;
+      &dev-testing;
+    </part>
+
+    <part xml:id="part-dev-generator">
+      <title>Das Modell und der Generator</title>
+      &dev-model;
+      &dev-upstream;
+      &dev-generator;
+    </part>
+
+    <part xml:id="part-dev-runtime">
+      <title>Das Laufzeitsystem</title>
+      &dev-runtime;
+      &dev-interactions;
+      &dev-storage;
+      &dev-search;
+    </part>
+
+    <part xml:id="part-dev-change">
+      <title>Clients, Änderungen und die Bücher</title>
+      &dev-client;
+      &dev-change;
+      &dev-books;
+    </part>
+
+    <index xml:id="index-developer"/>
+  </book>
+</set>

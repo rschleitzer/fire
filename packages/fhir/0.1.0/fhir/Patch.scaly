@@ -458,6 +458,11 @@ procedure resource_patch(req: ref[Request], mutable res: ref[Response]) mutable 
         let changed JsonValue.parse(document.as_slice())
         if changed.ok() = false or changed.value.is_object() = false
             return send_error(req, res, "exception", "An unexpected internal error occurred.", 500)
+        ; a patch changes a resource and never what it is
+        if changed.value.get("resourceType").is_text() = false
+            return send_error(req, res, "invalid", "Missing required field: resourceType", 400)
+        if changed.value.get("resourceType").text().equals(type) = false
+            return type_mismatch(req, res, type, changed.value.get("resourceType").text())
         var content Array[u8]()
         let stored resource_update(0, type, changed.value, id, read.version_id, &content)
         if stored.status = CONFLICT

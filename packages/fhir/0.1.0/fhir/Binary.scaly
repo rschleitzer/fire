@@ -31,6 +31,23 @@ function contains(haystack: Slice[u8], needle: Slice[u8]) returns bool
     false
 }
 
+; The content type a Binary is answered with. It is what a client stored: with
+; a line end in it, it would write header fields of its own, and a character
+; beyond ASCII is none of a header field.
+function raw_media_type(stored: Slice[u8]) returns Slice[u8]
+{
+    var i: size_t 0
+    while i < stored.length
+    {
+        if stored[i] < 32 or stored[i] > 126
+            return "application/octet-stream"
+        i := i + 1
+    }
+    if stored.length = 0
+        return "application/octet-stream"
+    stored
+}
+
 ; Answer the resource in content as its bytes with its own content type --
 ; when the type keeps data apart, the request does not ask for FHIR
 ; (_format with json or xml, an Accept field with fhir) and the resource
@@ -53,6 +70,7 @@ procedure send_raw(type: Slice[u8], req: ref[Request], mutable res: ref[Response
     var bytes Array[u8]()
     if base64_decode(data.text(), &bytes) = false
         return false
-    res.send(content_type.text(), bytes.as_slice())
+    sandbox_fields(res)
+    res.send(raw_media_type(content_type.text()), bytes.as_slice())
     true
 }

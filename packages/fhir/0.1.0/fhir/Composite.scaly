@@ -168,6 +168,22 @@ function matches_quantity(quantity: JsonValue, wanted: Slice[u8]) returns bool
     false
 }
 
+; Is `wanted` what the quantity part of a composite reads: a plain decimal
+; with or without one of the six prefixes it compares by, of no more
+; digits than a comparison keeps (significant_digits)?
+function composite_quantity(wanted: Slice[u8]) returns bool
+{
+    var number wanted
+    if wanted.length > 2 and is_letter(wanted[0]) and is_letter(wanted[1])
+    {
+        let prefix wanted.slice_to(2)
+        if prefix.equals("eq") = false and prefix.equals("ne") = false and prefix.equals("gt") = false and prefix.equals("lt") = false and prefix.equals("ge") = false and prefix.equals("le") = false
+            return false
+        number := wanted.slice_from(2)
+    }
+    plain_decimal(number) and significant_digits(wanted) <= 15 and decimal_places(wanted) <= 28
+}
+
 ; Does the resource match the composite parameter key with that value?
 function matches_composite(resource: JsonValue, key: Slice[u8], value: Slice[u8]) returns bool
 {

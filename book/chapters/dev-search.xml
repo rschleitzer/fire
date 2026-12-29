@@ -1,0 +1,1847 @@
+<chapter xml:id="dev-search">
+  <title>Search</title>
+  <para><indexterm significance="preferred"><primary>search</primary></indexterm><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Search.scaly</filename></primary></indexterm><indexterm><primary><filename>packages/fhir/0.1.0/fhir/sql/SearchQueryBuilder.scaly</filename></primary></indexterm>Search is made in two halves that meet in the database. When a
+    resource is written, the runtime reads out of its JSON every value a
+    search parameter of its type is about and keeps each as a row of a
+    search table. When a search is asked, the runtime turns the parameters
+    of the request into one SQL statement over those tables and writes
+    what it finds into a Bundle. Nothing in either half knows a resource
+    type: what a parameter of <literal>Patient</literal> reads and which
+    table it has is said by the model, which the generated program hands
+    to the runtime as text (<xref linkend="dev-generator"/>).</para>
+  <para>One question rules this code: the same request is answered with
+    the same bytes as the C# server answers it, and the same resource
+    leaves the same rows in the search tables, so that either server can
+    go on with a database the other wrote. Where a routine does a thing
+    because the C# server does it, its comment says so, mostly by naming
+    the routine of the C# side it follows; this chapter says the rule and
+    names the place. What a user sees of search, with examples, is in
+    <xref linkend="user-search"/>; how a resource itself is stored, and
+    transactions, in <xref linkend="dev-storage"/>.</para>
+  <para>The pieces, all below
+    <filename>packages/fhir/0.1.0/fhir/</filename>:</para>
+  <informaltable>
+    <tgroup cols="2">
+      <thead>
+        <row>
+          <entry>File</entry>
+          <entry>What it does</entry>
+        </row>
+      </thead>
+      <tbody>
+        <row>
+          <entry><filename>packages/fhir/0.1.0/fhir/Search.scaly</filename></entry>
+          <entry>At a write: the rows a resource puts into one search table (<xref linkend="dev-search-rows"/>).</entry>
+        </row>
+        <row>
+          <entry><filename>packages/fhir/0.1.0/fhir/Query.scaly</filename></entry>
+          <entry>The parameters of a request as pairs, and the query string of a link to another page (<xref linkend="dev-search-pairs"/>).</entry>
+        </row>
+        <row>
+          <entry><filename>packages/fhir/0.1.0/fhir/sql/SearchQueryBuilder.scaly</filename></entry>
+          <entry>The joins, conditions and the order of a search, parameter by parameter (<xref linkend="dev-search-builder"/>).</entry>
+        </row>
+        <row>
+          <entry><filename>packages/fhir/0.1.0/fhir/sql/ResourceRepository.scaly</filename></entry>
+          <entry>Among everything else it does for a resource: the statements that fill and empty the search tables, and <function>sql_search</function>, which runs a search (<xref linkend="dev-search-statement"/>).</entry>
+        </row>
+        <row>
+          <entry><filename>packages/fhir/0.1.0/fhir/Chains.scaly</filename></entry>
+          <entry>What a search finds, for everybody who searches (<function>search_matches</function>), and what the criteria of a conditional interaction find (<function>conditional_matches</function>); chained parameters, reverse chains, <literal>_include</literal> and <literal>_revinclude</literal> (<xref linkend="dev-search-chains"/>).</entry>
+        </row>
+        <row>
+          <entry><filename>packages/fhir/0.1.0/fhir/Composite.scaly</filename></entry>
+          <entry>The four composite parameters (<xref linkend="dev-search-composite"/>).</entry>
+        </row>
+        <row>
+          <entry><filename>packages/fhir/0.1.0/fhir/sql/Autocomplete.scaly</filename></entry>
+          <entry>The statement of <literal>$autocomplete</literal> (<xref linkend="dev-search-autocomplete"/>).</entry>
+        </row>
+        <row>
+          <entry><filename>packages/fhir/0.1.0/fhir/Handlers.scaly</filename></entry>
+          <entry>The procedure <function>search</function>: a request taken through all of the above and answered as a searchset (<xref linkend="dev-search-handler"/>).</entry>
+        </row>
+        <row>
+          <entry><filename>packages/fhir/0.1.0/fhir/Tables.scaly</filename></entry>
+          <entry>The model at run time: the records the routines above ask (<xref linkend="dev-search-model"/>).</entry>
+        </row>
+      </tbody>
+    </tgroup>
+  </informaltable>
+
+  <section xml:id="dev-search-model">
+    <title>What the Model Says of Search</title>
+    <para><indexterm significance="preferred"><primary>records of the model for search</primary></indexterm>The generated <filename role="made">server/fire/Model.scaly</filename>
+      is one text of records. A record begins with a line
+      <literal>@@kind:key</literal>; for search the key is a resource
+      type. <filename>packages/fhir/0.1.0/fhir/Tables.scaly</filename>
+      indexes the text once at the server's start
+      (<function>model_install</function>) and answers a record's value by
+      kind and key (<function>model_value</function>). Seven kinds are
+      about search:</para>
+    <informaltable>
+      <tgroup cols="4">
+        <thead>
+          <row>
+            <entry>Kind</entry>
+            <entry>Asked with</entry>
+            <entry>A line of it</entry>
+            <entry>Written by</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>S</literal></entry>
+            <entry><function>model_searches</function></entry>
+            <entry>A search table: its kind, its name, a shape, the shape's arguments.</entry>
+            <entry><function>scaly-searches</function> in <filename>codegen/search.scm</filename></entry>
+          </row>
+          <row>
+            <entry><literal>N</literal></entry>
+            <entry><function>model_search_names</function></entry>
+            <entry>A search parameter's name and its table.</entry>
+            <entry><function>scaly-search-names</function> in <filename>codegen/model.scm</filename></entry>
+          </row>
+          <row>
+            <entry><literal>R</literal></entry>
+            <entry><function>model_references</function></entry>
+            <entry>A reference parameter: its name, the path of the reference in the resource (<literal>link.other</literal>), the types it may point to.</entry>
+            <entry><function>scaly-references</function> in <filename>codegen/search.scm</filename></entry>
+          </row>
+          <row>
+            <entry><literal>K</literal></entry>
+            <entry><function>model_columns</function></entry>
+            <entry>One line for the type: the columns it keeps beside its content, as <literal>column:member:kind</literal> with commas between.</entry>
+            <entry><function>scaly-columns</function> in <filename>codegen/model.scm</filename></entry>
+          </row>
+          <row>
+            <entry><literal>O</literal></entry>
+            <entry><function>model_sorts</function></entry>
+            <entry>A key of <literal>_sort</literal> and the SQL expression it sorts by (<xref linkend="dev-search-sort"/>).</entry>
+            <entry><function>scaly-sorts</function> in <filename>codegen/model.scm</filename></entry>
+          </row>
+          <row>
+            <entry><literal>Y</literal></entry>
+            <entry><function>model_sort_targets</function></entry>
+            <entry>What the type may be sorted by through a reference to it.</entry>
+            <entry><function>scaly-sort-targets</function> in <filename>codegen/model.scm</filename></entry>
+          </row>
+          <row>
+            <entry><literal>P</literal></entry>
+            <entry><function>model_search_parameters</function></entry>
+            <entry>The whole value: the type's search parameters as the searchset Bundle that <literal>GET /fire/SearchParameter?base=</literal> answers.</entry>
+            <entry><function>scaly-search-parameters</function> in <filename>codegen/model.scm</filename></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para><indexterm><primary>search table</primary><secondary>its line of the model</secondary></indexterm><indexterm significance="preferred"><primary>shape of a search table</primary></indexterm>The record everything else hangs on is <literal>S</literal>. These
+      are twelve of its lines for <literal>Patient</literal>, as the
+      generator writes them from <filename>model/fhir.xml</filename>:</para>
+    <screen>i search_active inline active b
+i search_gender inline gender t
+s search_address address address
+s search_family each name family
+s search_given eachlist name given
+s search_name names name
+t search_deceased variant deceasedBoolean:b deceasedDateTime:t
+t search_identifier identifier identifier
+t search_phone telecom telecom phone
+d search_birthdate date birthDate
+r search_general_practitioner ref generalPractitioner
+r search_link refin link other</screen>
+    <para>The first field is the kind of the table: <literal>s</literal>
+      string, <literal>t</literal> token, <literal>d</literal> date,
+      <literal>r</literal> reference, <literal>n</literal> number,
+      <literal>q</literal> quantity, <literal>u</literal> uri. The second
+      is the table's name. The third is the <emphasis>shape</emphasis>:
+      the way the value is read out of the resource, with the members to
+      read behind it. <literal>each name family</literal> is "of every item
+      of the array <literal>name</literal> its member
+      <literal>family</literal>"; <literal>refin link other</literal> is
+      "the reference <literal>other</literal> of every item of
+      <literal>link</literal>". The head of
+      <filename>codegen/search.scm</filename> lists every shape with its
+      meaning. The generator chooses a shape with the predicates of the C#
+      generator, whose files it reads
+      (<xref linkend="dev-upstream"/>): a shape stands for the way the C#
+      server's extractor for that table reads a resource, and
+      <filename>packages/fhir/0.1.0/fhir/Search.scaly</filename> has a
+      case for each shape.</para>
+    <para>A line of kind <literal>i</literal> is a parameter that has no
+      table: its value is a column of the resource's own table.
+      <literal>i search_gender inline gender t</literal> says the column
+      <literal>gender</literal>, a text; the kinds of a column are
+      <literal>b</literal> boolean, <literal>t</literal> text,
+      <literal>d</literal> instant, <literal>i</literal> int,
+      <literal>l</literal> long, <literal>m</literal> decimal. The name in
+      the second field is the one the table would have, because lines are
+      found by it.</para>
+    <para><indexterm><primary><function>search_line</function></primary></indexterm>A request names a parameter, not a table, and the one does not
+      follow from the other: a hyphen of the parameter is an underscore in
+      the table, and a parameter may have a capital letter. So
+      <function>search_line</function> in
+      <filename>packages/fhir/0.1.0/fhir/sql/SearchQueryBuilder.scaly</filename>
+      looks the name up in the <literal>N</literal> record, takes the table
+      from there, and answers the line of the <literal>S</literal> record
+      with that table; the empty line means the type has no such
+      parameter.</para>
+  </section>
+
+  <section xml:id="dev-search-tables">
+    <title>The Search Tables</title>
+    <para><indexterm significance="preferred"><primary>search table</primary></indexterm>Every line of an <literal>S</literal> record that is not of kind
+      <literal>i</literal> is a table in the database. For
+      <literal>Patient</literal> the model has twenty. On PostgreSQL and
+      SQL Server a resource type has a schema of its own, named after it,
+      and the table of the parameter <literal>birthdate</literal> is
+      <literal>"Patient".search_birthdate</literal>; SQLite has no schemas,
+      and the table is <literal>Patient_search_birthdate</literal>. The
+      schema scripts that make the tables are generated beside the model
+      (<filename role="made">server/fire/sql/postgresql.schema.sql</filename>
+      and its two siblings; <xref linkend="dev-storage"/>).</para>
+    <para>Every search table begins with the same two columns and has the
+      same key, here as PostgreSQL has them:</para>
+    <programlisting language="sql">CREATE TABLE IF NOT EXISTS "Patient".search_birthdate (
+    id INT NOT NULL,
+    resource_id VARCHAR(64) NOT NULL REFERENCES "Patient"(id) ON DELETE CASCADE,
+    value_low TIMESTAMPTZ,
+    value_high TIMESTAMPTZ,
+    PRIMARY KEY (id, resource_id)
+);</programlisting>
+    <para>The column <literal>resource_id</literal> is the resource the
+      row is about. The column <literal>id</literal> is the number of the
+      row among the rows this resource has in this table, counted from 0
+      in the order the values were found. What follows depends on the
+      kind:</para>
+    <informaltable>
+      <tgroup cols="3">
+        <thead>
+          <row>
+            <entry>Kind</entry>
+            <entry>Columns</entry>
+            <entry>What a row holds</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>s</literal> string, <literal>u</literal> uri</entry>
+            <entry><literal>value</literal></entry>
+            <entry>The text as the resource has it.</entry>
+          </row>
+          <row>
+            <entry><literal>n</literal> number</entry>
+            <entry><literal>value</literal></entry>
+            <entry>The number, a decimal.</entry>
+          </row>
+          <row>
+            <entry><literal>t</literal> token</entry>
+            <entry><literal>system</literal>, <literal>value</literal></entry>
+            <entry>A coding's or an identifier's system and code; a plain value (a code, a boolean as the word <literal>true</literal> or <literal>false</literal>) with no system. The tables also have a column <literal>display</literal>, which the Scaly server does not name when it writes a row.</entry>
+          </row>
+          <row>
+            <entry><literal>d</literal> date</entry>
+            <entry><literal>value_low</literal>, <literal>value_high</literal></entry>
+            <entry>The first and the last instant the date or period covers.</entry>
+          </row>
+          <row>
+            <entry><literal>r</literal> reference</entry>
+            <entry><literal>target_type</literal>, <literal>target_id</literal>, <literal>target_version</literal></entry>
+            <entry>What the reference points to.</entry>
+          </row>
+          <row>
+            <entry><literal>q</literal> quantity</entry>
+            <entry><literal>value</literal>, <literal>system</literal>, <literal>code</literal>, <literal>unit</literal></entry>
+            <entry>The quantity's four members.</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>The columns of a kind are named once in the runtime, in
+      <function>search_columns</function>; how many cells a row of a kind
+      has is <function>row_width</function>.</para>
+    <para><indexterm significance="preferred"><primary>inline column</primary></indexterm>A parameter of kind <literal>i</literal> is a column of the
+      resource's table, and of its history table:
+      <literal>Patient</literal> has <literal>"active" BOOLEAN</literal>
+      and <literal>"gender" TEXT</literal> beside <literal>id</literal>,
+      <literal>version_id</literal>, <literal>last_updated</literal> and
+      <literal>content</literal>. These columns are written with the
+      resource's own row, not by the routines of this chapter.</para>
+  </section>
+
+  <section xml:id="dev-search-rows">
+    <title>A Write Fills the Tables</title>
+    <para><indexterm significance="preferred"><primary><function>search_rows</function></primary></indexterm><indexterm><primary>search table</primary><secondary>filled at a write</secondary></indexterm><function>search_rows</function> in
+      <filename>packages/fhir/0.1.0/fhir/Search.scaly</filename> takes one
+      line of the model and the parsed resource and writes the rows of
+      that one table. It allocates no row objects: a row is cells in a
+      row, each cell a piece of a text buffer, written into an array of
+      numbers as its offset and its length, with length -1 for NULL
+      (<function>cell</function>, <function>null_cell</function>, and
+      <function>open_cell</function> with <function>close_cell</function>
+      for a cell written piece by piece). A caller knows where a row ends
+      from <function>row_width</function>.</para>
+    <para>The routine is a dispatch on the shape. The simple shapes read a
+      member of the resource and are done; the shapes over an array
+      (<literal>names</literal>, <literal>each</literal>,
+      <literal>identifier</literal>, <literal>telecom</literal>,
+      <literal>ccin</literal>, <literal>refin</literal> and their kin)
+      share the loop at the end of the routine. Two shapes walk paths:
+      <literal>reach</literal> (<function>reached_rows</function>: a path
+      like <literal>component.valueCodeableConcept</literal>, arrays on
+      the way taken item by item, and a letter that says how the end is
+      read) and <literal>quantity</literal>
+      (<function>quantity_rows</function>). A shape the routine has no
+      case for writes no row and says nothing.</para>
+    <para>What a row holds is decided by a few routines that are worth
+      knowing, because the queries rely on them:</para>
+    <variablelist>
+      <varlistentry>
+        <term>Strings</term>
+        <listitem>
+          <para>A string is kept as it stands; nothing is lowered or
+            trimmed at a write. A name gives a row for its
+            <literal>text</literal>, its <literal>family</literal> and
+            every <literal>given</literal>, <literal>prefix</literal> and
+            <literal>suffix</literal>, in that order. An address gives one
+            row: its lines, city, state, postal code and country joined
+            with blanks, and no row when it has none of them.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Tokens</term>
+        <listitem>
+          <para>A concept gives a row for each of its codings
+            (<function>coding_rows</function>), an identifier or a contact
+            point its system and value. The shape
+            <literal>variant</literal> reads a choice: the first of the
+            named members that is there, as the letter behind it says. For
+            <literal>Patient.deceased[x]</literal> that is the boolean's
+            word, or the word <literal>true</literal> where the resource
+            has a <literal>deceasedDateTime</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Dates</term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary><function>range_cells</function></primary></indexterm><function>range_cells</function> turns a FHIR date into the span
+            it covers. A value with a time is one instant, low and high
+            alike, read as UTC where it names no zone; the digits of a
+            second's fraction beyond the sixth are left out
+            (<function>put_instant_text</function>). A year, a month or a
+            day is the span from its first second to the last millisecond
+            of its last day: <literal>2001</literal> becomes
+            <literal>2001-01-01 00:00:00+00</literal> and
+            <literal>2001-12-31 23:59:59.999+00</literal>. A period
+            (<function>period_cells</function>) is the low of its start
+            and the high of its end; a side that is open is
+            <literal>-infinity</literal> or <literal>infinity</literal>,
+            and a period with neither side gives no row. Every time goes
+            through <function>put_database_time</function>, which leaves
+            the text as it is for PostgreSQL and writes it for the other
+            two databases as SQLite holds a time.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>References</term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary><function>reference_cells</function></primary></indexterm><function>reference_cells</function> reads a reference by its
+            <emphasis>last</emphasis> parts: type and id, with whatever
+            stands before them left out, and the version behind
+            <literal>/_history/</literal> apart.
+            <literal>http://example.org/fhir/Patient/p2/_history/3</literal>
+            is type <literal>Patient</literal>, id <literal>p2</literal>,
+            version <literal>3</literal>. A reference of one part alone is
+            an id without a type. Only the member
+            <literal>reference</literal> is read, and only when it is a
+            string.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Numbers and quantities</term>
+        <listitem>
+          <para>A number is written with the digits the resource has
+            (the parser's <literal>number_text</literal>), never through a
+            floating-point value. A quantity gives a row only when its
+            <literal>value</literal> is a number.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para><indexterm significance="preferred"><primary><function>write_searches</function></primary></indexterm><indexterm><primary><function>insert_search</function></primary></indexterm>The rows reach the database in
+      <filename>packages/fhir/0.1.0/fhir/sql/ResourceRepository.scaly</filename>.
+      <function>insert_searches</function> goes through the lines of the
+      type and calls <function>insert_search</function> for each that is a
+      table. That routine prepares one statement for the table, named
+      after type and table, and runs it once for every row with the row's
+      number as <literal>id</literal>:</para>
+    <programlisting language="sql">INSERT INTO "Patient".search_name (id, resource_id, value) VALUES ($1, $2, $3)</programlisting>
+    <para><function>write_searches</function> wraps this in a batch
+      (<methodname>DbConn.begin_batch</methodname>,
+      <methodname>DbConn.send_batch</methodname>), so that on PostgreSQL
+      all the statements of one resource travel in one exchange with the
+      server. It is called in three places, always inside the transaction
+      that writes the resource: by <function>sql_create</function>; by
+      <function>sql_update</function>, which has the tables emptied of the
+      resource first (<function>delete_searches</function>, a
+      <literal>DELETE ... WHERE resource_id = $1</literal> for every table
+      of the type); and by <function>sql_rollback</function>, when it has
+      put an earlier version back. A delete calls none of them: the
+      resource's row goes, and the foreign key of the tables takes the
+      search rows with it.</para>
+    <para>One more caller fills a single table for every stored resource
+      of a type: <function>sql_create_search</function>, behind the
+      maintenance route that makes the table of one search parameter anew.
+      It calls <function>insert_search</function> with that table's line
+      for each resource it reads, so a table filled that way holds what a
+      write would have put there.</para>
+  </section>
+
+  <section xml:id="dev-search-pairs">
+    <title>The Parameters of a Request</title>
+    <para><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Query.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><function>parse_pairs</function></primary></indexterm><filename>packages/fhir/0.1.0/fhir/Query.scaly</filename> reads a
+      query string, or the body of a form, into pairs:
+      <function>parse_pairs</function> splits at <literal>&amp;</literal>
+      and at the first <literal>=</literal>, decodes percent escapes and
+      reads a <literal>+</literal> as a blank
+      (<function>put_decoded</function>). What comes out is always text: an
+      escape of a byte that is no UTF-8 where it stands is left as it was
+      written, so <literal>family=%FF</literal> searches for the three
+      characters <literal>%FF</literal>, and such a byte that came
+      unescaped becomes U+FFFD. PostgreSQL refuses a parameter that is no
+      text, and the request would end with status 503. The pairs are cells of a text
+      buffer like the rows of a write, four numbers a pair, in the order
+      they came; <function>pair_count</function>,
+      <function>pair_key</function> and <function>pair_value</function>
+      read them, and <function>first_value</function> answers the value of
+      the first pair of a name. The file does not know what a modifier or
+      a prefix is: a key arrives whole
+      (<literal>identifier:not</literal>,
+      <literal>general-practitioner.family</literal>), and whoever
+      handles the parameter takes it apart.</para>
+    <para><indexterm significance="preferred"><primary><function>result_parameter</function></primary></indexterm>One list of names is here: <function>result_parameter</function>
+      answers for a key that says how the answer is made and not what is
+      searched for (<literal>_count</literal>,
+      <literal>_offset</literal>, <literal>_total</literal>,
+      <literal>_sort</literal>, the includes, <literal>_summary</literal>,
+      <literal>_elements</literal>, <literal>_format</literal>,
+      <literal>_pretty</literal>). The query builder makes no condition of
+      such a key, and a conditional interaction takes it away before it
+      searches.</para>
+    <para>Two more things live here because they are about the text of a
+      request. <function>whole_number</function> and
+      <function>whole_value</function> read <literal>_count</literal> and
+      <literal>_offset</literal>: a sign and at most nine digits, blanks
+      around them, and anything else is no number at all.
+      <function>put_page_query</function> writes the query string of a
+      link to another page: the pairs as they came, with
+      <literal>_offset</literal> and <literal>_count</literal> set in the
+      place of the first pair of that name or added at the end, each key
+      and value encoded by <function>put_encoded</function> (letters,
+      digits and <literal>- _ . ! * ( )</literal> as they are, a blank as
+      <literal>+</literal>, every other byte as <literal>%xx</literal> in
+      lower case).</para>
+  </section>
+
+  <section xml:id="dev-search-handler">
+    <title>The Way of a Search</title>
+    <para><indexterm><primary>way of a search through the runtime</primary></indexterm>A search arrives at one of two routes that
+      <filename>packages/fhir/0.1.0/fhir/Handlers.scaly</filename>
+      registers for every type: <literal>GET /fire/Patient</literal>
+      (<function>resource_search_get</function>, the pairs of the query
+      string) and <literal>POST /fire/Patient/_search</literal>
+      (<function>resource_search_post</function>, the pairs of the form
+      and then those of the query string). Both end in the procedure
+      <function>search</function>, which does the following in this
+      order.</para>
+    <orderedlist>
+      <listitem>
+        <para>The page: 20 resources from the first, unless
+          <literal>_count</literal> and <literal>_offset</literal> are
+          whole numbers. A count below 0 is 0 and one above 1000 is 1000;
+          <literal>_summary=count</literal> makes it 0. An offset below 0
+          is 0.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm significance="preferred"><primary><function>search_matches</function></primary></indexterm>The search itself: one call of
+          <function>search_matches</function> of
+          <filename>packages/fhir/0.1.0/fhir/Chains.scaly</filename> with
+          the pairs, the count and the offset. There
+          <function>resolve_chains</function> replaces every chained
+          parameter by a plain reference parameter, and
+          <function>resolve_reverse_chains</function> every
+          <literal>_has</literal> by an <literal>_id</literal>
+          (<xref linkend="dev-search-chains"/>). The pairs that are left go
+          to <function>resource_search</function> of
+          <filename>packages/fhir/0.1.0/fhir/Repository.scaly</filename>.
+          It answers the ids and contents of one page and, in the
+          <property>version_id</property> of its
+          <classname>StoreResult</classname>, the number of all resources
+          that match. With a composite parameter among the pairs this last
+          part is another one
+          (<xref linkend="dev-search-composite"/>).</para>
+      </listitem>
+      <listitem>
+        <para>The includes: <function>resolve_includes</function> reads
+          what <literal>_include</literal> and
+          <literal>_revinclude</literal> add to the page. It can refuse
+          the request too.</para>
+      </listitem>
+      <listitem>
+        <para>The Bundle (<xref linkend="dev-search-bundle"/>).</para>
+      </listitem>
+    </orderedlist>
+    <para><indexterm significance="preferred"><primary>refusal of a search</primary></indexterm><indexterm><primary><constant>REFUSED</constant></primary></indexterm><indexterm><primary><constant>BROKEN</constant></primary></indexterm>Every step can end the request, and the status says how. The
+      routines below the handler answer one of four words:
+      <constant>STORED</constant> for a search that was run;
+      <constant>REFUSED</constant>, with a text in the buffer
+      <varname>problem</varname>, for a request the C# server refuses;
+      <constant>BROKEN</constant> for one that fails without a text;
+      <constant>FAILED</constant> when the database did not answer. The
+      handler makes of the last three an OperationOutcome: status 400
+      with the text of <varname>problem</varname>, status 500 with
+      <literal>An unexpected internal error occurred.</literal>, and
+      status 503 (<function>send_unavailable</function>).</para>
+    <para><indexterm significance="preferred"><primary><function>conditional_matches</function></primary></indexterm>Other requests search too, and they ask the same procedure
+      (<xref linkend="dev-search-one-search"/>). A <literal>GET</literal>
+      of a type in an entry of a batch or transaction
+      (<filename>packages/fhir/0.1.0/fhir/Bundle.scaly</filename>) calls
+      <function>search_matches</function> for the first ten matches and
+      makes a searchset of its own of them, without the includes. A
+      conditional create, update or delete in
+      <filename>packages/fhir/0.1.0/fhir/Handlers.scaly</filename>, and
+      the <literal>ifNoneExist</literal> of an entry, call
+      <function>conditional_matches</function>. That takes the
+      <function>result_parameter</function>s away, refuses the request
+      when nothing is left (<literal>Conditional delete requires search
+      parameters</literal>), and calls
+      <function>search_matches</function> with <varname>strict</varname>
+      set, which reads every pair as a criterion that must narrow the
+      search (<xref linkend="dev-search-strict"/>). For a delete it then
+      asks whether anything has what a <literal>:not</literal> excludes.
+      <function>search_matches</function> also takes the
+      <varname>scope</varname> of a transaction: a search inside one, the
+      searches of its chains with it, sees what the transaction has
+      written.</para>
+  </section>
+
+  <section xml:id="dev-search-builder">
+    <title>A Parameter Becomes a Join and a Condition</title>
+    <para><indexterm significance="preferred"><primary><classname>SearchQuery</classname></primary></indexterm><indexterm significance="preferred"><primary><function>add_parameter</function></primary></indexterm>A search is built in a <classname>SearchQuery</classname>: the
+      text of the joins (<property>joins</property>), the text of the
+      conditions (<property>wheres</property>) with their count, the
+      values of the statement's parameters as cells
+      (<property>text</property>, <property>cells</property>), the next
+      alias of a joined table (<property>aliases</property>) and the value
+      of <literal>_sort</literal> (<property>sort</property>). Two more
+      fields are for the criteria of a conditional interaction:
+      <property>strict</property>, and <property>skipped</property>, the
+      number of values that were passed over.
+      <function>add_parameter</function> is called once for each pair of
+      the request, in the order of the request. For a search it calls
+      <function>apply_parameter</function>, which adds the pair to the
+      query, and nothing else; what it does under
+      <property>strict</property> is in
+      <xref linkend="dev-search-strict"/>.</para>
+    <para><indexterm significance="preferred"><primary><function>apply_parameter</function></primary></indexterm><function>apply_parameter</function> first sorts out what is not
+      its business: the result parameters
+      (<function>result_parameter</function>), and what
+      <function>left_to_handler</function> knows: any key with a dot in
+      it, a <literal>_has</literal> and a composite, which
+      <function>search_matches</function> has resolved before.
+      <literal>_sort</literal> is only kept; the last one of a
+      request counts. For everything else the key is cut at its colon into
+      name and modifier and the name looked up with
+      <function>search_line</function>. Three cases follow from the
+      line:</para>
+    <variablelist>
+      <varlistentry>
+        <term>No line</term>
+        <listitem>
+          <para>The type has no such parameter. <literal>_id</literal> and
+            <literal>_lastUpdated</literal> are known without a line: they
+            are the columns <literal>r.id</literal> and
+            <literal>r.last_updated</literal> of the resource's table. Any
+            other name is refused with <literal>Unknown search parameter:
+            </literal> and the name, and that includes every parameter
+            with an underscore the routine does not list.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>A line of kind <literal>i</literal></term>
+        <listitem>
+          <para><indexterm><primary><function>inline_condition</function></primary></indexterm><function>inline_condition</function> writes a condition on the
+            column of the resource's table, by the column's kind: a date
+            for an instant, the word <literal>true</literal> or
+            <literal>false</literal> for a boolean, equality for a text
+            (<literal>:contains</literal> makes it a pattern), a number
+            with its prefix for the rest.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>A line of a table</term>
+        <listitem>
+          <para><indexterm><primary><function>table_condition</function></primary></indexterm><function>table_condition</function> joins the table
+            (<function>join_table</function>:
+            <literal>JOIN "Patient".search_name s0 ON s0.resource_id =
+            r.id</literal>, the alias counted up for every join) and
+            writes a condition on its columns, by the table's kind.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para><indexterm><primary>and and or in a search</primary></indexterm>The condition written for the values of a parameter stands in two
+      parentheses in the <literal>WHERE</literal> clause
+      (<function>open_condition</function>). Conditions are joined with
+      <literal>AND</literal> (<function>begin_condition</function>), and
+      since every pair of the request joins its table anew, the same
+      parameter twice means two joins and both conditions. Inside a
+      condition the values of one pair, separated by commas
+      (<function>or_value</function>: trimmed, empty ones not counted),
+      are parts joined with <literal>OR</literal>
+      (<function>next_part</function>), in groups of fifty
+      (<xref linkend="dev-search-groups"/>). A condition that ends without a
+      part is taken back (<function>end_condition</function>), but the
+      join it was begun with stays. A parameter without any value is no
+      filter at all, except <literal>_id</literal>, which then matches
+      nothing.</para>
+    <para>No value of a request is ever written into the SQL.
+      <function>put_param</function> adds the value to the cells and
+      writes <literal>$n</literal> with its number, and when the statement
+      is run, <function>bind_parameters</function> binds the cells in that
+      order.</para>
+    <para>What a kind makes of a value:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <thead>
+          <row>
+            <entry>Kind</entry>
+            <entry>The condition for one value</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>string</entry>
+            <entry><literal>LOWER(s0.value) LIKE LOWER($1)</literal>, the parameter being the value as it came, escaped, with <literal>%</literal> behind it, on SQLite and SQL Server followed by <literal>ESCAPE '\'</literal>; with <literal>:contains</literal> a <literal>%</literal> also before it; with <literal>:exact</literal> <literal>s0.value = $1</literal> and the value as it came (<function>put_like_pattern</function>).</entry>
+          </row>
+          <row>
+            <entry>token</entry>
+            <entry><function>token_part</function> cuts the value at its bar: <literal>system|code</literal> compares both columns, <literal>|code</literal> and <literal>code</literal> the value alone, <literal>system|</literal> the system alone. <literal>:contains</literal> makes the code a pattern.</entry>
+          </row>
+          <row>
+            <entry>date</entry>
+            <entry><function>date_part</function>, below.</entry>
+          </row>
+          <row>
+            <entry>reference</entry>
+            <entry>The value is read by its last parts as a reference is at a write: <literal>Type/id</literal> compares <literal>target_type</literal> and <literal>target_id</literal>, an id alone <literal>target_id</literal>, and a version behind <literal>/_history/</literal> also <literal>target_version</literal>.</entry>
+          </row>
+          <row>
+            <entry>number</entry>
+            <entry><function>number_part</function>: <literal>s0.value >= $1::numeric</literal>, the operator from the prefix (<function>comparison</function>: <literal>eq</literal>, <literal>ne</literal>, <literal>gt</literal>, <literal>lt</literal>, <literal>ge</literal>, <literal>le</literal>).</entry>
+          </row>
+          <row>
+            <entry>quantity</entry>
+            <entry><function>quantity_part</function>: a number, or <literal>number|system|code</literal>. The number is compared like a number; <literal>ap</literal> is the range of a tenth of the value either way. With system and code both columns are compared; with a code alone, the code or the unit.</entry>
+          </row>
+          <row>
+            <entry>uri</entry>
+            <entry>Equality with the value as written. <literal>:below</literal> also takes what begins with the value and a slash (a <literal>substr</literal> of that length); <literal>:above</literal> takes the value and every beginning of it that ends before a slash, down to the host, as an <literal>IN</literal> list.</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para><indexterm significance="preferred"><primary><function>date_part</function></primary></indexterm><indexterm><primary>prefix of a search value</primary></indexterm>A date in a request is a span as a date in a resource is:
+      <function>date_part</function> takes a prefix of two letters off the
+      value (<function>has_prefix</function>), checks that the rest is a
+      date the C# server would read (<function>readable_date</function>),
+      and has <function>range_cells</function> write the span as two
+      parameters. The comparison is then between spans: without a prefix,
+      the row's span lies within the value's
+      (<literal>value_low >= $1 AND value_high &lt;= $2</literal>);
+      <literal>ne</literal> is the negation of that; <literal>gt</literal>
+      and <literal>sa</literal> ask for a low behind the value's high,
+      <literal>lt</literal> and <literal>eb</literal> for a high before
+      the value's low, <literal>ge</literal> for a high at or behind the
+      value's low, <literal>le</literal> for a low at or before the
+      value's high. A comparison with one bound still carries the other
+      as a parameter, in <literal>AND $3::timestamptz IS NOT
+      NULL</literal>, so that both are of the statement and have a type.
+      For a prefix that has no case (<literal>ap</literal> is one) the
+      two parameters are taken back and no part is written. On a column
+      of the resource's table (<literal>_lastUpdated</literal>) the same
+      routine is called with low and high being the one column, and
+      there only no prefix, <literal>eq</literal>, <literal>gt</literal>,
+      <literal>lt</literal>, <literal>ge</literal> and
+      <literal>le</literal> have a case.</para>
+    <para><indexterm><primary>modifier of a search parameter</primary></indexterm>Two modifiers are handled before any value is looked at.
+      <literal>:missing=true</literal> is a <literal>LEFT JOIN</literal>
+      of the table and the condition <literal>s0.resource_id IS
+      NULL</literal>; with any other value it is the plain join and no
+      condition, which leaves the resources that have a row. On a column
+      it is <literal>IS NULL</literal> or <literal>IS NOT NULL</literal>.
+      <literal>:not</literal> is built for string and token tables and
+      for boolean and text columns; for a parameter of any other kind it
+      adds nothing to the search. On a table it is a <literal>LEFT
+      JOIN</literal> whose <literal>ON</literal> clause carries the
+      comparison, and <literal>s0.resource_id IS NULL</literal>, so that
+      a resource is left out when <emphasis>any</emphasis> of its rows
+      matches. A modifier the routine has no case for changes nothing:
+      the parameter is searched as if it had none.</para>
+  </section>
+
+  <section xml:id="dev-search-statement">
+    <title>The Statement, the Count and the Page</title>
+    <para><indexterm significance="preferred"><primary><function>sql_search</function></primary></indexterm><function>sql_search</function> in
+      <filename>packages/fhir/0.1.0/fhir/sql/ResourceRepository.scaly</filename>
+      is what <function>resource_search</function> calls. It makes a
+      <classname>SearchQuery</classname>, hands it every pair, asks
+      <function>put_order</function> for the order, and puts together the
+      part both of its statements share: <literal>FROM "Patient"
+      r</literal>, the joins, and <literal>WHERE</literal> with the
+      conditions when there are any. Then it runs two statements on one
+      connection.</para>
+    <para>The first counts: <literal>SELECT COUNT(DISTINCT r.id)</literal>
+      over the shared part. The number is the total of the Bundle. It is
+      run for every search, also when the request says
+      <literal>_total=none</literal>.</para>
+    <para>The second reads the page, and only when the count asked for is
+      above 0:</para>
+    <programlisting language="sql">SELECT r2.id, r2.content, r2.version_id FROM "Patient" r2
+WHERE r2.id IN (SELECT DISTINCT r.id FROM "Patient" r ...)
+ORDER BY ... LIMIT $n OFFSET $m</programlisting>
+    <para>The resource's table is named twice on purpose. A join to a
+      search table yields a row for every search row that matches, so the
+      inner query finds ids, each once, and the outer one reads and orders
+      resources. The order, the limit and the offset are therefore about
+      resources, never about rows of a join. Limit and offset are the last
+      two parameters of the statement, behind those of the conditions.</para>
+    <para>The answer is appended to the caller's buffers as cells, two a
+      resource: its id and its content. For a type that keeps its data
+      apart from its content (<function>keeps_data_apart</function>;
+      <xref linkend="dev-storage"/>) the page is read first and the data
+      put back into each content
+      (<function>restore_all</function>).</para>
+
+    <section xml:id="dev-search-sort">
+      <title>The Order</title>
+      <para><indexterm significance="preferred"><primary><function>put_order</function></primary></indexterm><indexterm significance="preferred"><primary><literal>_sort</literal></primary></indexterm>Without <literal>_sort</literal> the order is
+        <literal>r2.last_updated DESC, r2.id ASC</literal>: the newest
+        first, and the id to make the order whole.
+        With <literal>_sort</literal>, <function>put_order</function>
+        takes the keys one by one, a hyphen before a key meaning
+        descending, and asks the model for the expression of each
+        (<function>sort_expression</function>, the <literal>O</literal>
+        record). The model has the expression written out, over the row
+        named <literal>r2</literal>; these are six of the lines for
+        <literal>Patient</literal>:</para>
+      <screen>gender r2."gender"
+_lastUpdated r2.last_updated
+birthdate (SELECT x.value_low FROM "Patient".search_birthdate x WHERE x.resource_id = r2.id LIMIT 1)
+family (SELECT LOWER(x.value) FROM "Patient".search_family x WHERE x.resource_id = r2.id LIMIT 1)
+general-practitioner: "Patient".search_general_practitioner Organization PractitionerRole Practitioner
+general-practitioner !</screen>
+      <para>A column sorts by itself, a date by its lower bound, a string
+        by its value in lower case, a token and a number by its value; of
+        the string parameters of a name only <literal>family</literal>
+        and <literal>given</literal> are keys. Each key is written as two
+        terms, <literal>CASE WHEN e IS NULL THEN 1 ELSE 0 END, e
+        ASC</literal>, so that a resource without a value comes last in
+        either direction, and <literal>r2.id ASC</literal> ends the
+        list.</para>
+      <para>A reference parameter has two lines. The one with
+        <literal>!</literal> makes the plain key a refusal that points to
+        the chained form. The one with the colon holds what a chained key
+        is put together from: for
+        <literal>_sort=general-practitioner:Practitioner.family</literal>,
+        <function>put_chain_sort</function> takes the reference's table
+        and checks the target type against the types behind it, then
+        looks the key <literal>family</literal> up in the
+        <literal>Y</literal> record of <literal>Practitioner</literal>
+        (<function>model_sort_targets</function>), which says whether it
+        is a column of that type or a search table, and writes a subquery
+        from the reference's rows to the target. A string of the target
+        is sorted by there as it is stored
+        (<literal>c.value</literal>), not in lower case as a string key
+        of the type itself is; the target's
+        <literal>_lastUpdated</literal> needs no line of the record. The
+        chained keys are
+        composed at run time and not written out in the model because
+        there would be one for every reference, target type and key of
+        the target. A key that is in neither record is refused:
+        <literal>Sort 'x' is not supported.</literal></para>
+    </section>
+  </section>
+
+  <section xml:id="dev-search-databases">
+    <title>One Text for Three Databases</title>
+    <para><indexterm><primary>SQL of a search, written as PostgreSQL reads it</primary></indexterm><indexterm><primary><function>put_for_sqlite</function></primary></indexterm><indexterm><primary><function>put_for_sqlserver</function></primary></indexterm>The builder writes SQL as PostgreSQL reads it. The text is
+      fitted to the other two databases on its way to the connection, in
+      <filename>packages/fhir/0.1.0/fhir/Db.scaly</filename>:
+      <function>put_for_sqlite</function> turns
+      <literal>"Patient".search_name</literal> into
+      <literal>Patient_search_name</literal>, takes the quotes off a
+      column and a cast like <literal>::numeric</literal> off a
+      parameter; <function>put_for_sqlserver</function> writes
+      <literal>[name]</literal> for <literal>"name"</literal>,
+      <literal>@p1</literal> for <literal>$1</literal>,
+      <literal>SELECT TOP 1</literal> for a subquery's <literal>LIMIT
+      1</literal> and <literal>OFFSET ... ROWS FETCH NEXT ... ROWS
+      ONLY</literal> for <literal>LIMIT ... OFFSET</literal>. The comments
+      over the two routines list every rewriting.</para>
+    <para>Where the databases differ in meaning and not in the letter, the
+      code asks <function>database_in_use</function> at the place. There
+      are few such places in a search:</para>
+    <itemizedlist>
+      <listitem>
+        <para><function>put_boolean_param</function>: PostgreSQL reads the
+          word of the request (<literal>$1::boolean</literal>); the others
+          hold 1 and 0, and the word is compared there in a
+          <literal>CASE</literal>.</para>
+      </listitem>
+      <listitem>
+        <para><function>put_database_time</function>: the two bounds of a
+          date are sent as PostgreSQL reads a time with its zone, or as
+          SQLite holds one.</para>
+      </listitem>
+      <listitem>
+        <para><function>put_like_escape</function>: whether a pattern
+          is followed by <literal>ESCAPE '\'</literal>
+          (<xref linkend="dev-search-lowered-here"/>).</para>
+      </listitem>
+      <listitem>
+        <para><function>autocomplete_column</function>: how a date is
+          shown as a day.</para>
+      </listitem>
+    </itemizedlist>
+    <para><indexterm><primary><methodname>DbConn.begin_query</methodname></primary></indexterm><indexterm><primary><constant>QUERY_SHAPES</constant></primary></indexterm>A search's text is made for the request, so
+      <function>sql_search</function> does not prepare it under a name of
+      its own as the statements of a write are. It calls
+      <methodname>DbConn.begin_query</methodname>. On PostgreSQL that
+      prepares the text under a name made of its hash
+      (<function>put_shape_name</function>) and runs it by that name from
+      then on. The text depends on which parameters were asked, how
+      many values each has and of what form a value is (a token with or
+      without a system, the prefix of a date, a reference with or
+      without a type), not on the values themselves, so the same kind of
+      request gives the same text; a connection keeps up to
+      <constant>QUERY_SHAPES</constant> of them, and a text beyond that
+      travels with its parameters. The other two databases prepare the
+      text each time.</para>
+    <para>What this chapter says of SQL Server
+      is read from the code and was not run. The
+      statements and rows it shows are from a PostgreSQL and from
+      SQLite.</para>
+  </section>
+
+  <section xml:id="dev-search-chains">
+    <title>Chains, Reverse Chains and Includes</title>
+    <para><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Chains.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary>chained parameter</primary></indexterm>Nothing in
+      <filename>packages/fhir/0.1.0/fhir/Chains.scaly</filename> writes
+      SQL. A chain is answered by <emphasis>searching another type
+      first</emphasis> and putting what was found into the pairs of the
+      request as a plain parameter; an include by reading resources after
+      the search. The routines work on sets of strings, each a text of
+      lines (<function>has_line</function>,
+      <function>intersect</function>), and search through
+      <function>search_all_saying</function>, which asks
+      <function>resource_search</function> for up to ten thousand
+      resources of a type, answers nothing for a type the server does
+      not store, and hands a refusal on with its text.
+      <function>resolve_chains</function> and
+      <function>resolve_reverse_chains</function> are handed the
+      <varname>scope</varname> of the transaction they search in and
+      <varname>strict</varname>, and hand both on to every search behind a
+      chain. What follows is how a search has its chains resolved; what
+      <varname>strict</varname> refuses is in
+      <xref linkend="dev-search-strict"/>.</para>
+    <para><indexterm significance="preferred"><primary><function>resolve_chains</function></primary></indexterm><function>resolve_chains</function> handles a key with a dot that
+      does not begin with an underscore. What stands before the dot is the
+      reference parameter, with or without a type
+      (<literal>general-practitioner.family</literal>,
+      <literal>general-practitioner:Practitioner.family</literal>); what
+      stands behind it is a parameter of the target, which may be a chain
+      again, and the routine calls itself for it. Without a type the
+      targets are those of the <literal>R</literal> record
+      (<function>reference_line</function>). Each target type is searched
+      with the rest of the key and the value, and every resource found
+      becomes a line <literal>Type/id</literal>. A target type that says
+      it has no such parameter is passed over when the chain names no
+      type; when no target has it, the chain is refused with the words of
+      the first of them. The chains that begin with the same reference
+      parameter are one group, and their sets are intersected. The pairs
+      that go on to the search are those that are no chains, in their
+      order, and behind them one pair for each group: the reference
+      parameter with all matches as its value, commas between (a match
+      whose id holds a comma cannot stand in such a value: it is left
+      out, and read strictly it refuses the chain), or, when
+      nothing matched, <literal>_id=</literal> without a value, which the
+      builder reads as a condition nothing meets. It is never a made-up
+      id, for an id is one a resource could have.</para>
+    <para><indexterm significance="preferred"><primary>reverse chain</primary></indexterm><indexterm significance="preferred"><primary><function>resolve_reverse_chains</function></primary></indexterm><function>resolve_reverse_chains</function> handles
+      <literal>_has:Type:reference:parameter</literal>. It searches
+      <literal>Type</literal> by the parameter, parses every resource
+      found and collects the ids its reference points to
+      (<function>collect_references</function> along the path of the
+      <literal>R</literal> record). An id is taken whatever its form; an
+      empty one and one with a comma are left out. Several reverse chains are
+      intersected. The result becomes the <literal>_id</literal> of the
+      pairs: the ids that are left, or no value.
+      An <literal>_id</literal> the request has itself is dropped for it
+      and not intersected with it, and so is the one without a value that
+      a forward chain without a match left: beside a reverse chain such a
+      chain restricts nothing. Under <varname>strict</varname> each
+      stays, and all must hold, and only relative references that name
+      the type that is searched count. A reverse chain through a
+      reference parameter the type does not have filters nothing.</para>
+    <para><indexterm significance="preferred"><primary><literal>_include</literal> and <literal>_revinclude</literal></primary></indexterm><indexterm significance="preferred"><primary><function>resolve_includes</function></primary></indexterm><function>resolve_includes</function> runs after the search, over
+      the page that was found, in four passes: <literal>_include</literal>
+      (the references of the page's resources along the parameter's path,
+      each target read by its id with <function>resource_select</function>;
+      <literal>Type:*</literal> takes every reference parameter of the
+      type, and a third part restricts the targets to one type), then
+      <literal>_include:iterate</literal> over what was included so far,
+      then <literal>_revinclude</literal> (a search of the named type for
+      what refers to the page's resources,
+      <function>include_referrers</function>), then
+      <literal>_revinclude:iterate</literal> for what refers to the
+      included resources of the parameter's first target type. A set of
+      keys <literal>Type/id</literal> (<varname>seen</varname>) keeps
+      every included resource to one entry. The resources of the page
+      are not in that set: one of them that another refers to is in the
+      Bundle a second time, as an include. An <literal>_include</literal> whose
+      first part is not the type that is searched is passed over, and so
+      is a reference that points to nothing that is stored. A
+      <literal>_revinclude</literal> by a parameter its type does not have
+      refuses the request with the words of the search it is
+      (<literal>Unknown search parameter: </literal> and the name; the
+      <literal>*</literal> is taken for a name); on a page without a match
+      there is nothing to ask for, and it is not looked at.</para>
+  </section>
+
+  <section xml:id="dev-search-composite">
+    <title>Composite Parameters</title>
+    <para><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Composite.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary>composite parameter</primary></indexterm>The composite parameters are not asked of the model: the function
+      <function>composite</function> knows four names,
+      <literal>code-value-quantity</literal>,
+      <literal>code-value-concept</literal>,
+      <literal>component-code-value-quantity</literal> and
+      <literal>component-code-value-concept</literal>, whatever the type.
+      When <function>has_composites</function> finds one among the pairs,
+      <function>search_matches</function> takes another way behind the
+      chains. <function>composite_pairs</function> replaces each composite
+      by its code part as a parameter of its own
+      (<literal>code</literal> or <literal>component-code</literal>, the
+      part of the value before the <literal>$</literal>; of several
+      composites with the same code parameter the last one's). The search
+      is run for ten thousand resources from the first, and every
+      resource that comes back is parsed and held against every composite
+      in the runtime (<function>matches_composites</function>): the code
+      against the codings (<function>matches_token</function>), the value
+      against the quantity or the concept. For a component parameter code
+      and value must be in the same component. The page is then cut from
+      the resources that passed, and their number is the total. A
+      composite whose value has no <literal>$</literal> is neither
+      searched by nor held against anything.</para>
+    <para>The quantity is compared as text.
+      <function>matches_quantity</function> takes numbers written with
+      digits and at most one point (<function>plain_decimal</function>;
+      an exponent is no such number, and the resource does not match), and
+      <function>compare_decimals</function> compares them digit by digit,
+      so no value is rounded on the way.</para>
+  </section>
+
+  <section xml:id="dev-search-bundle">
+    <title>The Searchset</title>
+    <para><indexterm significance="preferred"><primary>searchset</primary></indexterm><indexterm significance="preferred"><primary><function>page_links</function></primary></indexterm>The last part of <function>search</function> writes the Bundle
+      with the JSON writer, member by member in a fixed order:
+      <literal>resourceType</literal>, <literal>type</literal>,
+      <literal>link</literal>, <literal>total</literal>,
+      <literal>entry</literal>.</para>
+    <para>The links are written by <function>page_links</function>. The
+      link <literal>self</literal> is the address of the type,
+      <literal>http://</literal> with the request's
+      <literal>Host</literal> field, the route and the type, and the query
+      string exactly as it came. <literal>next</literal> is there when
+      offset plus count is less than the total, <literal>previous</literal>
+      when the offset is above 0, and with a count of 0 neither; their
+      query strings are made by <function>put_page_query</function>. For
+      a <literal>POST</literal> whose parameters came in a form
+      <function>resource_search_post</function> makes the query string all
+      three are made of: the pairs of the form and then those of the
+      address, every parameter where its name comes first, with all its
+      values one behind the other. With <literal>_total=none</literal> the
+      total is left out, and so is <literal>next</literal>.</para>
+    <para>Each resource of the page is an entry with its
+      <literal>fullUrl</literal>, the resource, and
+      <literal>search.mode</literal> <literal>match</literal>; behind them
+      come the included resources with the mode
+      <literal>include</literal>. A stored resource is written into the
+      Bundle by <function>put_stored</function>; only where
+      <literal>_summary</literal> or <literal>_elements</literal> ask for
+      a part (<function>subsetted</function>) is it written by
+      <function>write_subset</function> of
+      <filename>packages/fhir/0.1.0/fhir/Subset.scaly</filename>, without
+      the members that are left out. The array <literal>entry</literal>
+      is written also when it is empty.</para>
+  </section>
+
+  <section xml:id="dev-search-autocomplete">
+    <title>Autocomplete</title>
+    <para><indexterm significance="preferred"><primary><literal>$autocomplete</literal></primary></indexterm><indexterm><primary><filename>packages/fhir/0.1.0/fhir/sql/Autocomplete.scaly</filename></primary></indexterm><literal>GET /fire/Patient/$autocomplete?family=br</literal> asks
+      for the values that begin so, not for resources.
+      <function>resource_autocomplete_get</function> takes the first pair
+      that is not <literal>_count</literal>, <literal>_offset</literal> or
+      <literal>_autocomplete</literal> as the parameter to search by, and
+      the value of <literal>_autocomplete</literal>, or else the same
+      parameter, as the one whose values are wanted.
+      <function>sql_autocomplete</function> in
+      <filename>packages/fhir/0.1.0/fhir/sql/Autocomplete.scaly</filename>
+      reads the search tables directly: a <literal>SELECT DISTINCT</literal>
+      of the column of the wanted parameter's table, in its order,
+      restricted by the other parameter's table where the two differ.
+      Only parameters with a string, token or date table are known
+      (<function>autocomplete_column</function>; a date is shown as its
+      day), and <literal>_id</literal> on either side; for any other the
+      answer is the empty array. A token given as
+      <literal>system|code</literal> is compared by what it names (a bar
+      alone names nothing and takes every value), everything else by its
+      beginning without regard to case
+      (<xref linkend="dev-search-lowered-here"/>). The answer
+      is a plain JSON array of strings, not a FHIR resource.</para>
+  </section>
+
+  <section xml:id="dev-search-walk">
+    <title>One Search Followed</title>
+    <para><indexterm><primary>example of a search, followed to its SQL</primary></indexterm>The example runs against a server with the resources of
+      <filename>tools/turns/linked/</filename> in it, each stored with a
+      <literal>PUT</literal> under the id its file is named after. Two of
+      the Patients have a name that begins with "brown" and a birth date
+      in or after 1990: <literal>p1</literal> (Brown, born 1990-04-05) and
+      <literal>p3</literal> (brownlow, born 2001).</para>
+    <programlisting language="sh">curl -s "$BASE/Patient?name=brown&amp;birthdate=ge1990&amp;_sort=family&amp;_count=1"</programlisting>
+    <para><function>resource_search_get</function> parses four pairs.
+      <function>search</function> reads the count 1 and the offset 0;
+      there is no chain and no composite, so
+      <function>search_matches</function> hands the four pairs to
+      <function>resource_search</function> as they are. In
+      <function>sql_search</function>, <function>add_parameter</function>
+      sees them one by one:</para>
+    <itemizedlist>
+      <listitem>
+        <para><literal>name</literal>: the line <literal>s search_name
+          names name</literal>, a string table. Joined as
+          <literal>s0</literal>; the condition compares the column
+          with the first parameter, <literal>brown%</literal>, both
+          lowered by the database.</para>
+      </listitem>
+      <listitem>
+        <para><literal>birthdate</literal>: the line <literal>d
+          search_birthdate date birthDate</literal>. Joined as
+          <literal>s1</literal>; the prefix <literal>ge</literal> comes
+          off, <literal>1990</literal> becomes the span of the year as the
+          second and third parameter, and the condition asks for a
+          <literal>value_high</literal> at or behind the span's
+          low.</para>
+      </listitem>
+      <listitem>
+        <para><literal>_sort</literal> is kept, <literal>_count</literal>
+          passed over.</para>
+      </listitem>
+    </itemizedlist>
+    <para>These are the two statements, taken from the log of a PostgreSQL
+      that is told to log every statement
+      (<literal>log_statement=all</literal>) and broken into lines
+      here:</para>
+    <programlisting language="sql">SELECT COUNT(DISTINCT r.id) FROM "Patient" r
+  JOIN "Patient".search_name s0 ON s0.resource_id = r.id
+  JOIN "Patient".search_birthdate s1 ON s1.resource_id = r.id
+WHERE ((LOWER(s0.value) LIKE LOWER($1)))
+  AND (((s1.value_high >= $2 AND $3::timestamptz IS NOT NULL)))
+
+SELECT r2.id, r2.content, r2.version_id FROM "Patient" r2
+WHERE r2.id IN (SELECT DISTINCT r.id FROM "Patient" r
+    JOIN "Patient".search_name s0 ON s0.resource_id = r.id
+    JOIN "Patient".search_birthdate s1 ON s1.resource_id = r.id
+  WHERE ((LOWER(s0.value) LIKE LOWER($1)))
+    AND (((s1.value_high >= $2 AND $3::timestamptz IS NOT NULL))))
+ORDER BY CASE WHEN (SELECT LOWER(x.value) FROM "Patient".search_family x
+                    WHERE x.resource_id = r2.id LIMIT 1) IS NULL THEN 1 ELSE 0 END,
+         (SELECT LOWER(x.value) FROM "Patient".search_family x
+          WHERE x.resource_id = r2.id LIMIT 1) ASC,
+         r2.id ASC
+LIMIT $4 OFFSET $5</programlisting>
+    <para>The log names the parameters of the second:</para>
+    <screen>$1 = 'brown%', $2 = '1990-01-01 00:00:00+00', $3 = '1990-12-31 23:59:59.999+00', $4 = '1', $5 = '0'</screen>
+    <para>The rows they are held against were written when the Patients
+      were stored. <literal>p1</literal> has three rows in
+      <literal>search_name</literal> (<literal>Brown</literal>,
+      <literal>Emma</literal>, <literal>Ann</literal>, numbered 0 to 2),
+      <literal>p3</literal> one; in <literal>search_birthdate</literal>
+      each has one row. On PostgreSQL the two are, with the columns
+      <literal>id</literal>, <literal>resource_id</literal>,
+      <literal>value_low</literal> and <literal>value_high</literal>:</para>
+    <screen>0|p1|1990-04-05 00:00:00+00|1990-04-05 23:59:59.999+00
+0|p3|2001-01-01 00:00:00+00|2001-12-31 23:59:59.999+00</screen>
+    <para>The count answers 2, the page one row: <literal>p1</literal>,
+      because "brown" sorts before "brownlow". No include is asked for.
+      The Bundle has the link to itself and, since 0 + 1 is less than 2,
+      the link to the next page, then the total and the one entry. The
+      answer is one line; it is broken here, and
+      <literal>&lt;port&gt;</literal> and <literal>&lt;time&gt;</literal>
+      stand for what differs from run to run:</para>
+    <screen>{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":
+"http://localhost:&lt;port&gt;/fire/Patient?name=brown\u0026birthdate=ge1990\u0026_sort=family\u0026_count=1"},
+{"relation":"next","url":
+"http://localhost:&lt;port&gt;/fire/Patient?name=brown\u0026birthdate=ge1990\u0026_sort=family\u0026_count=1\u0026_offset=1"}],
+"total":2,"entry":[{"fullUrl":"http://localhost:&lt;port&gt;/fire/Patient/p1","resource":{"resourceType":"Patient",
+"id":"p1","identifier":[{"system":"urn:mrn","value":"P-1"}],"active":true,
+"name":[{"family":"Brown","given":["Emma","Ann"]}],"gender":"female","birthDate":"1990-04-05",
+"generalPractitioner":[{"reference":"Practitioner/gp1"}],
+"link":[{"other":{"reference":"Patient/p2"},"type":"seealso"}],
+"meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}},"search":{"mode":"match"}}]}</screen>
+    <para>The same request to a server on SQLite gives the same Bundle.
+      There the statement reaches the database with
+      <literal>Patient_search_name</literal> for
+      <literal>"Patient".search_name</literal> and without the cast, and
+      the rows hold the bounds without a zone, as
+      <literal>1990-04-05 00:00:00</literal> and <literal>1990-04-05
+      23:59:59.999</literal>. The example
+      <filename>book/examples/dev-search/walk.sh</filename> stores the
+      resources in a server on SQLite, asks the request and prints the
+      answer and the rows of the two tables.</para>
+  </section>
+
+  <section xml:id="dev-search-must">
+    <title>What Must Hold</title>
+    <para>The rules below are what the two halves rely on in each other,
+      and what the comparison with the C# server asks of them. With each
+      is why it is so, what goes wrong without it, and what holds it. The
+      comparison itself, <command>tools/measure.sh turns</command>, is
+      described in <xref linkend="dev-testing"/>; what it does for search
+      is put together in <xref linkend="dev-search-tests"/>.</para>
+
+    <section xml:id="dev-search-one-search">
+      <title>Every interaction that searches asks search_matches</title>
+      <para><indexterm><primary><function>search_matches</function></primary></indexterm><indexterm><primary>conditional interactions</primary><secondary>and the search of the same criteria</secondary></indexterm>A conditional interaction finds what the search of its criteria
+        finds, because both ask <function>search_matches</function>: the
+        search itself, the conditional create, update and delete, and an
+        entry of a Bundle. None of them calls
+        <function>resource_search</function>. That routine looks like the
+        search and is only its last part: the query builder below it
+        passes over a chain, a reverse chain and a composite as "the
+        handler's", so without <function>search_matches</function> such a
+        parameter narrows nothing and stands for every resource of the
+        type. For a list that is a wrong answer; for a conditional
+        delete it is more deleted than was named. A new request that searches calls
+        <function>search_matches</function>, and one whose matches decide
+        what is written calls
+        <function>conditional_matches</function>.</para>
+      <para><filename>tools/checks/conditional.sh</filename> holds it: it
+        starts a server, sends the conditional forms with chains, reverse
+        chains and composites, alone and in the entries of a Bundle, and
+        looks at what is left in the database.</para>
+    </section>
+
+    <section xml:id="dev-search-strict">
+      <title>The criteria of a conditional interaction are read strictly: nothing is passed over</title>
+      <para><indexterm significance="preferred"><primary>criterion of a conditional interaction</primary></indexterm><indexterm significance="preferred"><primary><function>criteria_narrow</function></primary></indexterm><indexterm><primary>conditional interactions</primary><secondary>their criteria read strictly</secondary></indexterm>A search passes over what it finds nothing to do with: an
+        empty value, a modifier without a case, a date that is none
+        (<xref linkend="dev-search-refusals"/>). What is passed over does
+        not narrow, and where the matches are deleted or replaced, a
+        criterion that does not narrow stands for more than the client
+        said. So with <varname>strict</varname> every pair must leave a
+        condition, or the request is refused before anything is written,
+        with <literal>Criterion '</literal>, the key as it came, and
+        <literal>' cannot be applied</literal>
+        (<function>refuse_criterion</function>).</para>
+      <para>Three places see to it.
+        <function>search_matches</function> refuses a composite that lacks
+        a part, and a plain <literal>code</literal> beside a composite,
+        which the composite's code would take the place of. It has both
+        halves of a composite judged, each as the one value the filter
+        reads: a comma is refused, a quantity must be a plain decimal with
+        no prefix or one of the six
+        and no more than 15 significant digits and 28 places
+        (<function>composite_quantity</function>), and the code and the
+        concept go through <function>criteria_narrow</function> as
+        criteria of the parameters they belong to. What is refused there
+        is refused in the composite's name.
+        <function>resolve_chains</function> and
+        <function>resolve_reverse_chains</function> refuse a chain that
+        leads nowhere: through what is no reference parameter of the
+        type, or to a type the server does not store. And
+        <function>criteria_narrow</function> takes the request's own pairs
+        that are no chain, no reverse chain and no composite, builds their
+        query with <property>strict</property> set, and throws it
+        away. What the chains were resolved to is not judged again; what
+        stands behind a chain is judged where it is searched
+        (<function>search_all_saying</function>). In that query
+        <function>add_parameter</function> refuses a result
+        parameter, a key that is the handler's, a modifier
+        <function>known_modifier</function> does not know, an empty value,
+        a control character (<function>has_control</function>) or a
+        backslash, which FHIR has as an escape and no routine here reads
+        as one, a character nobody sees in the key or the value
+        (<function>has_unseen</function>), with which a value is another
+        than the one that is read, and by the same function a no-break
+        space or a combining mark U+0300 to U+036F, a number or quantity of more than 15
+        significant digits (<function>significant_digits</function>),
+        which a column that keeps fewer holds for its neighbour, or one
+        that needs more than 28 places written out plainly
+        (<function>decimal_places</function>), which not every comparison
+        can hold, a <literal>:missing</literal> that is neither
+        <literal>true</literal> nor <literal>false</literal>, and a
+        <literal>:not</literal> with a comma in its value or a blank
+        around it, also one beyond ASCII (<function>blank_at</function>),
+        because its condition compares the whole value as one. A modifier
+        that is known is refused too where the search has no case for it
+        and would read the parameter without it: a table of strings takes
+        <literal>exact</literal> and <literal>contains</literal>, a token,
+        in a table or a column, <literal>contains</literal>, a uri
+        <literal>below</literal> and <literal>above</literal>. Every other
+        kind takes none of the four, and neither do
+        <literal>_id</literal> and <literal>_lastUpdated</literal>.
+        Read without its modifier, the criterion would stand for more
+        than the client said. Then the routine
+        calls <function>apply_parameter</function> and looks at what that
+        did. A count of <property>conditions</property> that has not grown
+        is a refusal (but for <literal>:missing=false</literal> on a
+        search table, which narrows by its join), and so is a
+        <property>skipped</property> that has: of
+        <literal>birthdate=1970-01-01,nonsense</literal> the first value
+        leaves a condition, and the second was passed over. The routines
+        of the kinds count a value there too that they read more loosely
+        than FHIR means it: a token that begins with a bar, a bar in a
+        token kept in a column, a quantity with a system and an empty
+        code.</para>
+      <para>One rule is not about a pair but about what is found.
+        <function>resolve_reverse_chains</function> hands
+        <function>collect_references</function> the type that is searched
+        as <varname>only</varname> when it reads strictly, and
+        <function>reference_line_of</function> then leaves out a
+        reference that names another type or none, and one that is not
+        relative: an Observation about
+        <literal>http://other.example/fhir/Patient/p4</literal> says
+        nothing of the Patient <literal>p4</literal> of this server. In a
+        search <varname>only</varname> is empty, and
+        <literal>Patient?_has:Observation:subject:code=g</literal> finds
+        the Patient that has the id of a Group an Observation is
+        about.</para>
+      <para>Another is about how much is found. A chain, a reverse chain
+        and a composite are resolved through a search for ten thousand
+        resources at most, and read strictly the criterion is refused
+        where more match: a list that was cut would let a conditional
+        create miss its match.
+        <function>search_all_saying</function> refuses it when it is
+        called with <varname>whole</varname>, which
+        <function>resolve_chains</function> and
+        <function>resolve_reverse_chains</function> set to
+        <varname>strict</varname>; for a composite
+        <function>search_matches</function> does it itself. Both see it by
+        the number of all that match, and
+        <function>refuse_many</function> writes the words: the refusal of
+        the key as it came, and behind it <literal>: more than 10000
+        resources match it</literal>.
+        <filename>tools/checks/limits.sh</filename> holds it for a chain
+        and a reverse chain, and not for a composite.</para>
+      <para>One rule is the conditional delete's alone, and
+        <function>conditional_matches</function> has it. A
+        <literal>:not</literal> whose value nothing has holds for every
+        resource, and a value that only looks like a stored one is such a
+        value; no list of characters names them all. So behind the strict
+        search each criterion of the request that ends in
+        <literal>:not</literal> is searched for once by itself and without
+        the <literal>:not</literal>, as an ordinary search. Where that
+        finds nothing, the delete is refused with <literal>: nothing has
+        the value it excludes</literal> behind the usual words, and with
+        the usual words alone where that search is refused itself or
+        fails. The
+        other criteria are not looked at in this, and a delete that is
+        meant so is refused with the rest.
+        <filename>tools/checks/criteria.txt</filename> holds it.</para>
+      <para>The ids of a reverse chain travel on as one value with commas
+        between, so a stored reference <literal>Patient/a,b</literal>
+        would name the Patients <literal>a</literal> and
+        <literal>b</literal>. <function>reference_line_of</function>
+        therefore leaves out an id with a comma, as it does an empty one.
+        Read strictly, it leaves a line in the set that holds a comma
+        alone, and <function>resolve_reverse_chains</function> refuses the
+        criterion by it: a conditional interaction does not act on the
+        rest. No other form is asked of an id there, and
+        <function>valid_id</function> has no place in it: a database
+        written by an older server may hold ids no <literal>PUT</literal>
+        takes, and a search has to find them.
+        <filename>tools/checks/conditional.sh</filename> holds the comma
+        and the relative reference; an id of another form is held by no
+        check, because none can be stored through the server.</para>
+      <para>A change to the builder keeps to this. A new way to pass over
+        one value of several counts <property>skipped</property> up; a new
+        way to pass over a whole parameter leaves no condition; a new
+        modifier goes into <function>known_modifier</function> and, with
+        the kinds that have a case for it, into
+        <function>add_parameter</function>, and a new
+        parameter about the answer into
+        <function>result_parameter</function>. Without that the criterion
+        is taken for applied, and a conditional delete takes resources
+        with it that nobody named. <filename>tools/checks/criteria.sh</filename>
+        holds it with its table
+        <filename>tools/checks/criteria.txt</filename>, a line a case: the
+        request, the status, how many resources are left, and the words
+        of the refusal. For a delete that is carried out the script
+        also asks the search of the same criteria what may be left. It
+        does not ask that of an <literal>_id</literal> beside a reverse
+        chain, which a search drops, nor of a key that stands twice or a
+        chain beside a value of its own reference, which the search of
+        the C# server reads as one. A new
+        kind of parameter, and a new way of passing over, owes the table a
+        line.</para>
+    </section>
+
+    <section xml:id="dev-search-groups">
+      <title>The alternatives of a condition are written in groups: no request ends the process</title>
+      <para><indexterm significance="preferred"><primary><function>next_part</function></primary></indexterm><indexterm significance="preferred"><primary><constant>PARTS_A_GROUP</constant></primary></indexterm><indexterm><primary>alternatives of a condition</primary></indexterm>How many alternatives a condition has is the client's to say:
+        the values between commas, or the resources a chain matches, up to
+        ten thousand. A database reads a row of
+        <literal>OR</literal>s as a tree as deep as the row is long.
+        SQLite refuses one deeper than a thousand, and parsing it on the
+        small stack of a fiber can end the process, for every client at
+        once. So <function>open_condition</function> writes two
+        parentheses, <function>next_part</function> closes a group behind
+        every <constant>PARTS_A_GROUP</constant> parts and opens the next,
+        and <function>end_condition</function> closes both. With 120 ids
+        the text is</para>
+      <programlisting language="sql">((r.id = $1 OR r.id = $2 ... OR r.id = $50) OR (r.id = $51 OR ... OR r.id = $100) OR (r.id = $101 ...))</programlisting>
+      <para>and ten thousand alternatives are a tree some two hundred and
+        fifty deep. A routine that writes parts goes through these three
+        and never writes an <literal>OR</literal> of its own between the
+        values of a request.</para>
+      <para><filename>tools/checks/limits.sh</filename> holds it: up to
+        2500 alternatives of a string, a token, a reference and an id, and
+        a chain over 1200 resources; each must be answered, and after each
+        the server must still be there. How many parameters a statement
+        may have is the database's own limit and stays; beyond it the
+        answer is status 503.</para>
+    </section>
+
+    <section xml:id="dev-search-rows-same">
+      <title>A resource leaves the rows the C# server leaves, in its order</title>
+      <para><indexterm><primary>search table</primary><secondary>the same rows as the C# server's</secondary></indexterm>The search tables are part of the database both servers work
+        on. A row the Scaly server writes is read by the C# server's
+        searches when that one goes on with the database, and the other
+        way round. So for the same resource
+        <function>search_rows</function> must find the same values, with
+        the same NULLs, and in the same order, because the order is the
+        column <literal>id</literal> and with <literal>resource_id</literal>
+        the key of the table. This is why a shape repeats what the C#
+        server's extractor does even where one would read the resource
+        otherwise: <literal>search_phonetic</literal> has the shape of
+        <literal>search_name</literal> and holds the same rows, a
+        <literal>deceasedDateTime</literal> is the token
+        <literal>true</literal>, a date without a zone is UTC. A change
+        to a routine of
+        <filename>packages/fhir/0.1.0/fhir/Search.scaly</filename> that
+        makes a row "more right" makes the two servers disagree about
+        what is in the database.</para>
+      <para>The comparison holds it: it sends every file of
+        <filename>tools/turns/search/</filename> to both servers (a rich
+        resource for each of four types, replaced once by its
+        <literal>.update.json</literal>, and resources for single cases,
+        most of them Observations with one choice of
+        <literal>value[x]</literal> or <literal>effective[x]</literal>),
+        reads every row of every search table of each resource from the
+        database (<function>search_dump</function> in
+        <filename>tools/measure.sh</filename>) and fails when the two
+        dumps differ or when there are no rows at all. A new shape, or a
+        change to one, gets a fixture there that has the case.</para>
+    </section>
+
+    <section xml:id="dev-search-shape-routine">
+      <title>A shape the generator writes has its case in search_rows</title>
+      <para><indexterm><primary>shape of a search table</primary></indexterm>The generator and the runtime agree on the shapes by their
+        names and on nothing else. <function>search_rows</function> does
+        not complain about a shape it does not know: the line falls
+        through to the loop over an array, no case matches, and the table
+        stays empty for every resource. The server starts, writes and
+        answers, and the parameter finds nothing. A shape added in
+        <filename>codegen/search.scm</filename> is therefore added in
+        <function>search_rows</function> in the same change, with its
+        line in the list at the head of
+        <filename>codegen/search.scm</filename>. The comparison of the
+        rows notices a missing case only for a type and a member one of
+        the files of <filename>tools/turns/search/</filename> has; no
+        test goes through all shapes of the model.</para>
+    </section>
+
+    <section xml:id="dev-search-reference-parts">
+      <title>A reference is read by its last parts in three places alike</title>
+      <para><indexterm><primary>last parts of a reference</primary></indexterm>How a reference is taken apart is said three times:
+        <function>reference_cells</function> for the row of a write, the
+        case of a reference in <function>table_condition</function> for
+        the value of a query, and <function>reference_line_of</function>
+        in <filename>packages/fhir/0.1.0/fhir/Chains.scaly</filename> for
+        the references a reverse chain or an include reads out of a
+        resource. All three take the last two parts as type and id, leave
+        out what stands before them, and know a version behind
+        <literal>/_history/</literal>. They must stay alike. When the
+        write cuts a reference one way and the query another, a search
+        by an absolute address or by a versioned reference finds nothing
+        though the row is there; when the include reads it a third way,
+        the Bundle lacks a resource the search matched by. The lines of
+        <filename>tools/turns/queries.txt</filename> with a reference
+        parameter and those with <literal>_include</literal>,
+        <literal>_revinclude</literal> and <literal>_has</literal> hold
+        the common forms, <literal>Type/id</literal> and an id alone; the
+        fixture
+        <filename>tools/turns/search/Observation.open.variant.json</filename>
+        has a reference with a version for the rows.</para>
+    </section>
+
+    <section xml:id="dev-search-span">
+      <title>A date is one span, at a write and in a query</title>
+      <para><indexterm><primary><function>range_cells</function></primary></indexterm><indexterm><primary>span of a date</primary></indexterm><function>range_cells</function> is called for the row of a
+        date and, by <function>date_part</function>, for the value of a
+        query. That is the rule: the two sides of a comparison are made
+        by one routine, and every time passes
+        <function>put_database_time</function> on its way. A bound
+        written another way in one of the two (a last millisecond that is
+        a last microsecond, a zone that is not UTC, a text SQLite orders
+        differently) moves results at the edges of a day, a month or a
+        year. On SQLite the columns are text, so there the form of the
+        text is the whole of the comparison. The date lines of
+        <filename>tools/turns/queries.txt</filename> hold it: a day, a
+        month, a year, each prefix, an instant with a zone
+        (<literal>birthdate=ge1990</literal>,
+        <literal>birthdate=le1985-12-31</literal>,
+        <literal>date=2025-12-31T22:59:59Z</literal>,
+        <literal>qualification-period=1999-10</literal>).</para>
+    </section>
+
+    <section xml:id="dev-search-values-bound">
+      <title>A value of a request is a parameter of the statement, numbered as it was added</title>
+      <para><indexterm significance="preferred"><primary><function>put_param</function></primary></indexterm><indexterm><primary>parameters of a statement</primary></indexterm>Every value goes through <function>put_param</function> (or
+        <function>put_like_pattern</function>, or
+        <function>range_cells</function> with
+        <function>put_dollar</function>), which adds a cell and writes
+        the cell's number. Two things follow. No routine of the builder
+        may write a value of the request into the text of the SQL: the
+        text would be open to whatever a client sends, and every value
+        would make a new text for PostgreSQL to prepare. And the cells
+        and the <literal>$n</literal> of the text must stay in step:
+        <function>bind_parameters</function> binds all cells in order,
+        and <function>sql_search</function> numbers limit and offset
+        behind them. A routine that adds cells and then writes no text
+        for them must take them back, as <function>date_part</function>
+        does for a prefix without a case; otherwise the statement is sent
+        with more values than it has parameters. The same holds for
+        <literal>_sort</literal>: a key is looked up in the model and the
+        model's expression is written, never the key.</para>
+      <para>No test is written for this rule by itself; every line of
+        <filename>tools/turns/queries.txt</filename> runs through it, and
+        <literal>birthdate=ap1990</literal> is the line with cells taken
+        back.</para>
+    </section>
+
+    <section xml:id="dev-search-refusals">
+      <title>What is refused is refused with the same status and the same words</title>
+      <para><indexterm><primary>refusal of a search</primary></indexterm>The answer to a request that is not taken is compared byte for
+        byte like any other, so the status and the text of the
+        OperationOutcome are part of the rule, and so is the border
+        between what is refused, what fails and what is quietly passed
+        over. As the code stands, for a search:</para>
+      <itemizedlist>
+        <listitem>
+          <para>Status 400 with a text: a parameter the type does not
+            have, also in a <literal>_revinclude</literal>; a boolean
+            whose value is neither <literal>true</literal> nor
+            <literal>false</literal> (<literal>Invalid value 'yes' for
+            boolean search parameter 'active'</literal>); a number or a quantity that cannot be read, or with a
+            prefix there is no operator for
+            (<function>number_part</function>,
+            <function>quantity_part</function>); a date that cannot be
+            read for a column of the resource's table, such as
+            <literal>_lastUpdated</literal>; a sort key that is none, and
+            a reference parameter as a sort key without a chain.</para>
+        </listitem>
+        <listitem>
+          <para>Status 500: what fails without a text.
+            <function>apply_parameter</function> that answers false with
+            an empty <varname>problem</varname> is
+            <constant>BROKEN</constant>. No value is known that comes to
+            that, and a new case of the builder that refuses writes its
+            text.</para>
+        </listitem>
+        <listitem>
+          <para>No refusal and no condition: a date that cannot be read
+            for a date <emphasis>table</emphasis>
+            (<function>table_condition</function> refuses nothing when
+            <function>date_part</function> answers false) and a date
+            prefix without a case. The join of the table stays, so
+            <literal>birthdate=nonsense</literal> finds every Patient
+            that has a birth date. A parameter without a value and a
+            <literal>:not</literal> on a kind without a case leave no
+            join either and restrict nothing. A modifier without a case
+            is passed over alone:
+            <literal>name:nonsense=x</literal> is searched as
+            <literal>name=x</literal>.</para>
+        </listitem>
+      </itemizedlist>
+      <para>A change that turns one of these into another, say by
+        refusing the unreadable date, changes an answer that is compared
+        with the C# server's. The texts are made in the builder
+        (<function>put_what</function> for the words "number search
+        parameter 'x'") and one of them is read again:
+        <function>unknown_parameter</function> in
+        <filename>packages/fhir/0.1.0/fhir/Chains.scaly</filename> knows
+        the refusal of an unknown parameter by its first 26 bytes, to
+        pass over a target type of a chain that lacks the parameter. Who
+        changes the words <literal>Unknown search parameter: </literal>
+        changes them there too.</para>
+      <para>The lines of <filename>tools/turns/queries.txt</filename>
+        with a value that is no value hold each of the cases:
+        <literal>birthdate=nonsense</literal>,
+        <literal>_lastUpdated=nonsense</literal>,
+        <literal>active=yes</literal>,
+        <literal>_revinclude=Observation:nonsense</literal>,
+        <literal>nonsense=1</literal>,
+        <literal>name:nonsense=x</literal>,
+        <literal>value-quantity=abc</literal>,
+        <literal>value-quantity=xx72</literal>,
+        <literal>_sort=nonsense</literal>,
+        <literal>_sort=general-practitioner</literal>, and the chains and
+        reverse chains with <literal>nonsense</literal> or
+        <literal>bogus</literal> in them.
+        <filename>tools/checks/small.sh</filename> holds the booleans and
+        the <literal>_revinclude</literal> on the Scaly server
+        alone.</para>
+    </section>
+
+    <section xml:id="dev-search-order-whole">
+      <title>The order of a page is whole: the id is its last key</title>
+      <para><indexterm><primary><function>put_order</function></primary></indexterm><indexterm><primary>order of a page</primary></indexterm>Two requests for the same search must give the same resources
+        in the same order, or paging skips and repeats, and the Bundles
+        of the two servers cannot be the same bytes. A database promises
+        no order among rows that are equal in the keys it was given, and
+        two resources may be equal in any key but their id. So every
+        order <function>put_order</function> writes ends with
+        <literal>r2.id ASC</literal>, the default
+        <literal>r2.last_updated DESC</literal> included, and every key
+        is preceded by the term that puts a resource without a value
+        last. A sort expression added to the model keeps to that: it is
+        one value for the row <literal>r2</literal>, by a subquery with
+        <literal>LIMIT 1</literal> where the key is a table. That
+        subquery has an <literal>ORDER BY</literal> of its own in one
+        case alone: for a date that is read out of a list
+        (<literal>qualification-period</literal> of
+        <literal>Practitioner</literal>) the generator writes
+        <literal>ORDER BY x.id</literal> before the
+        <literal>LIMIT 1</literal>, the first row
+        (<function>scaly-sorts</function> in
+        <filename>codegen/model.scm</filename>). The other expressions
+        of the model have none, and neither has what
+        <function>put_chain_sort</function> writes: for a resource with
+        several rows in the table (two family names, a reference to
+        several targets) the database chooses the row the resource is
+        sorted by, and the order is whole only as far as it chooses the
+        same row each time. The lines
+        with <literal>_sort</literal> in
+        <filename>tools/turns/queries.txt</filename> hold a date, two
+        strings, a column, a token, both directions and two keys
+        together; the lines without one, which are most, hold the
+        default. A group of lines at the end of the file sorts through a
+        reference (<function>put_chain_sort</function>): to a search
+        table, a column and the time of the target
+        (<literal>_sort=general-practitioner:Practitioner.family</literal>,
+        <literal>.gender</literal>, <literal>._lastUpdated</literal>),
+        descending and with a second key, from another type
+        (<literal>Observation?_sort=patient:Patient.birthdate</literal>),
+        and with a target type or a key that is none.</para>
+    </section>
+
+    <section xml:id="dev-search-distinct">
+      <title>Count and page are of resources, not of joined rows</title>
+      <para><indexterm><primary><function>sql_search</function></primary></indexterm><indexterm><primary>total of a search</primary></indexterm>A resource with three names has three rows in
+        <literal>search_name</literal>, and a join finds it once for each
+        row that matches. The count is therefore
+        <literal>COUNT(DISTINCT r.id)</literal> and the page is read from
+        the resource's table by <literal>r2.id IN (SELECT DISTINCT r.id
+        ...)</literal>. A limit put on the joined rows instead would cut
+        a page short, show a resource twice, and give a total that is
+        larger than the number of entries one can page through. A new
+        way to restrict a search goes into the shared part
+        (<property>joins</property>, <property>wheres</property>), never
+        into the outer statement, or the count and the page disagree.
+        Among the resources of <filename>tools/turns/linked/</filename>
+        the Patient <literal>px</literal> is such a case: its family name
+        and its given name both begin with "Zq", so
+        <literal>name=zq</literal> joins two rows and must answer a
+        total of 1 and one entry. No line of
+        <filename>tools/turns/queries.txt</filename> asks exactly that;
+        the lines with <literal>_count</literal> and
+        <literal>_offset</literal> hold totals and pages in
+        general.</para>
+    </section>
+
+    <section xml:id="dev-search-lowered-here">
+      <title>A value compared without regard to case is lowered by the database, as the column is, and escaped by the server</title>
+      <para><indexterm significance="preferred"><primary><function>put_like_pattern</function></primary></indexterm><indexterm><primary>lowering of a search value</primary></indexterm>A string search compares without regard to case, and one
+        function lowers both sides, the database's:
+        <literal>LOWER(s0.value) LIKE LOWER($1)</literal>.
+        <function>put_like_pattern</function> writes the
+        <literal>LOWER</literal> around the parameter and hands in the
+        pattern, the value in it as it came but for the escapes of
+        <function>put_like_text</function>. The server lowers nothing for
+        a search.</para>
+      <para>Two functions that lower agree on the letters of ASCII and
+        differ somewhere beyond them, and SQLite's
+        <literal>LOWER</literal> knows no others than those of ASCII.
+        Were the value lowered by the server and the column by the
+        database, a name with a letter on which the two differ would not
+        be found by itself. A search for <literal>family=Ștefan</literal>
+        would find nobody, and its negation would be true of everybody,
+        also in a conditional interaction, which acts on what it finds.
+        With one function a name is found
+        by itself on every database. Which other spellings find it is the
+        database's to say: on SQLite <literal>family=öztürk</literal> does
+        not find <literal>Öztürk</literal>, on PostgreSQL it does.</para>
+      <para><filename>tools/checks/conditional.sh</filename> holds the
+        search, the create and the delete by <literal>Öztürk</literal> and
+        by <literal>Ștefan</literal>. The second fails on PostgreSQL where
+        the server lowers the value with
+        <function>put_lower_case</function>, which does not know the
+        letter Ș; so the check is owed on both databases
+        (<envar>FIRE_CHECK_PG</envar>).</para>
+      <para><indexterm significance="preferred"><primary><function>put_like_text</function></primary></indexterm><indexterm><primary><function>put_like_escape</function></primary></indexterm>A value stands for itself. To <literal>LIKE</literal> a
+        <literal>%</literal>, a <literal>_</literal> and, on SQL Server, a
+        <literal>[</literal> stand for other text, so
+        <function>put_like_text</function> writes a backslash before each
+        of them and before a backslash. PostgreSQL reads that unasked; for
+        the others <function>put_like_escape</function> writes
+        <literal>ESCAPE '\'</literal> behind the pattern. A
+        <literal>LIKE</literal> written without the two would answer
+        <literal>family=under_</literal> with
+        <literal>UnderXscore</literal> too, and one with the first and
+        without the second would find neither on SQLite. So every
+        comparison by a pattern goes through
+        <function>put_like_pattern</function>, and
+        <literal>$autocomplete</literal>
+        (<function>autocomplete_condition</function>), which writes its
+        own statement, calls the two routines itself.</para>
+      <para><filename>tools/checks/small.sh</filename> holds the
+        characters, each in a string search, some with
+        <literal>:contains</literal>, with <literal>:not</literal>, in a
+        code and in <literal>$autocomplete</literal>. The lines
+        <literal>name=M%C3%BCller</literal>,
+        <literal>name=m%C3%9Cller</literal> and
+        <literal>name=%C3%A9mile</literal> of
+        <filename>tools/turns/queries.txt</filename> hold letters beyond
+        ASCII on the database the comparison is run on.</para>
+    </section>
+
+    <section xml:id="dev-search-postgresql-text">
+      <title>The builder writes only SQL that the two renderings know</title>
+      <para><indexterm><primary>SQL of a search, written as PostgreSQL reads it</primary></indexterm><function>put_for_sqlite</function> and
+        <function>put_for_sqlserver</function> are not parsers of SQL.
+        They know the forms the code of
+        <filename>packages/fhir/0.1.0/fhir/sql/</filename> and the sort
+        expressions of the model use: quoted names, <literal>$n</literal>,
+        a cast with two colons, <literal>||</literal>,
+        <literal>substr(</literal>, <literal>LIMIT 1</literal> at the end
+        of a subquery or a statement, <literal>LIMIT ... OFFSET</literal>
+        behind an <literal>ORDER BY</literal>. A condition written with
+        anything else (a function one of the databases lacks, a
+        <literal>LIMIT</literal> in another place) is right on PostgreSQL
+        and reaches the other two as it stands, where it is an error of
+        the database and the search ends with status 503. Who writes a
+        new form adds its rewriting to both routines, or asks
+        <function>database_in_use</function> at the place as
+        <function>put_boolean_param</function> does. This is held only by
+        running the comparison on each database
+        (<envar>FIRE_DATABASE</envar>; <xref linkend="dev-testing"/>): on
+        PostgreSQL alone such a form passes every line.</para>
+    </section>
+
+    <section xml:id="dev-search-links-query">
+      <title>The links of a page lead to the same search, encoded one way</title>
+      <para><indexterm significance="preferred"><primary><function>put_page_query</function></primary></indexterm><indexterm><primary>links of a Bundle</primary></indexterm>The link <literal>self</literal> repeats the query string
+        byte for byte; <literal>next</literal> and
+        <literal>previous</literal> are written anew from the decoded
+        pairs by <function>put_page_query</function> and
+        <function>put_encoded</function>. A client follows them, so they
+        must lead to the same search: every pair is kept, in its order,
+        and only <literal>_offset</literal> and <literal>_count</literal>
+        change. And they are bytes of the answer, so the encoding is the
+        one the C# server's links have: which characters stay, a blank as
+        <literal>+</literal>, the hexadecimal digits in lower case. The
+        JSON writer then escapes them as it escapes every text of a
+        Bundle (an <literal>&amp;</literal> appears as
+        <literal>\u0026</literal>; <xref linkend="dev-runtime"/>).
+        Two things would break the promise. A page of nothing
+        (<literal>_count=0</literal>, <literal>_summary=count</literal>)
+        has no page behind it that differs from it, so
+        <function>page_links</function> writes neither link for it. And
+        the parameters of a form are not in the address of the request:
+        links made of that address alone would lead to all resources of
+        the type. So <function>resource_search_post</function> hands
+        <function>search</function> the query string the links are made
+        of, and <literal>self</literal> is then written with
+        <function>put_encoded</function> too.
+        <filename>tools/checks/small.sh</filename> follows such a
+        <literal>next</literal> and looks for the resource that must be
+        there. The lines with
+        <literal>_count</literal> and <literal>_offset</literal> and the
+        <literal>POST</literal> lines of
+        <filename>tools/turns/queries.txt</filename> hold it; one of the
+        latter has values that need encoding
+        (<literal>name=a%26b+c&amp;name=m%C3%BC</literal>).</para>
+    </section>
+
+    <section xml:id="dev-search-ten-thousand">
+      <title>A search inside a search sees ten thousand resources</title>
+      <para><indexterm significance="preferred"><primary><function>search_all_saying</function></primary></indexterm>The searches a chain, a reverse chain, a
+        <literal>_revinclude</literal> and a composite parameter are
+        answered with ask for 10000 resources from the first, in the
+        default order; the comment over <function>search_all_saying</function>
+        says the C# server asks for as many. Beyond that number the
+        result is silently incomplete: a chain misses references, a
+        composite search misses resources and reports a total that is
+        too small. A conditional interaction is refused there
+        (<xref linkend="dev-search-strict"/>). The number stands in
+        <function>search_all_saying</function> and in the composite branch
+        of <function>search_matches</function>, in each as the count asked
+        for and as the border of the refusal, and in the refusal's words;
+        it is changed in both servers or
+        in neither. The matches of a chain also travel as one value with
+        commas between, each a parameter of the outer statement, so a
+        chain that matches thousands of resources makes a statement with
+        thousands of parameters.
+        <filename>tools/checks/limits.sh</filename> passes the border with
+        10001 resources: a search is answered there, a conditional
+        interaction refused. That the answer of the search is incomplete
+        is held by no check, and the fixtures of the comparison have a
+        handful of resources.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-search-tests">
+    <title>What Holds Search</title>
+    <para><indexterm><primary><filename>tools/turns/queries.txt</filename></primary></indexterm>Search has no tests of its own in the package. Four scripts of
+      <filename>tools/checks/</filename> start the Scaly server alone and
+      hold what a search decides beyond a list:
+      <filename>tools/checks/conditional.sh</filename>,
+      <filename>tools/checks/criteria.sh</filename> and
+      <filename>tools/checks/limits.sh</filename>
+      (<xref linkend="dev-search-one-search"/> and the two sections behind
+      it), and <filename>tools/checks/small.sh</filename>, which has the
+      values that stand for themselves, the links and what is refused by
+      name. The rest is held by
+      the comparison of the two servers on one database,
+      <command>tools/measure.sh turns</command>
+      (<xref linkend="dev-testing"/>), in two ways.</para>
+    <para>The rows: the files of <filename>tools/turns/search/</filename>
+      are stored by each server and the rows of all search tables
+      compared (<xref linkend="dev-search-rows-same"/>).</para>
+    <para>The answers: the resources of
+      <filename>tools/turns/linked/</filename> (Patients, Practitioners,
+      Observations, Provenances and a Binary that refer to each other)
+      are stored once, by the Scaly server; then each server is started
+      on that database and asked every line of
+      <filename>tools/turns/queries.txt</filename>. Status, content type
+      and body of each answer must be the same for both. For the uri
+      parameters, which no resource of the fixtures can fill, the rows
+      of <filename>tools/turns/rows.sql</filename> are written into the
+      tables past the servers. The search lines of
+      <filename>tools/turns/queries.txt</filename> come in these
+      kinds:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <thead>
+          <row>
+            <entry>Lines</entry>
+            <entry>What they exercise</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>Patient?_count=3&amp;_offset=3</literal>, <literal>_count=0</literal>, <literal>_summary=count</literal>, <literal>_total=none</literal>, <literal>_count=abc&amp;_offset=-1x</literal>, <literal>_count=5000</literal></entry>
+            <entry>The page, the total and the links.</entry>
+          </row>
+          <row>
+            <entry><literal>name=</literal>, also with <literal>:exact</literal> and <literal>:contains</literal>, <literal>family=</literal>, <literal>given=</literal>, <literal>address=</literal>, several values, letters beyond ASCII, <literal>%</literal>, <literal>_</literal>, <literal>[</literal> and a backslash</entry>
+            <entry>String tables, the lowering and the escapes.</entry>
+          </row>
+          <row>
+            <entry><literal>identifier=urn:mrn|P-1</literal> and its three other forms, <literal>:not</literal>, <literal>:contains</literal>, <literal>telecom=</literal>, <literal>deceased=</literal>, <literal>code=</literal>, the <literal>combo-</literal> and <literal>component-</literal> parameters</entry>
+            <entry>Token tables.</entry>
+          </row>
+          <row>
+            <entry><literal>active=</literal>, <literal>gender=</literal>, <literal>status=</literal> with <literal>:missing</literal>, <literal>:not</literal>, <literal>:contains</literal></entry>
+            <entry>Columns of the resource's table.</entry>
+          </row>
+          <row>
+            <entry><literal>birthdate=</literal>, <literal>date=</literal>, <literal>recorded=</literal>, <literal>_lastUpdated=</literal> with the prefixes, a year, a month, a day, an instant, a value that is none</entry>
+            <entry>Date tables, the column <literal>last_updated</literal>, the spans.</entry>
+          </row>
+          <row>
+            <entry><literal>general-practitioner=Practitioner/gp1</literal>, <literal>=gp1,gp2</literal>, <literal>:missing=true</literal>, <literal>subject=</literal>, <literal>value-reference=</literal></entry>
+            <entry>Reference tables.</entry>
+          </row>
+          <row>
+            <entry><literal>value-quantity=</literal> with prefixes, <literal>ap</literal>, a system and a code, a code alone, values that are refused</entry>
+            <entry>Quantity tables.</entry>
+          </row>
+          <row>
+            <entry><literal>value-canonical=</literal> with <literal>:below</literal> and <literal>:above</literal></entry>
+            <entry>Uri tables, on the rows of <filename>tools/turns/rows.sql</filename>.</entry>
+          </row>
+          <row>
+            <entry><literal>_sort=birthdate</literal>, <literal>-birthdate</literal>, <literal>family,-given</literal>, <literal>gender,_lastUpdated</literal>, <literal>identifier</literal>, a reference without a chain, a key that is none; <literal>general-practitioner:Practitioner.family</literal> and the other keys through a reference</entry>
+            <entry>The order.</entry>
+          </row>
+          <row>
+            <entry><literal>general-practitioner.family=</literal>, with a type, two chains of one reference, a chain of a chain, a chain that matches nothing or names no parameter</entry>
+            <entry>Chains.</entry>
+          </row>
+          <row>
+            <entry><literal>_has:Observation:subject:code=</literal>, two of them, one through a reference that is none</entry>
+            <entry>Reverse chains.</entry>
+          </row>
+          <row>
+            <entry><literal>_include=</literal> with a type, with <literal>*</literal>, of another type; <literal>_revinclude=</literal>, also with a parameter the type has not; both with <literal>:iterate</literal></entry>
+            <entry>Includes.</entry>
+          </row>
+          <row>
+            <entry><literal>code-value-quantity=8867-4$gt80</literal> and the three other composites, one without a <literal>$</literal>, one with <literal>_count</literal></entry>
+            <entry>Composite parameters.</entry>
+          </row>
+          <row>
+            <entry><literal>POST Patient/_search</literal> with a form, with a chain and an include, with a query string beside the form</entry>
+            <entry>The second route and its links.</entry>
+          </row>
+          <row>
+            <entry><literal>Patient/$autocomplete?</literal> with one parameter, with <literal>_autocomplete</literal>, with <literal>_id</literal></entry>
+            <entry>Autocomplete.</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>The file also has lines with <literal>_summary</literal> and
+      <literal>_elements</literal>. The conditional requests, which
+      search and then write, are lines of
+      <filename>tools/turns/steps.txt</filename>. A new behaviour of
+      search gets its line in
+      <filename>tools/turns/queries.txt</filename>, and where it needs a
+      resource the fixtures lack, a file in
+      <filename>tools/turns/linked/</filename>.</para>
+    <para>To see what a change does to the SQL before the comparison is
+      run, start the server on a PostgreSQL that logs its statements
+      (<literal>log_statement=all</literal>): the log shows every
+      statement of a search with the values of its parameters, as in
+      <xref linkend="dev-search-walk"/>. On SQLite the rows can be read
+      with <command>sqlite3</command> from the database file while the
+      server runs.</para>
+    <para>The comparison needs the C# server. Runs made for this book, on
+      SQLite and on PostgreSQL, passed: both servers answered every search of
+      <filename>tools/turns/queries.txt</filename> with the same bytes.
+      The statements and answers shown in this chapter are those of the
+      Scaly server alone.</para>
+  </section>
+</chapter>

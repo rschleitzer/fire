@@ -1,0 +1,250 @@
+<chapter xml:id="install-what">
+  <title>Was fire ist und was es braucht</title>
+  <para>fire wird als Quelltext ausgeliefert. Die Installation besteht aus
+    drei Schritten: Die Quellen werden erzeugt, der Server wird gebaut, und
+    der Server wird mit einer Datenbank gestartet. Dieses Kapitel sagt, was
+    fire ist, was ein Rechner für jeden der Schritte haben muss und was er
+    nicht braucht. <xref linkend="install-building"/> behandelt die ersten
+    beiden Schritte, <xref linkend="install-starting"/> den ersten Start
+    des Servers; um die Einstellungen, die Datenbanken und ein neueres fire
+    geht es in <xref linkend="install-configuring"/>,
+    <xref linkend="install-databases"/> und
+    <xref linkend="install-updating"/>.</para>
+
+  <section xml:id="install-what-is">
+    <title>Was fire ist</title>
+    <para><indexterm significance="preferred"><primary>fire</primary></indexterm><indexterm><primary>FHIR R5</primary></indexterm>fire
+      ist ein Server für FHIR R5, den Standard von HL7 für den Austausch
+      von Daten im Gesundheitswesen: ein Programm, das Ressourcen über HTTP
+      entgegennimmt, sie in einer Datenbank aufbewahrt und die Anfragen
+      beantwortet, die die RESTful API des Standards dafür vorsieht:
+      Anlegen, Lesen, Aktualisieren, Löschen, Suchen und die Historie. fire
+      antwortet in JSON und in XML, unter der Basisadresse
+      <uri>/fire</uri>. Was der Server antwortet, Anfrage für Anfrage, ist das
+      Thema des Benutzerhandbuchs (<xref linkend="user-overview"/>).</para>
+    <para><indexterm><primary>Modell</primary></indexterm><indexterm><primary>Generator</primary></indexterm><indexterm><primary>Laufzeitsystem</primary></indexterm>Der
+      Server wird erzeugt. Die Definitionen von HL7 für die Ressourcen und
+      ihre Suchparameter liegen als ein einziges XML-Dokument im
+      Repository, dem Modell (<filename>model/fhir.xml</filename>). Ein
+      Generator (<filename>codegen/</filename>) schreibt das Modell als
+      Daten für ein Laufzeitsystem, das von Hand geschrieben ist und keinen
+      Ressourcentyp kennt (<filename>packages/fhir/</filename>). Das
+      gebaute Programm ist dieses Laufzeitsystem, dem das Modell übergeben
+      wird. Mit dem Modell, wie es im Repository liegt, kennt der Server
+      146 Ressourcentypen, und sein CapabilityStatement führt sie alle
+      auf.</para>
+    <para><indexterm><primary>C#-Server</primary></indexterm><indexterm><primary>upstream</primary></indexterm>fire
+      ist in Scaly geschrieben und wird an einem C#-Server gemessen, der
+      aus demselben Modell erzeugt wird. Das Repository enthält diese
+      C#-Seite vollständig unter <filename>upstream/</filename>. Der
+      Scaly-Server ist dafür gemacht, an die Stelle des C#-Servers zu
+      treten: Er liest seine Einstellungen unter denselben Namen und führt
+      dieselben Tabellen mit demselben Inhalt. Deshalb kann jeder der
+      beiden Server mit einer Datenbank weiterarbeiten, die der andere
+      geschrieben hat. Wird nur der Scaly-Server installiert, so wird
+      nichts aus <filename>upstream/</filename> gebaut oder gestartet; der
+      Generator liest einige Dateien daraus, und die liegen im
+      Repository.</para>
+    <para><indexterm><primary>Web-Verzeichnis</primary></indexterm>Neben
+      der API liefert der Server Dateien aus: seine eigene Dokumentation
+      sowie Seiten und Skripte, mit denen ein Browser zeigt, was die API
+      antwortet. Diese Dateien bilden das Web-Verzeichnis, das zusammen mit
+      den Quellen erzeugt wird.</para>
+  </section>
+
+  <section xml:id="install-what-handed">
+    <title>Wie fire ausgeliefert wird</title>
+    <para><indexterm><primary>Quellen</primary></indexterm><indexterm><primary>Installieren</primary></indexterm>Das
+      Repository ist <uri>https://github.com/rschleitzer/fire</uri>. Es
+      gibt kein Archiv mit einem gebauten Server und kein Skript, das einen
+      installiert: Wer fire betreiben will, erzeugt und baut es selbst. Das
+      sind drei Befehle, und in den Läufen für dieses Buch brauchte es
+      deutlich weniger als eine Minute Prozessorzeit
+      (<xref linkend="install-building"/>). Nichts Erzeugtes liegt im
+      Repository; ein frisch geholter Quellbaum hat deshalb noch gar kein
+      Verzeichnis <filename role="made">server/</filename>.</para>
+    <para>Der Build ergibt ein Programm und ein Verzeichnis: den Server und
+      sein Web-Verzeichnis. Beide können dort bleiben, wo sie gebaut
+      wurden, oder an eine andere Stelle des Rechners kopiert werden
+      (<xref linkend="install-building-where"/>).</para>
+  </section>
+
+  <section xml:id="install-what-build">
+    <title>Was das Bauen braucht</title>
+    <variablelist>
+      <varlistentry>
+        <term>Die Scaly-Toolchain</term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary>Scaly-Toolchain</primary></indexterm><indexterm><primary><command>scaly</command></primary></indexterm>Der
+            Compiler und sein Werkzeug, <command>scaly</command>, mit den
+            Paketen, die dazugehören. Das README von fire nennt das
+            Installationsskript dafür:</para>
+          <programlisting language="sh">curl -fsSL https://scaly.io/install.sh | sh</programlisting>
+          <para>Das Laufzeitsystem verlangt sechs Pakete der Toolchain
+            (<filename>packages/fhir/0.1.0/fhir.scaly</filename>):
+            <literal>scaly</literal>, <literal>http</literal>,
+            <literal>json</literal> und für jede Datenbank eines, nämlich
+            <literal>pg</literal>, <literal>sqlite</literal> und
+            <literal>tds</literal>. Der Quellbaum nennt keine Version der
+            Toolchain; was dieses Buch zeigt, wurde mit Scaly 0.2.38
+            gebaut.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>dazzle</term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary>dazzle</primary></indexterm>Der
+            DSSSL-Prozessor, in dem der Generator läuft
+            (<uri>https://github.com/rschleitzer/dazzle</uri>; wie er
+            installiert wird, steht in seinem eigenen Repository). Das
+            Programm <command>dazzle</command> liegt im
+            <envar role="sh">PATH</envar>, oder die Variable
+            <envar>DAZZLE</envar> nennt es
+            (<xref linkend="install-building-generating"/>). Gebraucht wird
+            es nur zum Erzeugen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Ein C-Compiler und zwei Bibliotheken</term>
+        <listitem>
+          <para><indexterm><primary>Bibliotheken</primary></indexterm><indexterm><primary>SQLite</primary></indexterm><indexterm><primary>OpenSSL</primary></indexterm>Die
+            Toolchain linkt ein Programm mit dem C-Compiler des Systems;
+            auf dem Mac, auf dem die Befehle dieses Buchs ausgeführt
+            wurden, ist das <command>clang</command>. Der Server wird gegen
+            zwei Bibliotheken gelinkt, die nicht zur Toolchain gehören und
+            auf dem Rechner vorhanden sein müssen. Die eine ist die
+            Bibliothek von SQLite (<literal>sqlite3</literal>) mit ihrer
+            Header-Datei, denn das Paket <literal>sqlite</literal> der
+            Toolchain ruft sie auf und kompiliert damit ein paar Zeilen C.
+            Die andere ist OpenSSL 3 mit seinen beiden
+            Bibliotheken (<literal>ssl</literal> und
+            <literal>crypto</literal>). Die Pakete für PostgreSQL und SQL
+            Server benutzen sie: für die Hashes, die PostgreSQL beim
+            Austausch des Passworts verlangt, und für eine Sitzung mit SQL
+            Server über TLS. Eine Client-Bibliothek von PostgreSQL oder von SQL Server
+            ist nicht nötig: Die beiden Pakete sprechen die Protokolle
+            dieser Datenbanken selbst.</para>
+          <para>Jeder Build enthält alle drei Datenbanken. Auch ein Server,
+            der immer nur PostgreSQL benutzen wird, wird gegen die
+            Bibliothek von SQLite gelinkt, und einer, der nur eine
+            SQLite-Datei benutzt, gegen OpenSSL.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Eine Shell und git</term>
+        <listitem>
+          <para>Die Skripte zum Erzeugen
+            (<filename>tools/generate.sh</filename>,
+            <filename>tools/schema.sh</filename>) sind für
+            <command>bash</command> geschrieben und benutzen, was jedes
+            solche System hat (<command>awk</command>,
+            <command>grep</command>, <command>cp</command>). Mit
+            <command>git</command> werden die Quellen geholt.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="install-what-run">
+    <title>Was der Betrieb braucht</title>
+    <para><indexterm><primary>Betrieb</primary></indexterm>Der gebaute
+      Server braucht weder die Toolchain noch dazzle und vom Quellbaum nur
+      sein Web-Verzeichnis: Das Modell und das SQL des Schemas stecken im
+      Programm. Er ist ein natives Programm für den Rechner, auf dem er
+      gebaut wurde, und braucht keine Laufzeitumgebung, die daneben
+      installiert ist. Beim Start lädt er die beiden Bibliotheken, gegen
+      die er gelinkt wurde, die von SQLite und die von OpenSSL; deshalb
+      müssen sie auch auf dem Rechner vorhanden sein, auf dem er
+      läuft.</para>
+    <para><indexterm><primary>Datenbank</primary><secondary>welche der Server annimmt</secondary></indexterm>Außerdem
+      braucht er eine Datenbank, und zwar eine von dreien:</para>
+    <variablelist>
+      <varlistentry>
+        <term>SQLite</term>
+        <listitem>
+          <para>Eine Datei, die der Server bei seinem ersten Start anlegt.
+            Neben dem Server ist nichts zu installieren und nichts zu
+            starten; deshalb benutzt der erste Start in diesem Buch SQLite
+            (<xref linkend="install-starting"/>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>PostgreSQL</term>
+        <listitem>
+          <para>Ein PostgreSQL-Server, den der fire-Server über das Netz
+            erreicht. Ist keine Datenbank genannt, so nimmt der Server
+            PostgreSQL.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SQL Server</term>
+        <listitem>
+          <para>Der SQL Server von Microsoft, ebenfalls über das Netz
+            erreicht.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Wie jede von ihnen bereitgestellt und genannt wird und was der
+      Server darin anlegt, steht in
+      <xref linkend="install-databases"/>.</para>
+  </section>
+
+  <section xml:id="install-what-not">
+    <title>Was nicht gebraucht wird</title>
+    <para><indexterm><primary>Messen</primary></indexterm>Das Repository
+      enthält mehr als den Server, und das Übrige dient größtenteils
+      dazu, den Scaly-Server am C#-Server zu messen. Nichts von dem Folgenden ist
+      nötig, um fire zu bauen oder zu betreiben:</para>
+    <itemizedlist>
+      <listitem>
+        <para>dotnet. Damit wird der C#-Server unter
+          <filename>upstream/</filename> gebaut; der Scaly-Server enthält
+          keine Zeile C#.</para>
+      </listitem>
+      <listitem>
+        <para>Docker. Die Skripte zum Messen starten eine eigene
+          Datenbank in einem Container; Ihr eigener Server benutzt die
+          Datenbank, die Sie ihm geben.</para>
+      </listitem>
+      <listitem>
+        <para>pyrtest, die Suite von Tests über HTTP, die das README nennt,
+          und das Python, in dem sie läuft.</para>
+      </listitem>
+      <listitem>
+        <para>Die Definitionen von HL7 und der Konverter, der daraus das
+          Modell erzeugt (<filename>tools/fhir-to-xml/</filename>). Das
+          Modell ist im Repository festgehalten; deshalb wird nichts aus
+          dem Netz geholt, wenn fire erzeugt wird.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Was das Messen braucht und wie es vor sich geht, steht in
+      <xref linkend="user-measuring"/> und, für alle, die fire ändern, in
+      <xref linkend="dev-testing"/>.</para>
+  </section>
+
+  <section xml:id="install-what-systems">
+    <title>Systeme</title>
+    <para><indexterm><primary>Systeme</primary></indexterm>Das Repository
+      sagt über sich selbst, dass der Server unter macOS auf ARM-Prozessoren
+      gebaut und getestet wurde, dass Scaly auch für Linux und für
+      Intel-Prozessoren baut und dass der Server unter Windows nicht
+      ausgeführt wurde (so steht es in der Dokumentation, die der Server
+      ausliefert, im Kapitel über die Planung). Alles, was dieses Buch
+      zeigt, wurde auf einem Mac mit Apple-Chip ausgeführt; die Zeiten, die
+      es angibt, stammen von diesem Rechner und aus einem einzigen Lauf und
+      stehen deshalb mit einem „etwa“ da.</para>
+  </section>
+
+  <section xml:id="install-what-front">
+    <title>Was davor steht</title>
+    <para><indexterm><primary>TLS</primary><secondary>der Server spricht keins</secondary></indexterm><indexterm><primary>Authentifizierung</primary></indexterm>Der
+      Server lauscht auf der Loopback-Adresse seines Rechners, spricht HTTP
+      ohne TLS und authentifiziert niemanden: Wer seinen Port erreicht,
+      darf lesen, schreiben und löschen. Er ist dafür gedacht, hinter etwas
+      zu stehen, das TLS terminiert und entscheidet, wer anfragen darf. Das
+      ist bei der Planung einer Installation zu berücksichtigen, die von
+      einem anderen Rechner aus erreichbar sein soll; was sich am Server
+      selbst einstellen lässt, steht in
+      <xref linkend="install-configuring"/>.</para>
+  </section>
+</chapter>

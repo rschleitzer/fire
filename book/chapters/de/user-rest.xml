@@ -1,0 +1,1394 @@
+<chapter xml:id="user-rest">
+  <title>Eine Ressource, ein Typ: Anlegen, Lesen, Aktualisieren, Patchen, Löschen, Historie</title>
+  <para>Dieses Kapitel geht die Anfragen durch, die eine einzelne
+    Ressource oder die Ressourcen eines Typs betreffen: was gesendet wird,
+    was der Server antwortet und was er in den Grenzfällen tut – bei einer
+    ID, die es nicht gibt, einer gelöschten Ressource, einer anderen
+    Version, als der Client erwartet, einer ungültigen Ressource. Um die
+    Suche geht es in <xref linkend="user-search"/>, um Bundles in
+    <xref linkend="user-bundles"/>. Die Formen einer Antwort und ihre
+    Kopfzeilen sind an einer einzigen Stelle beschrieben, in
+    <xref linkend="user-overview"/>.</para>
+
+  <section xml:id="user-rest-examples">
+    <title>Die Beispiele</title>
+    <para><indexterm><primary>Beispiele der Interaktionen</primary></indexterm>Jede Anfrage dieses Kapitels wurde mit
+      <command>curl</command> an einen Server aus dem gebauten Quellbaum
+      gesendet, der seine Daten in SQLite hält und auf Port 5830 lauscht,
+      und jede gezeigte Antwort ist die Antwort dieses Servers. Die Befehle
+      setzen zwei Variablen voraus:</para>
+    <programlisting language="sh">BASE=http://localhost:5830/fire
+JSON='Content-Type: application/fhir+json'</programlisting>
+    <para>Die IDs, die der Server vergibt, und die Zeiten stammen aus diesem
+      einen Lauf; in jedem Lauf sind es andere. Der Server schreibt eine
+      Ressource in eine einzige Zeile. Für die Buchseite ist eine solche
+      Zeile nach einem Komma zwischen zwei Membern umbrochen, und wo sie lang
+      ist, steht <literal>...</literal> anstelle dessen, was weggelassen
+      ist. Ein langer Befehl ist ebenso umbrochen: an einem umgekehrten
+      Schrägstrich zwischen zwei Argumenten und in seinem JSON nach einem
+      Komma, was am Gesendeten nichts ändert. Eine Zeile, die auch dann noch
+      zu lang ist – eine Adresse, ein Satz eines Diagnosetexts –, wird auf
+      der Buchseite in der nächsten Zeile fortgesetzt. Diese Stelle ist
+      durch nichts gekennzeichnet: Die Zeile des Servers endet dort
+      nicht.</para>
+    <para>Die Anfragen sind als Skripte aufbewahrt, eines je Abschnitt:
+      <filename>book/examples/user-rest/create.sh</filename>, <filename>book/examples/user-rest/update.sh</filename>,
+      <filename>book/examples/user-rest/patch.sh</filename>, <filename>book/examples/user-rest/delete.sh</filename>,
+      <filename>book/examples/user-rest/conditional.sh</filename>, <filename>book/examples/user-rest/criteria.sh</filename>,
+      <filename>book/examples/user-rest/history.sh</filename>
+      und <filename>book/examples/user-rest/validation.sh</filename>. Neben jedem liegt, was es
+      ausgibt (<filename>book/examples/user-rest/create.out</filename> und so weiter, mit
+      <literal>&lt;id&gt;</literal>, <literal>&lt;time&gt;</literal> und
+      <literal>localhost:&lt;port&gt;</literal> anstelle dessen, was sich
+      von Lauf zu Lauf ändert). Jedes startet einen eigenen Server mit einer
+      leeren Datenbank; deshalb beginnen die Versionen, die es zeigt,
+      bei 1. <filename>book/examples/run.sh</filename> führt die Skripte
+      noch einmal aus und vergleicht die Ausgaben.</para>
+  </section>
+
+  <section xml:id="user-rest-create">
+    <title>Anlegen</title>
+    <para><indexterm significance="preferred"><primary>Anlegen</primary></indexterm><indexterm><primary>HTTP-Methoden</primary><secondary><literal>POST</literal></secondary></indexterm>Eine Ressource wird mit einem <literal>POST</literal> an ihren Typ
+      angelegt. Der Rumpf ist die Ressource in JSON:</para>
+    <programlisting language="sh">curl -i -H "$JSON" -d '{"resourceType":"Patient",
+"name":[{"family":"Chalmers","given":["Peter","James"]}],"gender":"male",
+"birthDate":"1974-12-25"}' $BASE/Patient</programlisting>
+    <screen>HTTP/1.1 201 Created
+Date: Tue, 29 Dec 2026 12:26:22 GMT
+Location: http://localhost:5830/fire/Patient/e48e0417-8332-4801-85cf-aff64c79d942/_history/1
+ETag: W/"1"
+Last-Modified: Tue, 29 Dec 2026 12:26:22 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 244
+
+{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter",
+"James"]}],"gender":"male","birthDate":"1974-12-25",
+"id":"e48e0417-8332-4801-85cf-aff64c79d942","meta":{"versionId":"1",
+"lastUpdated":"2026-12-29T12:26:22.805\u002B00:00"}}</screen>
+    <para>Der Server gibt der Ressource eine ID, eine UUID, und versieht sie
+      mit Version und Zeit: <literal>meta.versionId</literal> ist
+      <literal>1</literal>, und <literal>meta.lastUpdated</literal> ist die
+      Zeit des Schreibvorgangs, in UTC und mit Millisekunden. Die Antwort
+      ist die Ressource, wie sie jetzt gespeichert ist, und ihr Kopf nennt
+      die Version dreimal: in <literal>Location</literal>, der Adresse genau
+      dieser Version, in <literal>ETag</literal> und in
+      <literal>Last-Modified</literal>.<indexterm><primary><literal>Location</literal></primary></indexterm><indexterm><primary><literal>ETag</literal></primary></indexterm><indexterm><primary><literal>meta.versionId</literal></primary></indexterm><indexterm><primary><literal>meta.lastUpdated</literal></primary></indexterm></para>
+    <para>Was der Client gesendet hat, bleibt, wie er es gesendet hat: Die
+      Member behalten ihre Reihenfolge, und die Member
+      <literal>id</literal> und <literal>meta</literal> werden am Ende
+      angefügt, wenn die Ressource sie nicht hatte. Hatte die Ressource sie
+      schon, so bleiben sie an ihrer Stelle und bekommen die Werte des
+      Servers. Eine ID, die der Client beim Anlegen nennt, wird nicht
+      übernommen, eine Version und eine Zeit ebenso wenig; alles andere in
+      <literal>meta</literal> bleibt:</para>
+    <programlisting language="sh">curl -s -H "$JSON" -d '{"resourceType":"Patient","id":"mine",
+"meta":{"versionId":"99","lastUpdated":"2000-01-01T00:00:00Z",
+"tag":[{"code":"kept"}]},"gender":"female"}' $BASE/Patient</programlisting>
+    <screen>{"resourceType":"Patient","id":"d8d42c33-ae2b-4796-a7e6-1bde5d12d445",
+"meta":{"versionId":"1","lastUpdated":"2026-12-29T12:26:23.050\u002B00:00",
+"tag":[{"code":"kept"}]},"gender":"female"}</screen>
+    <para>Ein Client, der die ID selbst wählen will, legt die Ressource mit
+      <literal>PUT</literal> an (<xref linkend="user-rest-update"/>). Der
+      <literal>Content-Type</literal> der Anfrage wird nicht beachtet: Der
+      Rumpf wird als JSON gelesen, gleich, was die Kopfzeile angibt, und ein
+      Rumpf in XML wird abgelehnt
+      (<xref linkend="user-rest-validation"/>).</para>
+
+    <section xml:id="user-rest-prefer">
+      <title>Was auf einen Schreibvorgang geantwortet wird: <literal>Prefer</literal></title>
+      <para><indexterm significance="preferred"><primary><literal>Prefer</literal></primary></indexterm>Auf das Anlegen, eine Aktualisierung und einen Patch antwortet der
+        Server mit der Ressource. Die Kopfzeile <literal>Prefer</literal>
+        der Anfrage ändert den Rumpf; der Status,
+        <literal>Location</literal>, <literal>ETag</literal> und
+        <literal>Last-Modified</literal> bleiben, wie sie sind. Mit
+        <literal>return=minimal</literal> gibt es keinen Rumpf:</para>
+      <programlisting language="sh">curl -i -H "$JSON" -H 'Prefer: return=minimal' -d \
+  '{"resourceType":"Patient","gender":"other"}' $BASE/Patient</programlisting>
+      <screen>HTTP/1.1 201 Created
+Date: Tue, 29 Dec 2026 12:26:23 GMT
+Location: http://localhost:5830/fire/Patient/1acac2ba-3fdb-4f55-9f92-281be0142abd/_history/1
+ETag: W/"1"
+Last-Modified: Tue, 29 Dec 2026 12:26:23 GMT
+Content-Length: 0</screen>
+      <para>Mit <literal>return=OperationOutcome</literal> ist der Rumpf ein
+        OperationOutcome, das meldet, dass der Schreibvorgang gelungen
+        ist:</para>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information",
+"code":"informational","diagnostics":"Operation successful"}]}</screen>
+      <para>Die Kopfzeile wird als Ganzes mit diesen beiden Werten
+        verglichen. Steht etwas anderes darin –
+        <literal>return=representation</literal> oder
+        <literal>return=minimal</literal> mit einer zweiten Angabe hinter
+        einem Semikolon –, so antwortet der Server mit der Ressource.</para>
+    </section>
+
+    <section xml:id="user-rest-provenance">
+      <title>Eine Provenance zum Schreibvorgang: <literal>X-Provenance</literal></title>
+      <para><indexterm significance="preferred"><primary><literal>X-Provenance</literal></primary></indexterm><indexterm><primary>Provenance</primary></indexterm>Beim Anlegen, bei einer Aktualisierung und bei einem Patch kann
+        in der Kopfzeile <literal>X-Provenance</literal> eine Provenance
+        mitgegeben werden: ein JSON-Objekt mit den Membern einer Provenance.
+        Gelingt der Schreibvorgang, so macht der Server daraus eine
+        Provenance, deren einziges <literal>target</literal> die soeben
+        geschriebene Ressource ist – ein <literal>target</literal> und ein
+        <literal>resourceType</literal> in der Kopfzeile werden ersetzt –,
+        und speichert sie unter einer eigenen ID:</para>
+      <programlisting language="sh">curl -s -X PUT -H "$JSON" \
+  -H 'X-Provenance: {"recorded":"2026-05-05T05:05:05Z","agent":[{"who":{"reference":"Practitioner/gp1"}}]}' \
+  -d '{"resourceType":"Patient","gender":"male"}' $BASE/Patient/pat5
+curl -s "$BASE/Provenance?target=Patient/pat5"</programlisting>
+      <screen>{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self",
+"url":"http://localhost:5830/fire/Provenance?target=Patient/pat5"}],
+"total":1,
+"entry":[{"fullUrl":"http://localhost:5830/fire/Provenance/64568f9a-2be9-4195-9fa4-78ce510e8ed2",
+"resource":{"recorded":"2026-05-05T05:05:05Z",
+"agent":[{"who":{"reference":"Practitioner/gp1"}}],
+"resourceType":"Provenance","target":[{"reference":"Patient/pat5"}],
+"id":"64568f9a-2be9-4195-9fa4-78ce510e8ed2","meta":{"versionId":"1",
+"lastUpdated":"2026-12-29T12:34:23.904\u002B00:00"}},
+"search":{"mode":"match"}}]}</screen>
+      <para>(Die beiden Anfragen sind die letzten in
+        <filename>book/examples/user-rest/update.sh</filename>.) Die Provenance wird gespeichert,
+        ohne validiert zu werden: Den Practitioner, den sie hier nennt, gibt
+        es nicht. Eine Kopfzeile, die kein JSON-Objekt ist, wird
+        stillschweigend übergangen, und der Schreibvorgang wird beantwortet,
+        als wäre die Kopfzeile nicht da.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-rest-read">
+    <title>Lesen, auch eine Version</title>
+    <para><indexterm significance="preferred"><primary>Lesen</primary></indexterm><indexterm><primary>HTTP-Methoden</primary><secondary><literal>GET</literal></secondary></indexterm>Auf ein <literal>GET</literal> an die Adresse einer Ressource
+      antwortet der Server mit ihrer aktuellen Version, Byte für Byte so,
+      wie der Schreibvorgang beantwortet wurde. Die Version steht in
+      <literal>ETag</literal>, ihre Zeit in
+      <literal>Last-Modified</literal>:</para>
+    <programlisting language="sh">curl -i $BASE/Patient/e48e0417-8332-4801-85cf-aff64c79d942</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: Tue, 29 Dec 2026 12:26:22 GMT
+ETag: W/"1"
+Last-Modified: Tue, 29 Dec 2026 12:26:22 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 244
+
+{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter",
+"James"]}],"gender":"male","birthDate":"1974-12-25",
+"id":"e48e0417-8332-4801-85cf-aff64c79d942","meta":{"versionId":"1",
+"lastUpdated":"2026-12-29T12:26:22.805\u002B00:00"}}</screen>
+    <para><indexterm significance="preferred"><primary><literal>If-None-Match</literal></primary></indexterm>Ein Client, der eine Version hat und wissen will, ob sie noch die
+      aktuelle ist, sendet ihr <literal>ETag</literal> in
+      <literal>If-None-Match</literal>. Ist sie es noch, so hat die Antwort
+      keinen Rumpf:</para>
+    <programlisting language="sh">curl -i -H 'If-None-Match: W/"1"' \
+  $BASE/Patient/e48e0417-8332-4801-85cf-aff64c79d942</programlisting>
+    <screen>HTTP/1.1 304 Not Modified
+Date: Tue, 29 Dec 2026 12:26:22 GMT
+Content-Length: 0</screen>
+    <para>Eine ID, die es nicht gibt, wird mit Status 404 und einem
+      OperationOutcome beantwortet:</para>
+    <programlisting language="sh">curl -i $BASE/Patient/nobody</programlisting>
+    <screen>HTTP/1.1 404 Not Found
+Date: Tue, 29 Dec 2026 12:26:23 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 126
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"not-found","diagnostics":"Patient/nobody not found"}]}</screen>
+    <para>Ist die Ressource gelöscht, antwortet der Server mit Status 410
+      (<xref linkend="user-rest-delete"/>). Die Parameter
+      <literal>_summary</literal>, <literal>_elements</literal> und
+      <literal>_pretty</literal> werden beim Lesen nicht beachtet: Die
+      Antwort ist die ganze Ressource in einer Zeile. Wer mit
+      <literal>HEAD</literal> statt mit <literal>GET</literal> liest,
+      bekommt denselben Kopf ohne den Rumpf.</para>
+    <para><indexterm significance="preferred"><primary>Lesen einer Version</primary></indexterm>Die Adresse einer Version besteht aus der Adresse der Ressource,
+      <literal>/_history/</literal> und der Nummer der Version; es ist die
+      Adresse, die ein Schreibvorgang in <literal>Location</literal> nennt.
+      So lassen sich die aktuelle Version und jede frühere lesen, auch die
+      Versionen einer Ressource, die inzwischen gelöscht wurde:</para>
+    <programlisting language="sh">curl -i $BASE/Patient/e48e0417-8332-4801-85cf-aff64c79d942/_history/1</programlisting>
+    <para>Die Antwort ist dieselbe wie oben beim Lesen, mit
+      <literal>ETag</literal> und <literal>Last-Modified</literal> der
+      verlangten Version. Eine Version, die es nicht gibt, ergibt
+      Status 404:</para>
+    <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"not-found",
+"diagnostics":"Patient/e48e0417-8332-4801-85cf-aff64c79d942/_history/2 not found"}]}</screen>
+    <para>Eine Versionsangabe, die keine Zahl mit höchstens neun Ziffern
+      ist, ergibt Status 400 mit dem Diagnosetext
+      <literal>Invalid version id</literal> (ungültige Versions-ID).
+      <literal>If-None-Match</literal> wird beim Lesen einer Version nicht
+      beachtet.</para>
+  </section>
+
+  <section xml:id="user-rest-update">
+    <title>Aktualisieren, und Anlegen durch Aktualisieren</title>
+    <para><indexterm significance="preferred"><primary>Aktualisieren einer Ressource</primary></indexterm><indexterm><primary>HTTP-Methoden</primary><secondary><literal>PUT</literal></secondary></indexterm><indexterm><primary>Anlegen</primary><secondary>unter einer ID des Clients</secondary></indexterm><indexterm><primary>Aktualisieren einer Ressource</primary><secondary>wenn die Ressource nicht da ist</secondary></indexterm>Ein <literal>PUT</literal> an die Adresse einer Ressource
+      speichert den Rumpf als diese Ressource. Gibt es die ID noch nicht, so
+      wird die Ressource unter ihr angelegt; die Antwort ist die eines
+      Anlegens, Status 201 mit einer <literal>Location</literal>:</para>
+    <programlisting language="sh">curl -i -X PUT -H "$JSON" -d '{"resourceType":"Patient","id":"pat1",
+"gender":"female"}' $BASE/Patient/pat1</programlisting>
+    <screen>HTTP/1.1 201 Created
+Date: Tue, 29 Dec 2026 12:34:23 GMT
+Location: http://localhost:5830/fire/Patient/pat1/_history/1
+ETag: W/"1"
+Last-Modified: Tue, 29 Dec 2026 12:34:23 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 132
+
+{"resourceType":"Patient","id":"pat1","gender":"female",
+"meta":{"versionId":"1",
+"lastUpdated":"2026-12-29T12:34:23.590\u002B00:00"}}</screen>
+    <para>Gibt es die ID schon, so ersetzt der Rumpf die Ressource als
+      Ganzes – ein Member, den der Rumpf nicht hat, ist weg –, die Version
+      steigt um eins, und der Status ist 200 ohne
+      <literal>Location</literal>:</para>
+    <programlisting language="sh">curl -i -X PUT -H "$JSON" -d '{"resourceType":"Patient","id":"pat1",
+"gender":"female","birthDate":"1980-01-02"}' $BASE/Patient/pat1</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: Tue, 29 Dec 2026 12:34:23 GMT
+ETag: W/"2"
+Last-Modified: Tue, 29 Dec 2026 12:34:23 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 157
+
+{"resourceType":"Patient","id":"pat1","gender":"female",
+"birthDate":"1980-01-02","meta":{"versionId":"2",
+"lastUpdated":"2026-12-29T12:34:23.655\u002B00:00"}}</screen>
+    <para>Eine Aktualisierung wird nicht mit dem verglichen, was gespeichert
+      ist: Auch ein Rumpf, der nichts ändert, ergibt eine neue
+      Version.</para>
+    <para><indexterm><primary>ID einer Ressource</primary></indexterm>Eine ID des Clients hat höchstens 64 Zeichen, jedes davon ein
+      Buchstabe aus ASCII, eine Ziffer, ein Bindestrich oder ein Punkt. Der
+      Rumpf braucht die ID nicht zu nennen; nennt er sie, so muss es die ID
+      der Adresse sein. Der <literal>resourceType</literal> muss vorhanden
+      sein und dem Typ der Adresse entsprechen. Ein Rumpf oder eine Adresse,
+      die gegen eine dieser Regeln verstößt, wird mit Status 400
+      abgelehnt:</para>
+    <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"Resource ID in body (other) does not match URL ID (pat1)"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"Resource type mismatch: expected Patient, got Observation"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid","diagnostics":"Missing required field: resourceType"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid","diagnostics":"Invalid resource ID format"}]}</screen>
+    <para>(Die letzte ist die Antwort auf ein <literal>PUT</literal> an
+      <literal>Patient/pat_1</literal>.) Ein <literal>POST</literal> an die
+      Adresse einer Ressource ergibt Status 405 mit dem Diagnosetext
+      <literal>POST to instance endpoint is not allowed</literal> (POST an
+      die Adresse einer einzelnen Ressource ist nicht erlaubt).</para>
+
+    <section xml:id="user-rest-if-match">
+      <title>Die Version, die ein Client erwartet: <literal>If-Match</literal></title>
+      <para><indexterm significance="preferred"><primary><literal>If-Match</literal></primary></indexterm><indexterm significance="preferred"><primary>Versionskonflikt</primary></indexterm><indexterm><primary>Status</primary><secondary>409</secondary></indexterm>Wenn zwei Clients dieselbe Version lesen und dann beide
+        schreiben, geht eine der beiden Änderungen verloren, es sei denn,
+        jeder gibt an, auf welche Version sich seine Änderung bezieht. Die
+        Kopfzeile <literal>If-Match</literal> einer Aktualisierung nennt
+        diese Version, in der Form des <literal>ETag</literal>. Ist die
+        genannte Version nicht die aktuelle, so wird nichts
+        geschrieben:</para>
+      <programlisting language="sh">curl -i -X PUT -H "$JSON" -H 'If-Match: W/"1"' -d \
+  '{"resourceType":"Patient","id":"pat1","gender":"male"}' \
+  $BASE/Patient/pat1</programlisting>
+      <screen>HTTP/1.1 409 Unknown
+Date: Tue, 29 Dec 2026 12:34:23 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 117
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"conflict","diagnostics":"Version conflict"}]}</screen>
+      <para>(Der Status ist 409; das Wort dahinter in der ersten Zeile
+        lautet bei Status 409, 410 und 412 <literal>Unknown</literal>, also
+        „unbekannt“.) Mit der aktuellen Version wird die Aktualisierung
+        ausgeführt:</para>
+      <programlisting language="sh">curl -i -X PUT -H "$JSON" -H 'If-Match: W/"2"' -d \
+  '{"resourceType":"Patient","id":"pat1","gender":"male"}' \
+  $BASE/Patient/pat1</programlisting>
+      <screen>HTTP/1.1 200 OK
+Date: Tue, 29 Dec 2026 12:34:23 GMT
+ETag: W/"3"
+...</screen>
+      <para>Eine Aktualisierung liest die Version als
+        <literal>W/"2"</literal>, <literal>"2"</literal> oder
+        <literal>2</literal>. Eine Kopfzeile, die keine Zahl nennt, wird
+        nicht beachtet: Mit <literal>If-Match: *</literal> wird die
+        Ressource geschrieben, ob sie da ist oder nicht. Eine Kopfzeile,
+        die eine Version nennt, ist bei einer Ressource, die es nicht gibt
+        oder die gelöscht wurde, nie erfüllt, und es wird nichts
+        angelegt:</para>
+      <programlisting language="sh">curl -i -X PUT -H "$JSON" -H 'If-Match: W/"3"' -d \
+  '{"resourceType":"Patient","id":"pat9"}' \
+  $BASE/Patient/pat9</programlisting>
+      <screen>HTTP/1.1 412 Unknown
+...
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"conflict",
+"diagnostics":"If-Match names version 3, but there is no Patient/pat9"}]}</screen>
+    </section>
+  </section>
+
+  <section xml:id="user-rest-patch">
+    <title>Patch</title>
+    <para><indexterm significance="preferred"><primary>Patch</primary></indexterm><indexterm significance="preferred"><primary>JSON Patch</primary></indexterm><indexterm><primary>HTTP-Methoden</primary><secondary><literal>PATCH</literal></secondary></indexterm>Ein <literal>PATCH</literal> an die Adresse einer Ressource ändert
+      Teile von ihr. Der Rumpf ist ein JSON Patch, wie RFC 6902 ihn
+      definiert: ein Array von Operationen, jede mit einem
+      <literal>op</literal>, einem <literal>path</literal> – einem JSON
+      Pointer in die Ressource – und, je nach Operation, einem
+      <literal>value</literal> oder einem <literal>from</literal>. Das ist
+      die einzige Art von Patch, die der Server annimmt. Ein Rumpf, der kein
+      JSON-Array ist – eine Ressource vom Typ Parameters für einen FHIRPath
+      Patch, ein JSON Merge Patch –, wird mit Status 400 und dem Diagnosetext
+      <literal>Invalid JSON Patch</literal> (ungültiger JSON Patch)
+      abgelehnt. Die Beispiele senden <literal>Content-Type:
+      application/json-patch+json</literal>; der Server beachtet es
+      nicht.</para>
+    <para>Die Ressource der Beispiele ist ein Patient mit einem Namen, dem
+      Geschlecht männlich und einem Geburtsdatum, gespeichert unter der ID
+      <literal>pat4</literal> als Version 1.</para>
+    <programlisting language="sh">PATCH='Content-Type: application/json-patch+json'
+curl -i -X PATCH -H "$PATCH" -d '[{"op":"replace","path":"/gender",
+"value":"female"}]' $BASE/Patient/pat4</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: Tue, 29 Dec 2026 12:26:38 GMT
+ETag: W/"2"
+Last-Modified: Tue, 29 Dec 2026 12:26:38 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 206
+
+{"resourceType":"Patient","id":"pat4","name":[{"family":"Chalmers",
+"given":["Peter"]}],"gender":"female","birthDate":"1974-12-25",
+"meta":{"versionId":"2",
+"lastUpdated":"2026-12-29T12:26:38.598\u002B00:00"}}</screen>
+    <para>Die Antwort ist die einer Aktualisierung: die Ressource, wie sie
+      jetzt gespeichert ist, als neue Version. Es gibt die sechs Operationen
+      des RFC. Sie werden der Reihe nach ausgeführt, jede auf dem Stand, den
+      die vorige hinterlassen hat:</para>
+    <programlisting language="sh">curl -s -X PATCH -H "$PATCH" -d '[
+  {"op":"add","path":"/name/0/given/-","value":"James"},
+  {"op":"add","path":"/active","value":true},
+  {"op":"remove","path":"/birthDate"},
+  {"op":"copy","from":"/name/0","path":"/name/1"},
+  {"op":"replace","path":"/name/1/family","value":"Windsor"},
+  {"op":"move","from":"/name/1","path":"/name/0"},
+  {"op":"test","path":"/gender","value":"female"}
+]' $BASE/Patient/pat4</programlisting>
+    <screen>{"resourceType":"Patient","id":"pat4","name":[{"family":"Windsor",
+"given":["Peter","James"]},{"family":"Chalmers","given":["Peter",
+"James"]}],"gender":"female","meta":{"versionId":"3",
+"lastUpdated":"2026-12-29T12:26:38.644\u002B00:00"},"active":true}</screen>
+    <variablelist>
+      <varlistentry>
+        <term><literal>add</literal></term>
+        <listitem>
+          <para>trägt den Wert an der Stelle ein, die der Pfad nennt: in
+            einem Objekt als neuen Member (hinter den vorhandenen) oder
+            anstelle des Members mit diesem Namen; in einem Array vor dem
+            Element mit diesem Index oder als letztes Element, wenn der
+            Index <literal>-</literal> oder die Länge des Arrays
+            ist.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>remove</literal></term>
+        <listitem>
+          <para>entfernt, was unter dem Pfad steht.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>replace</literal></term>
+        <listitem>
+          <para>ersetzt das, was unter dem Pfad steht, durch den Wert; dort
+            muss etwas stehen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>copy</literal>, <literal>move</literal></term>
+        <listitem>
+          <para>tragen unter dem Pfad ein, was unter
+            <literal>from</literal> steht; <literal>move</literal> entfernt
+            es dort zuvor.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>test</literal></term>
+        <listitem>
+          <para>lehnt den ganzen Patch ab, wenn unter dem Pfad nicht
+            genau der Wert steht. Ein Objekt stimmt nur dann mit dem
+            Wert überein, wenn auch seine Member in derselben Reihenfolge
+            stehen.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Ein Patch wird ganz oder gar nicht ausgeführt. Hier ließe sich die
+      erste Operation ausführen, aber die zweite scheitert; die Ressource
+      bleibt bei Version 3:</para>
+    <programlisting language="sh">curl -i -X PATCH -H "$PATCH" -d '[{"op":"replace","path":"/gender",
+"value":"male"},{"op":"test","path":"/active","value":false}]' \
+  $BASE/Patient/pat4
+curl -s -I $BASE/Patient/pat4 | grep ETag</programlisting>
+    <screen>HTTP/1.1 400 Bad Request
+Date: Tue, 29 Dec 2026 12:26:38 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 122
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid","diagnostics":"Test failed at /active"}]}
+ETag: W/"3"</screen>
+    <para>Abgelehnt wird mit Status 400, dem Code <literal>invalid</literal>
+      und einem Diagnosetext, der den Grund nennt. In der Reihenfolge der
+      Anfragen in <filename>book/examples/user-rest/patch.sh</filename> – ein Rumpf, der ein
+      Objekt ist, eine Operation, die der RFC nicht kennt, ein Pfad, den es
+      nicht gibt, ein Pfad ohne den Schrägstrich am Anfang, ein Index
+      jenseits des Arrays, ein <literal>replace</literal> ohne
+      Wert – lautet er:</para>
+    <screen>Invalid JSON Patch
+Unknown patch operation: increment
+Path not found: /nothing
+Invalid JSON Pointer: gender
+Array index out of bounds: 7
+Missing 'value' in patch operation</screen>
+    <para>(Das sind die Texte der sechs <literal>diagnostics</literal>; in
+      der Antwort ist der Apostroph als <literal>\u0027</literal>
+      geschrieben.) Ein Patch auf eine Ressource, die es nicht gibt oder die
+      gelöscht wurde, ergibt Status 404.</para>
+    <para><literal>If-Match</literal> nennt wie bei einer Aktualisierung die
+      Version, auf die sich der Patch bezieht, und die Antwort auf eine
+      andere Version sagt, welche die aktuelle ist:</para>
+    <programlisting language="sh">curl -i -X PATCH -H "$PATCH" -H 'If-Match: W/"1"' -d '[{"op":"replace",
+"path":"/gender","value":"male"}]' $BASE/Patient/pat4</programlisting>
+    <screen>HTTP/1.1 409 Unknown
+Date: Tue, 29 Dec 2026 12:26:38 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 139
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"conflict","diagnostics":"Version conflict: current version is 3"}]}</screen>
+    <para>Ein Patch liest die Kopfzeile nur in der Form
+      <literal>W/"3"</literal>; eine bloße Zahl wird nicht beachtet. Trifft
+      ein Patch ohne diese Kopfzeile auf einen anderen Schreibvorgang an
+      derselben Ressource, so wird er auf dem Stand, den dieser hinterlassen
+      hat, noch einmal ausgeführt, bis zu fünfmal; ein Patch, der jedes Mal
+      unterliegt, ergibt Status 409. (Das Letzte ist aus dem Code des
+      Patches gelesen, <filename>packages/fhir/0.1.0/fhir/Patch.scaly</filename>; kein Beispiel
+      lässt zwei Schreibvorgänge aufeinandertreffen.)</para>
+    <para>In drei Punkten verhält sich ein Patch anders als eine
+      Aktualisierung:</para>
+    <itemizedlist>
+      <listitem>
+        <para><indexterm><primary>Validierung</primary><secondary>nicht nach einem Patch</secondary></indexterm><emphasis>Das Ergebnis wird nicht validiert.</emphasis> Das
+          Geschlecht <literal>m</literal>, das beim Anlegen und beim
+          Aktualisieren abgelehnt wird
+          (<xref linkend="user-rest-validation"/>), wird durch einen Patch
+          gespeichert:</para>
+        <programlisting language="sh">curl -s -X PATCH -H "$PATCH" -d '[{"op":"replace","path":"/gender",
+"value":"m"}]' $BASE/Patient/pat4</programlisting>
+        <screen>{"resourceType":"Patient","id":"pat4","name":[{"family":"Windsor",
+"given":["Peter","James"]},{"family":"Chalmers","given":["Peter",
+"James"]}],"gender":"m","meta":{"versionId":"4",
+"lastUpdated":"2026-12-29T12:26:38.959\u002B00:00"},"active":true}</screen>
+        <para>Den Typ und die ID kann ein Patch nicht ändern. Ersetzt oder
+          entfernt er den <literal>resourceType</literal>, so wird er mit
+          Status 400 abgelehnt, und nichts wird gespeichert:</para>
+        <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"Resource type mismatch: expected Patient, got Group"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid","diagnostics":"Missing required field: resourceType"}]}</screen>
+        <para>Eine <literal>id</literal>, die ein Patch ersetzt, wird auf
+          die ID der Adresse zurückgesetzt.</para>
+      </listitem>
+      <listitem>
+        <para>Auch ein Patch, der nichts ändert – ein leeres Array oder
+          lauter Operationen <literal>test</literal>, die erfüllt sind –,
+          schreibt eine neue Version.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Patch legt nie etwas an: Für eine ID, die es nicht gibt,
+          gibt es keinen Patch.</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="user-rest-delete">
+    <title>Löschen, und was eine Löschung übrig lässt</title>
+    <para><indexterm significance="preferred"><primary>Löschen</primary></indexterm><indexterm><primary>HTTP-Methoden</primary><secondary><literal>DELETE</literal></secondary></indexterm>Ein <literal>DELETE</literal> an die Adresse einer Ressource löscht
+      die Ressource. Die Antwort hat keinen Rumpf. (Der Patient
+      <literal>pat1</literal> dieses Abschnitts hat zwei Versionen, zuerst
+      mit dem Geschlecht weiblich, dann männlich.)</para>
+    <programlisting language="sh">curl -i -X DELETE $BASE/Patient/pat1</programlisting>
+    <screen>HTTP/1.1 204 No Content
+Date: Tue, 29 Dec 2026 12:26:47 GMT</screen>
+    <para><indexterm><primary>Status</primary><secondary>410</secondary></indexterm><indexterm significance="preferred"><primary>gelöschte Ressource</primary></indexterm>Von da an erfährt, wer sie lesen will, dass es eine solche
+      Ressource gab:</para>
+    <programlisting language="sh">curl -i $BASE/Patient/pat1</programlisting>
+    <screen>HTTP/1.1 410 Unknown
+Date: Tue, 29 Dec 2026 12:26:47 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 125
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"deleted","diagnostics":"Resource has been deleted"}]}</screen>
+    <para>Eine Suche findet die Ressource nicht mehr, ein Patch lässt sich
+      nicht mehr auf sie anwenden, und ein zweites Löschen wird beantwortet
+      wie das Löschen einer ID, die es nie gab, mit Status 404 und
+      <literal>Patient/pat1 not found</literal> (nicht gefunden). Ein
+      <literal>If-Match</literal> wird beim Löschen nicht beachtet.</para>
+    <para><indexterm><primary>Löschen</primary><secondary>was übrig bleibt</secondary></indexterm>Ihre Versionen werden aufbewahrt. Jede ist weiterhin unter ihrer
+      Adresse zu lesen – auf
+      <literal>$BASE/Patient/pat1/_history/2</literal> antwortet der Server
+      mit Status 200 und der letzten –, und die Historie der Ressource
+      (<xref linkend="user-rest-history"/>) führt sie hinter einem Eintrag
+      für die Löschung auf:</para>
+    <programlisting language="sh">curl -s $BASE/Patient/pat1/_history</programlisting>
+    <screen>{"resourceType":"Bundle","type":"history","total":3,
+"link":[{"relation":"self",
+"url":"http://localhost:5830/fire/Patient/pat1/_history"}],
+"entry":[{"fullUrl":"http://localhost:5830/fire/Patient/pat1",
+"request":{"method":"DELETE","url":"Patient/pat1"},
+"response":{"status":"204",
+"lastModified":"2026-12-29T12:26:47.691\u002B00:00"}},
+{"fullUrl":"http://localhost:5830/fire/Patient/pat1",
+"resource":{"resourceType":"Patient","id":"pat1","gender":"male",
+"meta":{"versionId":"2",
+"lastUpdated":"2026-12-29T12:26:47.691\u002B00:00"}},
+"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200",
+"lastModified":"2026-12-29T12:26:47.691\u002B00:00"}},
+{"fullUrl":"http://localhost:5830/fire/Patient/pat1","resource":{...,
+"gender":"female","meta":{"versionId":"1",...}},...}]}</screen>
+    <para>Der Eintrag der Löschung hat keine Ressource und keine eigene
+      Version: Eine Löschung verbraucht keine Versionsnummer, und die Zeit,
+      die der Eintrag nennt, ist die der Version, die mit der Löschung
+      endete, nicht die Zeit der Löschung.</para>
+    <para>Unter der ID kann wieder geschrieben werden. Das
+      <literal>PUT</literal> wird wie ein Anlegen beantwortet, und die
+      Versionsnummer wird dort fortgesetzt, wo die Historie steht:</para>
+    <programlisting language="sh">curl -i -X PUT -H "$JSON" -d '{"resourceType":"Patient","id":"pat1",
+"gender":"other"}' $BASE/Patient/pat1</programlisting>
+    <screen>HTTP/1.1 201 Created
+Date: Tue, 29 Dec 2026 12:26:47 GMT
+Location: http://localhost:5830/fire/Patient/pat1/_history/3
+ETag: W/"3"
+Last-Modified: Tue, 29 Dec 2026 12:26:47 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 131
+
+{"resourceType":"Patient","id":"pat1","gender":"other",
+"meta":{"versionId":"3",
+"lastUpdated":"2026-12-29T12:26:47.884\u002B00:00"}}</screen>
+    <para>Danach lässt sich die Ressource wieder lesen, und ihre Historie hat
+      vier Einträge: Version 3, die Löschung und die Versionen 2 und 1. Eine
+      gelöschte Ressource wiederherstellen, wie sie war, eine Version
+      zurücknehmen und endgültig entfernen, was Löschungen übrig lassen: Das
+      sind Anfragen, die über FHIR hinausgehen. Sie stehen in
+      <xref linkend="user-bundles"/> und in
+      <xref linkend="user-databases"/>.</para>
+  </section>
+
+  <section xml:id="user-rest-conditional">
+    <title>Die bedingten Formen</title>
+    <para><indexterm significance="preferred"><primary>bedingte Interaktionen</primary></indexterm>Beim Anlegen, Aktualisieren und Löschen lässt sich die Ressource
+      statt durch eine ID durch eine Suche benennen. Die Kriterien sind
+      die einer Suche in diesem Typ (<xref linkend="user-search"/>),
+      verkettete Parameter, umgekehrte Ketten und zusammengesetzte Parameter
+      eingeschlossen, und eine bedingte Anfrage findet, was die Suche mit
+      denselben Kriterien findet. In einem Punkt ist sie strenger: Ein
+      Kriterium, das eine Suche übergehen würde – ein leerer Wert, ein
+      Datum, das keines ist –, oder eines, das sich nicht genau anwenden
+      lässt, etwa eine Zahl mit mehr als 15 signifikanten Ziffern, beendet
+      die Anfrage mit Status 400, und nichts wird geschrieben oder gelöscht
+      (<xref linkend="user-rest-criteria"/>). Die Beispiele bestimmen einen
+      Patienten durch einen fachlichen Identifier:</para>
+    <programlisting language="sh">LEVIN='{"resourceType":"Patient","identifier":[{"system":"urn:example:mrn",
+"value":"12345"}],"name":[{"family":"Levin","given":["Henry"]}],
+"gender":"male"}'</programlisting>
+
+    <section xml:id="user-rest-conditional-create">
+      <title>Anlegen, wenn es noch nicht da ist: <literal>If-None-Exist</literal></title>
+      <para><indexterm significance="preferred"><primary><literal>If-None-Exist</literal></primary></indexterm><indexterm><primary>Anlegen</primary><secondary>bedingt</secondary></indexterm>Ein <literal>POST</literal> mit der Kopfzeile
+        <literal>If-None-Exist</literal> legt die Ressource nur an, wenn die
+        Suche, die in der Kopfzeile steht, nichts findet. Der Inhalt der
+        Kopfzeile ist der Query-String einer Suche, mit oder ohne
+        Fragezeichen davor.</para>
+      <programlisting language="sh">curl -i -H "$JSON" -H 'If-None-Exist: identifier=urn:example:mrn|12345' \
+  -d "$LEVIN" $BASE/Patient</programlisting>
+      <para>Beim ersten Mal gibt es keinen Treffer, und die Antwort ist die
+        eines Anlegens: Status 201, <literal>Location</literal>,
+        <literal>ETag</literal>, die Ressource mit ihrer neuen ID. Dieselbe
+        Anfrage legt beim zweiten Mal nichts an, und der Server antwortet
+        mit der Ressource, die schon da ist:</para>
+      <screen>HTTP/1.1 200 OK
+Date: Tue, 29 Dec 2026 12:26:54 GMT
+Location: http://localhost:5830/fire/Patient/38ef176b-2f05-4857-8781-3a29201560fb/_history/1
+ETag: W/"1"
+Last-Modified: Tue, 29 Dec 2026 12:26:54 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 268
+
+{"resourceType":"Patient","identifier":[{"system":"urn:example:mrn",
+"value":"12345"}],"name":[{"family":"Levin","given":["Henry"]}],
+"gender":"male","id":"38ef176b-2f05-4857-8781-3a29201560fb",
+"meta":{"versionId":"1",
+"lastUpdated":"2026-12-29T12:26:54.665\u002B00:00"}}</screen>
+      <para>So sagt jede der beiden Antworten in ihrer
+        <literal>Location</literal> und ihrem <literal>ETag</literal>, um
+        welche Ressource es geht und in welcher Version; am Status ist zu
+        erkennen, ob sie neu ist. Die Antwort, bei der nichts angelegt wird,
+        hat die Ressource als Rumpf, gleich, was
+        <literal>Prefer</literal> sagt, und eine
+        <literal>X-Provenance</literal> wird dabei nicht gespeichert. Findet
+        die Suche mehr als eine Ressource, so wird nichts angelegt (vor
+        dieser Anfrage wurde ein zweiter männlicher Patient
+        gespeichert):<indexterm><primary>Status</primary><secondary>412</secondary></indexterm></para>
+      <programlisting language="sh">curl -i -H "$JSON" -H 'If-None-Exist: gender=male' -d "$LEVIN" \
+  $BASE/Patient</programlisting>
+      <screen>HTTP/1.1 412 Unknown
+Date: Tue, 29 Dec 2026 12:26:54 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 147
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"duplicate",
+"diagnostics":"Multiple matches found for conditional create"}]}</screen>
+      <para>Die Ressource wird validiert, bevor gesucht wird; eine ungültige
+        Ressource ergibt also Status 400, gleich, was schon da ist. Eine
+        Suche, die der Server ablehnt – hier wegen eines Parameters, den der
+        Typ nicht hat –, ergibt Status 400 mit dem Wortlaut der
+        Suche:</para>
+      <programlisting language="sh">curl -i -H "$JSON" -H 'If-None-Exist: nonsense=1' -d "$LEVIN" $BASE/Patient</programlisting>
+      <screen>HTTP/1.1 400 Bad Request
+Date: Tue, 29 Dec 2026 12:26:54 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 134
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid","diagnostics":"Unknown search parameter: nonsense"}]}</screen>
+      <para>Eine Kopfzeile ohne Kriterium, <literal>If-None-Exist:
+        _count=1</literal>, wird ebenfalls abgelehnt
+        (<xref linkend="user-rest-criteria"/>), und ebenso eine Kopfzeile
+        ohne Wert: Wer die Kopfzeile sendet, verlangt ein bedingtes Anlegen
+        und bekommt kein einfaches. Ein Skript muss trotzdem selbst darauf
+        achten, dass seine Kriterien nicht leer sind, denn
+        <command>curl</command> sendet eine Kopfzeile mit leerem Wert gar
+        nicht, und eine Anfrage ohne die Kopfzeile ist ein einfaches
+        Anlegen.</para>
+    </section>
+
+    <section xml:id="user-rest-conditional-update">
+      <title>Aktualisieren, was eine Suche findet</title>
+      <para><indexterm><primary>Aktualisieren einer Ressource</primary><secondary>bedingt</secondary></indexterm>Ein <literal>PUT</literal> an den Typ mit einem Query-String
+        ersetzt die eine Ressource, die die Suche findet:</para>
+      <programlisting language="sh">curl -i -X PUT -H "$JSON" -d '{"resourceType":"Patient",
+"identifier":[{"system":"urn:example:mrn","value":"12345"}],
+"name":[{"family":"Levin","given":["Henry","F."]}],"gender":"male"}' \
+  "$BASE/Patient?identifier=urn:example:mrn|12345"</programlisting>
+      <screen>HTTP/1.1 200 OK
+Date: Tue, 29 Dec 2026 12:26:54 GMT
+ETag: W/"2"
+Last-Modified: Tue, 29 Dec 2026 12:26:54 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 273
+
+{"resourceType":"Patient","identifier":[{"system":"urn:example:mrn",
+"value":"12345"}],"name":[{"family":"Levin","given":["Henry","F."]}],
+"gender":"male","id":"38ef176b-2f05-4857-8781-3a29201560fb",
+"meta":{"versionId":"2",
+"lastUpdated":"2026-12-29T12:26:54.845\u002B00:00"}}</screen>
+      <para>Die Ressource behält ihre ID. Der Rumpf braucht sie nicht zu
+        nennen; ein Rumpf, der eine andere nennt, wird mit Status 400
+        abgelehnt:</para>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"Resource ID in body (other) does not match the resource found (38ef176b-2f05-4857-8781-3a29201560fb)"}]}</screen>
+      <para>Ein <literal>If-Match</literal> wird wie bei einer
+        Aktualisierung an der Version der gefundenen Ressource geprüft;
+        findet die Suche nichts, so wird es nicht beachtet.</para>
+      <para>Findet die Suche nichts, so wird die Ressource angelegt: unter
+        der ID, die der Rumpf nennt, wenn er eine nennt, sonst unter einer
+        neuen UUID. (Eine ID, die nicht die Form hat, die für die ID einer
+        Aktualisierung gilt, wird hier mit Status 400 und
+        <literal>Invalid resource ID format</literal> – ungültige Form der
+        ID – abgelehnt. Eine ID, die eine Ressource des Typs schon hat, wird
+        mit Status 503 beantwortet, obwohl der Datenbank nichts fehlt, und
+        nichts wird geschrieben.) In beiden Fällen antwortet der Server mit
+        Status 201 und einer <literal>Location</literal>:</para>
+      <programlisting language="sh">curl -i -X PUT -H "$JSON" -d '{"resourceType":"Patient","id":"seven",
+"identifier":[{"system":"urn:example:mrn","value":"77777"}],
+"gender":"female"}' "$BASE/Patient?identifier=urn:example:mrn|77777"</programlisting>
+      <screen>HTTP/1.1 201 Created
+Date: Tue, 29 Dec 2026 12:26:54 GMT
+Location: http://localhost:5830/fire/Patient/seven/_history/1
+ETag: W/"1"
+...</screen>
+      <para>Mehr als ein Treffer wird abgelehnt, und ebenso ein
+        <literal>PUT</literal> an den Typ ohne Query-String:</para>
+      <screen>HTTP/1.1 412 Unknown
+...
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"multiple-matches",
+"diagnostics":"Multiple matches found for conditional update"}]}</screen>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"Conditional update requires search parameters"}]}</screen>
+    </section>
+
+    <section xml:id="user-rest-conditional-delete">
+      <title>Löschen, was eine Suche findet</title>
+      <para><indexterm><primary>Löschen</primary><secondary>bedingt</secondary></indexterm>Ein <literal>DELETE</literal> an den Typ mit einem Query-String
+        löscht <emphasis>jede</emphasis> Ressource, die die Suche findet,
+        nicht nur eine einzelne. An dieser Stelle von
+        <filename>book/examples/user-rest/conditional.sh</filename> sind zwei weibliche Patienten
+        gespeichert, einer davon unter der ID
+        <literal>seven</literal>:</para>
+      <programlisting language="sh">curl -i -X DELETE "$BASE/Patient?gender=female"
+curl -i $BASE/Patient/seven</programlisting>
+      <screen>HTTP/1.1 204 No Content
+Date: Tue, 29 Dec 2026 12:26:54 GMT
+
+HTTP/1.1 410 Unknown
+...
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"deleted","diagnostics":"Resource has been deleted"}]}</screen>
+      <para>Das CapabilityStatement gibt das bei jedem Typ mit
+        <literal>"conditionalDelete":"multiple"</literal> an. Jede Ressource
+        wird so gelöscht, als würde sie einzeln gelöscht, und behält ihre
+        Versionen. Die Antwort ist auch dann Status 204, wenn die Suche
+        nichts findet; sie sagt also nicht, wie viele Ressourcen gelöscht
+        wurden. Senden Sie die Kriterien deshalb zuerst mit
+        <literal>GET</literal> und <literal>_summary=count</literal>, und
+        sehen Sie sich <literal>total</literal> an. Kriterien mit einem
+        <literal>:not</literal> werden abgelehnt, wenn nichts den Wert hat,
+        der ausgeschlossen wird (<xref linkend="user-rest-criteria"/>). Ein
+        <literal>DELETE</literal> an den Typ ohne Query-String löscht
+        nichts:</para>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"Conditional delete requires search parameters"}]}</screen>
+    </section>
+
+    <section xml:id="user-rest-criteria">
+      <title>Was als Kriterium gilt</title>
+      <para><indexterm significance="preferred"><primary>Kriterien einer bedingten Interaktion</primary></indexterm><indexterm><primary>Löschen</primary><secondary>mehr als gemeint</secondary></indexterm>Die Kriterien entscheiden, was gelöscht, ersetzt oder nicht
+        angelegt wird, und ein Kriterium, das nichts einschränkt, stünde für
+        jede Ressource des Typs. Eine Regel verhindert das. Sie gilt für das
+        bedingte Anlegen, Aktualisieren und Löschen und für
+        <literal>ifNoneExist</literal> in einem Bundle
+        (<xref linkend="user-bundles"/>) gleichermaßen: <emphasis>Eine
+        bedingte Interaktion findet, was die Suche mit ihren Kriterien
+        findet; die Parameter, die eine Antwort gestalten, sind keine
+        Kriterien; und ein Kriterium, das sich nicht anwenden lässt, beendet
+        die Interaktion mit Status 400</emphasis>.</para>
+      <para><emphasis>Was die Suche findet.</emphasis><indexterm><primary>Kette</primary></indexterm><indexterm><primary><literal>_has</literal></primary></indexterm><indexterm><primary>zusammengesetzter Parameter</primary></indexterm> Ein verketteter Parameter
+        (<literal>subject.name=</literal>...), eine umgekehrte Kette
+        (<literal>_has:</literal>...) und ein zusammengesetzter Parameter
+        (<literal>code-value-quantity=</literal>...) werden aufgelöst wie in
+        einer Suche. In <filename>book/examples/user-rest/criteria.sh</filename>
+        sind drei Observations gespeichert, zwei davon zu einem Patienten
+        namens Windsor. Eine Anfrage, die die Observations eines Patienten
+        namens Nobody löschen soll, löscht nichts; dieselbe Anfrage mit dem
+        Namen Windsor löscht die beiden:</para>
+      <programlisting language="sh">curl -s "$BASE/Observation?subject.name=Windsor&amp;_summary=count"
+curl -i -X DELETE "$BASE/Observation?subject.name=Nobody"
+curl -s "$BASE/Observation?_summary=count"
+curl -i -X DELETE "$BASE/Observation?subject.name=Windsor&amp;_count=1"
+curl -s "$BASE/Observation?_summary=count"</programlisting>
+      <screen>{"resourceType":"Bundle","type":"searchset",...,"total":2,"entry":[]}
+HTTP/1.1 204 No Content
+Date: Tue, 29 Dec 2026 14:54:57 GMT
+
+{"resourceType":"Bundle","type":"searchset",...,"total":3,"entry":[]}
+HTTP/1.1 204 No Content
+Date: Tue, 29 Dec 2026 14:54:57 GMT
+
+{"resourceType":"Bundle","type":"searchset",...,"total":1,"entry":[]}</screen>
+      <para><emphasis>Was kein Kriterium ist.</emphasis> Die Parameter, die
+        die Antwort einer Suche gestalten, werden weggelassen, bevor gesucht
+        wird: <literal>_count</literal>, <literal>_offset</literal>,
+        <literal>_sort</literal>, <literal>_total</literal>,
+        <literal>_summary</literal>, <literal>_elements</literal>,
+        <literal>_include</literal> und <literal>_revinclude</literal> (auch
+        mit <literal>:iterate</literal>), <literal>_format</literal> und
+        <literal>_pretty</literal>. Das <literal>_count=1</literal> oben
+        begrenzt das Löschen nicht auf eine Ressource: Gelöscht wird alles,
+        was die Kriterien finden, nicht die Seite, die eine Suche zeigen
+        würde. Bleibt ohne diese Parameter nichts übrig, so wird die Anfrage
+        abgelehnt wie eine ohne Query-String:</para>
+      <programlisting language="sh">curl -s -X DELETE "$BASE/Patient?_count=1"</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"Conditional delete requires search parameters"}]}</screen>
+      <para><emphasis>Was sich nicht anwenden lässt.</emphasis> Eine Suche
+        ist nachsichtig: Sie übergeht einen Filter ohne Wert, und ein
+        Geburtsdatum, das kein Datum ist, steht für jeden Patienten, der ein
+        Geburtsdatum hat. Eine bedingte Interaktion übergeht nichts. Ein
+        Kriterium, das die Suche nicht einschränken würde, beendet die
+        Interaktion, und die Antwort nennt das Kriterium, wie es ankam. Von
+        den drei Patienten des Beispiels haben zwei ein Geburtsdatum, und
+        nach diesen Anfragen sind noch alle drei da:</para>
+      <programlisting language="sh">curl -s "$BASE/Patient?birthdate=nonsense&amp;_summary=count"
+curl -i -X DELETE "$BASE/Patient?birthdate=nonsense"
+curl -s -X DELETE "$BASE/Patient?identifier="</programlisting>
+      <screen>{"resourceType":"Bundle","type":"searchset",...,"total":2,"entry":[]}
+HTTP/1.1 400 Bad Request
+Date: Tue, 29 Dec 2026 14:54:57 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 149
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"Criterion \u0027birthdate\u0027 cannot be applied"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"Criterion \u0027identifier\u0027 cannot be applied"}]}</screen>
+      <para>Mit diesen Worten werden abgelehnt:</para>
+      <itemizedlist>
+        <listitem>
+          <para>ein leerer Wert, gleich, bei welchem Parameter und mit
+            welchem Modifikator: <literal>identifier=</literal>, wie es ein
+            Skript schreibt, dessen Variable leer ist,
+            <literal>_id=</literal>, <literal>gender:not=</literal>;</para>
+        </listitem>
+        <listitem>
+          <para>ein Wert, von dem eine Alternative nicht lesbar ist: ein
+            Datum, das keines ist oder ein Präfix hat, das es nicht gibt
+            (<literal>birthdate=1970-01-01,nonsense</literal>,
+            <literal>birthdate=xx1970-01-01</literal>), ein Token, das nur
+            aus einem senkrechten Strich besteht
+            (<literal>identifier=|</literal>), ein boolescher Wert, der weder
+            wahr noch falsch ist (<literal>active=maybe</literal>);</para>
+        </listitem>
+        <listitem>
+          <para>ein Wert, den eine Suche anders lesen würde, als FHIR ihn
+            meint: ein Token, das mit einem senkrechten Strich beginnt
+            (<literal>identifier=|M-1</literal>, ein Code ohne System, den
+            eine Suche hier für einen Code aus einem beliebigen System
+            hält), ein senkrechter Strich im Wert von
+            <literal>gender</literal> und der anderen Tokens, die einfache
+            Codes sind, eine Quantity mit System und ohne Code
+            (<literal>value-quantity=120|s|</literal>) und jeder Wert, der
+            einen umgekehrten Schrägstrich oder ein Steuerzeichen
+            enthält;</para>
+        </listitem>
+        <listitem>
+          <para>ein Parameter oder ein Wert, gleich, mit welchem
+            Modifikator, der ein Zeichen enthält, das niemand sieht und
+            das mit einem kopierten Text hineingeraten kann: ein
+            Leerzeichen oder ein Verbinder der Breite null, eine Marke für
+            die Schreibrichtung, ein weiches Trennzeichen, ein
+            Variantenselektor, eine Bytereihenfolge-Markierung und
+            dergleichen; ebenso einer, der ein geschütztes Leerzeichen
+            oder ein kombinierendes Zeichen (U+0300 bis U+036F) enthält.
+            Ein ü lässt sich als ein einziger Buchstabe schreiben oder als
+            u mit einem solchen Zeichen; beides sieht gleich aus und ist
+            nicht gleich. Abgelehnt wird damit auch ein Name, der zu Recht
+            so geschrieben ist: mit einem Verbinder oder Nichtverbinder
+            der Breite null, wie im Persischen und in indischen Schriften,
+            oder mit einem kombinierenden Zeichen, wenn eine Sprache für
+            einen Buchstaben mit seinem Akzent kein eigenes Zeichen hat.
+            Ermitteln Sie eine solche Ressource mit einer Suche, und geben
+            Sie dann ihre ID an;</para>
+        </listitem>
+        <listitem>
+          <para>eine Zahl oder eine Quantity mit mehr als 15 signifikanten
+            Ziffern, gezählt von der ersten, die nicht 0 ist, bis zur
+            letzten, Nullen am Ende eingeschlossen, oder eine, die ohne
+            Exponenten ausgeschrieben mehr als 28 Stellen braucht
+            (<literal>value-quantity=1e-30</literal>);</para>
+        </listitem>
+        <listitem>
+          <para>ein anderer Modifikator als <literal>:missing</literal>,
+            <literal>:not</literal>, <literal>:exact</literal>,
+            <literal>:contains</literal>, <literal>:below</literal> und
+            <literal>:above</literal>, und einer der letzten vier, wenn
+            eine Suche den Parameter so läse, als stünde der Modifikator
+            nicht da: Angenommen werden
+            <literal>:exact</literal> bei einem String,
+            <literal>:contains</literal> bei einem String und einem Token,
+            <literal>:below</literal> und <literal>:above</literal> bei
+            einer URI, keiner davon bei einer anderen Art, bei
+            <literal>_id</literal> oder bei
+            <literal>_lastUpdated</literal>
+            (<literal>family:below=A</literal> wird abgelehnt; als Suche
+            ist es <literal>family=A</literal>); ein
+            <literal>:missing</literal>, dessen Wert weder wahr noch
+            falsch ist; ein <literal>:not</literal> mit mehr als einem Wert
+            (<literal>gender:not=male,female</literal>) oder mit einem
+            Leerzeichen vor oder hinter dem Wert, auch einem geschützten
+            oder einem der anderen Leerzeichen außerhalb von ASCII, und
+            eines bei einer Art von Parameter, die diesen Modifikator
+            nicht hat: Datum, Referenz, URI, Quantity, Zahl und
+            <literal>_id</literal>;
+            <literal>_id:missing</literal> und jeder dieser beiden
+            Modifikatoren an einem Parameter, den der Typ nicht hat.
+            Abgelehnt werden also, obwohl FHIR sie erlaubt, die
+            Modifikatoren <literal>:text</literal>, <literal>:in</literal>,
+            <literal>:of-type</literal> und <literal>:identifier</literal>
+            und der Typ hinter einer Referenz
+            (<literal>subject:Patient=p1</literal>); schreiben Sie
+            <literal>subject=Patient/p1</literal>;</para>
+        </listitem>
+        <listitem>
+          <para>eine Kette, die nicht über einen Referenzparameter des Typs
+            führt oder zu einem Typ führt, den der Server nicht speichert;
+            ein Parameter, der eine Antwort gestaltet, hinter einer Kette
+            oder einer umgekehrten Kette
+            (<literal>organization._count=1</literal>); eine Kette mit
+            <literal>:not</literal> oder <literal>:missing</literal> am
+            Ende, die keinen Typ nennt, wenn einer der Typen, zu denen die
+            Referenz führen kann, den Parameter nicht hat:
+            <literal>general-practitioner.family:not=Brown</literal> wird
+            abgelehnt,
+            <literal>general-practitioner:Practitioner.family:not=Brown</literal>
+            wird angenommen;</para>
+        </listitem>
+        <listitem>
+          <para>eine umgekehrte Kette, der ein Teil fehlt, die einen Typ
+            oder einen Referenzparameter nennt, den es nicht gibt, oder die
+            in einer Kette, einer umgekehrten Kette oder einem
+            zusammengesetzten Parameter endet; ebenso eine, die auf eine
+            Referenz auf den Typ der Anfrage trifft, deren ID ein Komma
+            enthält;</para>
+        </listitem>
+        <listitem>
+          <para>ein zusammengesetzter Parameter, dem einer seiner beiden
+            Teile fehlt, der mehr als einen Wert hat, dessen Code oder
+            CodeableConcept schon für sich allein abgelehnt würde oder dessen
+            Quantity etwas anderes ist als eine einfache Dezimalzahl mit
+            höchstens 15 signifikanten Ziffern und 28 Stellen, allein
+            oder hinter einem der Präfixe <literal>eq</literal>,
+            <literal>ne</literal>, <literal>gt</literal>,
+            <literal>lt</literal>, <literal>ge</literal> und
+            <literal>le</literal>
+            (<literal>code-value-quantity=8867-4$ap120</literal>,
+            <literal>8867-4$120|u|</literal>,
+            <literal>8867-4$1e2</literal>); und ein <literal>code</literal>
+            oder ein <literal>component-code</literal> neben einem
+            zusammengesetzten Parameter, der danach sucht.</para>
+        </listitem>
+      </itemizedlist>
+      <para>Mit einer Begründung hinter diesen Worten wird eine Kette, eine
+        umgekehrte Kette oder ein zusammengesetzter Parameter abgelehnt,
+        wenn mehr als zehntausend Ressourcen darauf passen: zehntausend
+        Organizations mit dem Namen, nach dem eine Kette fragt, und noch
+        eine. Der Server löst ein solches Kriterium über eine Liste von
+        höchstens zehntausend Ressourcen auf, und eine bedingte Interaktion
+        entscheidet nicht nach einer abgeschnittenen Liste:
+        <computeroutput>Criterion 'organization.name' cannot be applied:
+        more than 10000 resources match it</computeroutput> (das Kriterium
+        lässt sich nicht anwenden: mehr als 10&#160;000 Ressourcen passen
+        darauf), mit Status 400. Nötig ist dann ein Kriterium, auf das
+        weniger Ressourcen passen. Bei einem zusammengesetzten Parameter zählen die
+        Ressourcen mit seinem Code, und zwar die, die nach den übrigen
+        Kriterien noch bleiben.</para>
+      <para>Ein bedingtes Löschen wird auch bei einem
+        <literal>:not</literal> abgelehnt, dessen Wert keine Ressource des
+        Typs hat: <computeroutput>Criterion 'status:not' cannot be applied:
+        nothing has the value it excludes</computeroutput> (nichts hat den
+        Wert, den es ausschließt). Ein solches <literal>:not</literal>
+        trifft auf jede Ressource zu, und ein Wert, in dem ein Fehler
+        steckt, sieht aus wie der richtige. Die Regel trifft auch ein
+        Löschen, das genau so gemeint ist: das der Tasks, die nicht
+        abgeschlossen sind, solange kein Task abgeschlossen ist. Löschen
+        Sie nach dem, was die Ressourcen sind, oder sorgen Sie dafür, dass
+        es den Wert gibt, der ausgeschlossen werden soll. Beim bedingten Anlegen und
+        Aktualisieren wird das nicht geprüft.</para>
+      <para>Was schon eine Suche ablehnt – einen Parameter, den der Typ
+        nicht hat, ein <literal>_lastUpdated</literal>, das kein Datum
+        ist –, behält den Wortlaut der Suche (<literal>Unknown search
+        parameter: nonsense</literal>, unbekannter Suchparameter), mit
+        Status 400. Die vollständige Tabelle der Fälle, in jeder Zeile eine
+        Anfrage und ihre Antwort, ist
+        <filename>tools/checks/criteria.txt</filename>.</para>
+      <para>Eine einfache Suche ist nicht so streng: Sie antwortet mit dem,
+        was sich ergibt, nachdem sie übergangen hat, was sie nicht anwenden
+        kann (<xref linkend="user-search"/>). Entweder sagt also das
+        <literal>total</literal> einer Suche, wie viele Ressourcen ein
+        bedingtes Löschen löscht, oder das Löschen wird abgelehnt, obwohl
+        die Suche eine Antwort hat. Es gibt zwei Ausnahmen, beide mit einer
+        umgekehrten Kette, und in beiden wird weniger gelöscht. Neben einer solchen
+        Kette beachtet eine Suche ein <literal>_id</literal> der Anfrage
+        nicht; eine bedingte Interaktion findet nur, was beides erfüllt. Und
+        eine Suche nimmt die IDs aller Referenzen, gleich, zu welchem Typ sie
+        führen, während für eine bedingte Interaktion nur die zählen, die
+        den Typ der Anfrage nennen, ohne eine Adresse davor: Eine
+        Observation zu <literal>Group/p1</literal> oder zu
+        <literal>http://other.example/fhir/Patient/p1</literal> zählt nicht
+        für <literal>Patient/p1</literal>, eine zu
+        <literal>Patient/p1/_history/2</literal> dagegen schon.</para>
+      <para>Eine Referenz, die selbst das Kriterium ist oder am Ende einer
+        Kette steht, wird so nachsichtig gelesen wie in einer Suche. Mit
+        <literal>subject=Patient/p1</literal> wird auch eine Referenz auf
+        diesen Typ und diese ID auf einem anderen Server gefunden, und
+        eine bloße ID wird ohne den Typ verglichen:
+        <literal>patient=p1</literal> findet auch eine Observation zu
+        <literal>Group/p1</literal>, <literal>patient=Patient/p1</literal>
+        dagegen nicht (<xref linkend="user-search-reference"/>).</para>
+    </section>
+  </section>
+
+  <section xml:id="user-rest-history">
+    <title>Die drei Historien</title>
+    <para><indexterm significance="preferred"><primary>Historie</primary></indexterm>Die Versionen, die der Server aufbewahrt, sind unter drei Adressen
+      aufgelistet:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="45*"/>
+        <colspec colwidth="55*"/>
+        <thead>
+          <row>
+            <entry>Anfrage</entry>
+            <entry>Was sie auflistet</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>GET /fire/Patient/pat1/_history</literal></entry>
+            <entry>die Versionen einer einzelnen Ressource</entry>
+          </row>
+          <row>
+            <entry><literal>GET /fire/Patient/_history</literal></entry>
+            <entry>die Versionen aller Ressourcen eines Typs</entry>
+          </row>
+          <row>
+            <entry><literal>GET /fire/_history</literal></entry>
+            <entry>die Versionen aller Ressourcen aller Typen</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Der Server antwortet jeweils mit einem Bundle vom Typ
+      <literal>history</literal>, das Neueste zuerst. In
+      <filename>book/examples/user-rest/history.sh</filename> wurde der Patient
+      <literal>pat1</literal> dreimal geschrieben, danach ein Patient
+      <literal>pat2</literal> und ein Practitioner <literal>gp1</literal> je
+      einmal.</para>
+    <programlisting language="sh">curl -i $BASE/Patient/pat1/_history</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: Tue, 29 Dec 2026 12:27:00 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 1123
+
+{"resourceType":"Bundle","type":"history","total":3,
+"link":[{"relation":"self",
+"url":"http://localhost:5830/fire/Patient/pat1/_history"}],
+"entry":[{"fullUrl":"http://localhost:5830/fire/Patient/pat1",
+"resource":{"resourceType":"Patient","id":"pat1","gender":"other",
+"meta":{"versionId":"3",
+"lastUpdated":"2026-12-29T12:27:00.868\u002B00:00"}},
+"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200",
+"lastModified":"2026-12-29T12:27:00.868\u002B00:00"}},
+{"fullUrl":"http://localhost:5830/fire/Patient/pat1",
+"resource":{"resourceType":"Patient","id":"pat1","gender":"male",
+"meta":{"versionId":"2",...}},...},
+{"fullUrl":"http://localhost:5830/fire/Patient/pat1",
+"resource":{"resourceType":"Patient","id":"pat1","gender":"female",
+"meta":{"versionId":"1",...}},...}]}</screen>
+    <para>Ein Eintrag hat in <literal>fullUrl</literal> die Adresse der
+      Ressource – dieselbe für alle ihre Versionen –, in
+      <literal>resource</literal> die Version, wie sie gespeichert wurde,
+      und dazu ein <literal>request</literal> und ein
+      <literal>response</literal>. Diese beiden sagen wenig: Jede Version
+      ist mit der Methode <literal>PUT</literal> und dem Status
+      <literal>200</literal> aufgeführt, ob nun ein
+      <literal>POST</literal>, ein <literal>PUT</literal> oder ein
+      <literal>PATCH</literal> sie geschrieben hat und ob die Ressource
+      dabei angelegt wurde oder nicht. Eine Löschung ist ein Eintrag ohne
+      Ressource, mit der Methode <literal>DELETE</literal> und dem Status
+      <literal>204</literal> (<xref linkend="user-rest-delete"/>).
+      <literal>total</literal> zählt alle Einträge, auch die
+      Löschungen.</para>
+
+    <section xml:id="user-rest-history-pages">
+      <title>Seiten: <literal>_count</literal> und <literal>_offset</literal></title>
+      <para><indexterm><primary><literal>_count</literal></primary></indexterm><indexterm><primary><literal>_offset</literal></primary></indexterm><indexterm><primary>Blättern</primary></indexterm>Eine Historie liefert zwanzig Einträge, wenn
+        <literal>_count</literal> keine andere Anzahl verlangt, und höchstens
+        tausend. <literal>_offset</literal> gibt an, wie viele Einträge zu
+        überspringen sind. Das Bundle enthält Links zu den Seiten davor und
+        dahinter:</para>
+      <programlisting language="sh">curl -s "$BASE/Patient/pat1/_history?_count=2"</programlisting>
+      <screen>{"resourceType":"Bundle","type":"history","total":3,
+"link":[{"relation":"self",
+"url":"http://localhost:5830/fire/Patient/pat1/_history?_count=2"},
+{"relation":"next",
+"url":"http://localhost:5830/fire/Patient/pat1/_history?_count=2\u0026_offset=2"}],
+"entry":[...]}</screen>
+      <programlisting language="sh">curl -s "$BASE/Patient/pat1/_history?_count=2&amp;_offset=2"</programlisting>
+      <screen>{"resourceType":"Bundle","type":"history","total":3,
+"link":[{"relation":"self",
+"url":"http://localhost:5830/fire/Patient/pat1/_history?_count=2\u0026_offset=2"},
+{"relation":"previous",
+"url":"http://localhost:5830/fire/Patient/pat1/_history?_count=2\u0026_offset=0"}],
+"entry":[{"fullUrl":"http://localhost:5830/fire/Patient/pat1",
+"resource":{"resourceType":"Patient","id":"pat1","gender":"female",
+"meta":{"versionId":"1",
+"lastUpdated":"2026-12-29T12:27:00.810\u002B00:00"}},
+"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200",
+"lastModified":"2026-12-29T12:27:00.810\u002B00:00"}}]}</screen>
+      <para>Der Link <literal>next</literal> ist da, solange noch Einträge
+        folgen, <literal>previous</literal> von der zweiten Seite an. Im
+        JSON ist ein Et-Zeichen in einem Link als <literal>\u0026</literal>
+        geschrieben: Lesen Sie die Adresse mit einem JSON-Parser, nicht aus
+        dem Text heraus.</para>
+      <para><indexterm><primary><literal>_since</literal></primary></indexterm>Andere Parameter als diese beiden hat eine Historie nicht.
+        <literal>_since</literal> wird nicht beachtet: Nach den Versionen
+        seit dem Jahr 2099 gefragt, antwortet der Server mit denselben drei
+        (<literal>"total":3</literal>). Eine Zahl unter 0 zählt als 0. Mit
+        <literal>_count=0</literal> ist die Antwort die Gesamtzahl allein,
+        ohne <literal>entry</literal> und ohne einen Link außer
+        <literal>self</literal>; auch mit einem <literal>_offset</literal>
+        hinter der letzten Version kommt die Gesamtzahl und kein
+        Eintrag:</para>
+      <programlisting language="sh">curl -s "$BASE/Patient/pat1/_history?_count=0"</programlisting>
+      <screen>{"resourceType":"Bundle","type":"history","total":3,
+"link":[{"relation":"self",
+"url":"http://localhost:5830/fire/Patient/pat1/_history?_count=0"}]}</screen>
+    </section>
+
+    <section xml:id="user-rest-history-type">
+      <title>Die eines Typs und die Gesamthistorie</title>
+      <para><indexterm><primary>Historie</primary><secondary>eines Typs</secondary></indexterm>Die Historie eines Typs ist nach der Zeit der Versionen geordnet,
+        gleich, zu welcher Ressource sie gehören:</para>
+      <programlisting language="sh">curl -s "$BASE/Patient/_history?_count=2"</programlisting>
+      <screen>{"resourceType":"Bundle","type":"history","total":4,
+"link":[{"relation":"self",
+"url":"http://localhost:5830/fire/Patient/_history?_count=2"},
+{"relation":"next",
+"url":"http://localhost:5830/fire/Patient/_history?_count=2\u0026_offset=2"}],
+"entry":[{"fullUrl":"http://localhost:5830/fire/Patient/pat2",
+"resource":{"resourceType":"Patient","id":"pat2","gender":"unknown",
+"meta":{"versionId":"1",...}},...},
+{"fullUrl":"http://localhost:5830/fire/Patient/pat1",
+"resource":{"resourceType":"Patient","id":"pat1","gender":"other",
+"meta":{"versionId":"3",...}},...}]}</screen>
+      <para><indexterm significance="preferred"><primary>Historie</primary><secondary>aller Ressourcen</secondary></indexterm>Die Gesamthistorie fasst die Historien aller Typen
+        zusammen:</para>
+      <programlisting language="sh">curl -s "$BASE/_history?_count=2"</programlisting>
+      <screen>{"resourceType":"Bundle","type":"history","total":5,
+"link":[{"relation":"self",
+"url":"http://localhost:5830/fire/_history?_count=2"},{"relation":"next",
+"url":"http://localhost:5830/fire/_history?_count=2\u0026_offset=2"}],
+"entry":[{"fullUrl":"http://localhost:5830/fire/Practitioner/gp1",
+"resource":{"resourceType":"Practitioner","id":"gp1","active":true,
+"meta":{"versionId":"1",
+"lastUpdated":"2026-12-29T12:27:00.925\u002B00:00"}},
+"request":{"method":"PUT","url":"Practitioner/gp1"},
+"response":{"status":"200",
+"lastModified":"2026-12-29T12:27:00.925\u002B00:00"}},
+{"fullUrl":"http://localhost:5830/fire/Patient/pat2",...}]}</screen>
+      <para>Sie hat eine Besonderheit. Bei jeder Anfrage fragt der Server
+        die Datenbank nach der Historie jedes Typs, den er speichert,
+        jeweils nach höchstens zehntausend der neuesten Einträge, und
+        schneidet die Seite aus dem heraus, was er bekommen hat: Einträge
+        jenseits der zehntausend eines Typs sind nicht darin. (Die Grenze
+        ist aus dem Code gelesen,
+        <filename>packages/fhir/0.1.0/fhir/SystemHistory.scaly</filename>;
+        die Beispiele schreiben nicht so viele Versionen.)</para>
+      <para>In der Historie eines Typs und in der Gesamthistorie steht eine
+        Löschung nicht dort, wo sie nach ihrer Zeit stehen müsste. Ihr
+        Eintrag hat die Zeit der Version, die mit ihr endete, und steht
+        neben dieser Version: Die Löschung einer Ressource, die zuletzt vor
+        langer Zeit geschrieben wurde, findet sich weit unten in der Liste,
+        nicht an ihrem Anfang.</para>
+      <para>Die Historie einer Ressource, die es nie gab, ergibt Status 404
+        mit <literal>Patient/nobody not found</literal>; die Historie eines
+        Typs ohne eine einzige Version ist ein Bundle mit der Gesamtzahl 0
+        und ohne Einträge.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-rest-versions">
+    <title>Versionen in Kürze</title>
+    <para><indexterm significance="preferred"><primary>Versionen</primary></indexterm>Was die Abschnitte oben von Versionen gezeigt haben, an einer
+      Stelle:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Jede Ressource hat ihre eigenen Versionen, von 1 an
+          nummeriert. Jedes erfolgreiche Anlegen, jede erfolgreiche
+          Aktualisierung und jeder erfolgreiche Patch ergibt die nächste; in
+          eine vorhandene Version wird nie etwas hineingeschrieben.</para>
+      </listitem>
+      <listitem>
+        <para>Die Nummer steht in <literal>meta.versionId</literal> der
+          Ressource und, als <literal>W/"3"</literal>, im
+          <literal>ETag</literal> einer Antwort; die Zeit der Version steht
+          in <literal>meta.lastUpdated</literal> und, auf die Sekunde genau,
+          in <literal>Last-Modified</literal>. Sie alle vergibt der Server;
+          was ein Client an ihrer Stelle sendet, wird
+          überschrieben.</para>
+      </listitem>
+      <listitem>
+        <para><literal>If-Match</literal> macht eine Aktualisierung oder
+          einen Patch von der aktuellen Version abhängig,
+          <literal>If-None-Match</literal> das Lesen.</para>
+      </listitem>
+      <listitem>
+        <para>Mit einer Löschung endet die Ressource; ihre Versionen werden
+          aufbewahrt. Die Löschung hat keine eigene Nummer; wird unter der
+          ID wieder geschrieben, so geht es mit der nächsten Nummer
+          weiter.</para>
+      </listitem>
+      <listitem>
+        <para>Frühere Versionen werden einzeln gelesen
+          (<literal>/_history/3</literal>) und von den Historien
+          aufgelistet. Wo sie in der Datenbank aufbewahrt werden und wie sie
+          endgültig entfernt werden, steht in
+          <xref linkend="user-databases"/>.</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="user-rest-validation">
+    <title>Was abgelehnt wird: die Validierung</title>
+    <para><indexterm significance="preferred"><primary>Validierung</primary></indexterm><indexterm><primary>Status</primary><secondary>400</secondary></indexterm>Beim Anlegen, beim Aktualisieren und beim bedingten Aktualisieren
+      wird die Ressource geprüft, bevor etwas gespeichert wird; hält sie
+      der Prüfung nicht stand, so wird sie mit Status 400 und einem
+      OperationOutcome abgelehnt. Die Prüfung hat zwei Schritte, und die
+      Antwort ist bei jedem eine andere.</para>
+    <para>Zuerst muss jeder Wert von der Art sein, die sein Member im Modell
+      hat: Text, eine Zahl, eine ganze Zahl, wahr oder falsch, ein Objekt
+      oder eine Liste davon. Der erste Wert, für den das nicht gilt, beendet
+      die Prüfung, und das einzige Issue hat den Code
+      <literal>invalid</literal>. Sein Diagnosetext nennt den Member durch
+      einen Pfad von der Wurzel (<literal>$</literal>) aus und, mit den
+      Worten des C#-Servers, die erwartete Art:</para>
+    <programlisting language="sh">curl -s -H "$JSON" -d '{"resourceType":"Patient","birthDate":19741225}' \
+  $BASE/Patient
+curl -s -H "$JSON" -d '{"resourceType":"Patient",
+"name":{"family":"Chalmers"}}' $BASE/Patient
+curl -s -H "$JSON" -d '{"resourceType":"Patient","active":"yes"}' \
+  $BASE/Patient</programlisting>
+    <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"The JSON value could not be converted to System.String. Path: $.birthDate | LineNumber: 0 | BytePositionInLine: 46."}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"The JSON value could not be converted to System.Collections.Generic.List\u00601[Fire.Model.HumanName]. Path: $.name | LineNumber: 0 | BytePositionInLine: 34."}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"The JSON value could not be converted to System.Nullable\u00601[System.Boolean]. Path: $.active | LineNumber: 0 | BytePositionInLine: 40."}]}</screen>
+    <para>Ein Datum ist Text, ein Name ist eine Liste,
+      <literal>active</literal> ist wahr oder falsch. Danach wird die
+      Ressource an den Regeln des Typs geprüft, und jede verletzte Regel ist
+      ein eigenes Issue mit dem Code <literal>structure</literal>:</para>
+    <programlisting language="sh">curl -i -H "$JSON" -d '{"resourceType":"Patient","gender":"m"}' \
+  $BASE/Patient</programlisting>
+    <screen>HTTP/1.1 400 Bad Request
+Date: Tue, 29 Dec 2026 12:27:08 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 148
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"structure",
+"diagnostics":"Invalid code \u0027m\u0027 for Patient.gender."}]}</screen>
+    <programlisting language="sh">curl -s -H "$JSON" -d '{"resourceType":"Patient","gender":"m",
+"birthDate":"1974-13-45","deceasedBoolean":true,
+"deceasedDateTime":"2020"}' $BASE/Patient
+curl -s -H "$JSON" -d '{"resourceType":"Observation"}' $BASE/Observation</programlisting>
+    <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"structure",
+"diagnostics":"Invalid code \u0027m\u0027 for Patient.gender."},
+{"severity":"error","code":"structure",
+"diagnostics":"Invalid date format at Patient.birthDate"},
+{"severity":"error","code":"structure",
+"diagnostics":"patient.deceasedDateTime must be null if patient.deceasedBoolean is not null."},
+{"severity":"error","code":"structure",
+"diagnostics":"patient.deceasedBoolean must be null if patient.deceasedDateTime is not null."}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"structure","diagnostics":"observation.status must not be null."},
+{"severity":"error","code":"structure",
+"diagnostics":"observation.code must not be null."}]}</screen>
+    <para>Dies sind die Regeln, für die Ressource selbst und für jedes
+      Element darin:</para>
+    <itemizedlist>
+      <listitem>
+        <para>ein Member, der da sein muss, ist da
+          (<literal>must not be null</literal>, darf nicht null sein), und
+          wenn er ein Text ist, besteht der Text nicht nur aus Leerraum
+          (<literal>must not be null or whitespace</literal>, darf nicht
+          null oder Leerraum sein);</para>
+      </listitem>
+      <listitem>
+        <para>ein Member vom Typ <literal>code</literal>, dessen Bindung
+          verbindlich ist, enthält einen der Codes dieser Bindung
+          (<literal>Invalid code</literal>, ungültiger Code);</para>
+      </listitem>
+      <listitem>
+        <para>ein <literal>date</literal>, ein <literal>dateTime</literal>,
+          ein <literal>instant</literal> und ein <literal>time</literal>
+          haben die Form ihres Typs und nennen einen Tag, den es im
+          Kalender gibt, und eine Uhrzeit, die es gibt; die <literal>id</literal>
+          eines Elements in der Ressource hat die Form einer ID
+          (<literal>Invalid ... format</literal>, ungültige Form);</para>
+      </listitem>
+      <listitem>
+        <para>ein <literal>positiveInt</literal> ist mindestens 1, ein
+          <literal>unsignedInt</literal> mindestens 0
+          (<literal>Must be positive</literal>, muss positiv sein;
+          <literal>Must be non-negative</literal>, darf nicht negativ
+          sein);</para>
+      </listitem>
+      <listitem>
+        <para>von einem Auswahlelement – <literal>deceasedBoolean</literal>
+          oder <literal>deceasedDateTime</literal> – ist höchstens ein
+          Member da (<literal>must be null if</literal>, muss null sein,
+          wenn).</para>
+      </listitem>
+    </itemizedlist>
+    <para>Vor beiden Schritten muss feststehen, dass der Rumpf ein
+      JSON-Objekt ist, das den Typ der Adresse nennt. In der Reihenfolge von
+      <filename>book/examples/user-rest/validation.sh</filename> – ein abgeschnittener Rumpf, ein
+      Rumpf in XML, ein Objekt ohne <literal>resourceType</literal>, eine
+      Observation, gesendet an <literal>Patient</literal> – lauten die
+      Antworten:</para>
+    <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid","diagnostics":"Invalid JSON"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid","diagnostics":"Invalid JSON"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid","diagnostics":"Missing required field: resourceType"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid",
+"diagnostics":"Resource type mismatch: expected Patient, got Observation"}]}</screen>
+    <para>Diese vier Antworten kommen beim Anlegen; beim Aktualisieren sind
+      es dieselben.</para>
+    <para><indexterm><primary>Validierung</primary><secondary>was nicht geprüft wird</secondary></indexterm>Was die Prüfung nicht tut, ist ebenso wissenswert. Ein Member, den
+      der Typ nicht hat, wird weder abgelehnt noch verworfen: Er wird
+      gespeichert und mit dem Rest zurückgegeben.</para>
+    <programlisting language="sh">curl -s -H "$JSON" -d '{"resourceType":"Patient","nonsense":"kept",
+"name":[{"family":"Chalmers","more":1}]}' $BASE/Patient</programlisting>
+    <screen>{"resourceType":"Patient","nonsense":"kept","name":[{"family":"Chalmers",
+"more":1}],"id":"825ed497-f5fa-47f3-8804-953d3c3f6331",
+"meta":{"versionId":"1",
+"lastUpdated":"2026-12-29T12:27:08.606\u002B00:00"}}</screen>
+    <para>Ein falsch geschriebener Member wird deshalb gespeichert, und
+      keine Suche findet ihn. Einer Referenz wird nicht nachgegangen: Eine
+      Ressource, die auf <literal>Patient/nobody</literal> verweist, wird
+      gespeichert. Kein Profil wird angewendet, keine Invariante der
+      FHIR-Spezifikation über die Regeln oben hinaus wird ausgewertet, und
+      ein Code wird nur an den Codelisten geprüft, die das Modell für
+      verbindliche Bindungen von Membern des Typs <literal>code</literal>
+      hat: Was in einem Coding oder einem CodeableConcept steht, wird nicht
+      geprüft. Die Ressource, die ein Patch hinterlässt, wird überhaupt
+      nicht geprüft (<xref linkend="user-rest-patch"/>).</para>
+  </section>
+</chapter>

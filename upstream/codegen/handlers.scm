@@ -22,8 +22,7 @@
 ; what a resource brings -- its repository, its records, its model class and, through a type
 ; of its own, its name and its validator. A resource's file is that type and the name its
 ; handlers always had, as an alias of the class made for it: {Resource}Handlers.
-; (The type is {Resource}HandlerType: "Type" alone met a model class -- a Document's type
-; beside a resource DocumentType.)
+; (The type is {Resource}HandlerType: {Resource}Type may be the name of a model class.)
 (define generic-rn "*")
 (define (h-generic? rn) (string=? rn generic-rn))
 (define (h-repo rn) (if (h-generic? rn) "TRepo" ($ "I" rn "Repository")))
@@ -162,17 +161,23 @@ namespace " (project-name) ".Handlers;
 "
         (handler-model-validation rn)
 "
-        // Handle conditional create (If-None-Exist header)
-        var ifNoneExist = ctx.Request.Headers[\"If-None-Exist\"].FirstOrDefault();
+        // Handle conditional create (If-None-Exist header; without a value it gives no criterion,
+        // and is not taken for a plain create)
+        var ifNoneExist = ctx.Request.Headers[\"If-None-Exist\"].FirstOrDefault()?.Trim();
         if (ifNoneExist != null)
         {
-            var searchParams = System.Web.HttpUtility.ParseQueryString(ifNoneExist);
-            var queryCollection = new QueryCollection(
-                searchParams.AllKeys.Where(k => k != null).ToDictionary(k => k!, k => new Microsoft.Extensions.Primitives.StringValues(searchParams[k])));
-            var (existing, total) = await repo.SearchAsync(queryCollection, 2, 0);
+            var criteria = new QueryCollection(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(ifNoneExist));
+            List<""string> ids;
+            int total;
+            try { (_, ids, total) = await SearchHelper.ConditionalAsync(ctx.RequestServices, "(h-name rn)", criteria, 2, \"Conditional create\"); }
+            catch (ArgumentException ex) { return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400); }
             if (total == 1)
             {
-                return FhirResult.Resource(ctx, existing[0].content, 200);
+                var match = (await repo.ReadAsync(ids[0]))!;
+                ctx.Response.Headers[\"Location\"] = $\"{GetBaseUrl(ctx)}/"(h-in rn)"/{match.id}/_history/{match.versionId}\";
+                ctx.Response.Headers[\"ETag\"] = $\"W/\\\"{match.versionId}\\\"\";
+                ctx.Response.Headers[\"Last-Modified\"] = match.lastUpdated.ToUniversalTime().ToString(\"R\");
+                return FhirResult.Resource(ctx, match.content, 200);
             }
             if (total > 1)
             {
@@ -275,7 +280,8 @@ namespace " (project-name) ".Handlers;
             if (binaryContentType != null && data != null)
             {
                 var bytes = Convert.FromBase64String(data);
-                ctx.Response.ContentType = binaryContentType;
+                FhirResult.Sandbox(ctx);
+                ctx.Response.ContentType = FhirResult.RawContentType(binaryContentType);
                 ctx.Response.StatusCode = 200;
                 await ctx.Response.Body.WriteAsync(bytes);
                 return Results.Empty;
@@ -331,7 +337,8 @@ namespace " (project-name) ".Handlers;
             if (binaryContentType != null && data != null)
             {
                 var bytes = Convert.FromBase64String(data);
-                ctx.Response.ContentType = binaryContentType;
+                FhirResult.Sandbox(ctx);
+                ctx.Response.ContentType = FhirResult.RawContentType(binaryContentType);
                 ctx.Response.StatusCode = 200;
                 await ctx.Response.Body.WriteAsync(bytes);
                 return Results.Empty;
@@ -401,6 +408,10 @@ namespace " (project-name) ".Handlers;
         }
 
         var resourceType = content[\"resourceType\"]?.GetValue<""string>();
+        if (resourceType == null)
+        {
+            return FhirResult.Error(ctx, \"error\", \"invalid\", \"Missing required field: resourceType\", 400);
+        }
         if (resourceType != "(h-name rn)")
         {
             return FhirResult.Error(ctx, \"error\", \"invalid\", $\"Resource type mismatch: expected "(h-in rn)", got {resourceType}\", 400);
@@ -430,6 +441,9 @@ namespace " (project-name) ".Handlers;
             var resource = await repo.UpdateAsync(id, content, ifMatchVersion);
             if (resource == null)
             {
+                // a version was asked for, and there is none to match
+                if (ifMatchVersion != null)
+                    return FhirResult.Error(ctx, \"error\", \"conflict\", $\"If-Match names version {ifMatchVersion}, but there is no "(h-in rn)"/{id}\", 412);
                 // Update-as-create: PUT to non-existent ID creates the resource
                 resource = await repo.CreateAsync(content, id);
                 var baseUrl = GetBaseUrl(ctx);
@@ -481,6 +495,10 @@ namespace " (project-name) ".Handlers;
         }
 
         var resourceType = content[\"resourceType\"]?.GetValue<""string>();
+        if (resourceType == null)
+        {
+            return FhirResult.Error(ctx, \"error\", \"invalid\", \"Missing required field: resourceType\", 400);
+        }
         if (resourceType != "(h-name rn)")
         {
             return FhirResult.Error(ctx, \"error\", \"invalid\", $\"Resource type mismatch: expected "(h-in rn)", got {resourceType}\", 400);
@@ -553,6 +571,10 @@ namespace " (project-name) ".Handlers;
         }
 
         var resourceType = content[\"resourceType\"]?.GetValue<""string>();
+        if (resourceType == null)
+        {
+            return FhirResult.Error(ctx, \"error\", \"invalid\", \"Missing required field: resourceType\", 400);
+        }
         if (resourceType != "(h-name rn)")
         {
             return FhirResult.Error(ctx, \"error\", \"invalid\", $\"Resource type mismatch: expected "(h-in rn)", got {resourceType}\", 400);
@@ -569,16 +591,23 @@ namespace " (project-name) ".Handlers;
                 ifMatchVersion = v;
         }
 
-        var (existing, total) = await repo.SearchAsync(ctx.Request.Query, 2, 0);
+        List<""string> ids;
+        int total;
+        try { (_, ids, total) = await SearchHelper.ConditionalAsync(ctx.RequestServices, "(h-name rn)", ctx.Request.Query, 2, \"Conditional update\"); }
+        catch (ArgumentException ex) { return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400); }
 
         if (total > 1)
             return FhirResult.Error(ctx, \"error\", \"multiple-matches\", \"Multiple matches found for conditional update\", 412);
+
+        // The resource says the id of the one that is found, or none
+        if (total == 1 && content[\"id\"] is JsonValue idValue && idValue.TryGetValue<""string>(out var bodyId) && bodyId != ids[0])
+            return FhirResult.Error(ctx, \"error\", \"invalid\", $\"Resource ID in body ({bodyId}) does not match the resource found ({ids[0]})\", 400);
 
         if (total == 1)
         {
             try
             {
-                var resource = await repo.UpdateAsync(existing[0].id, content, ifMatchVersion);
+                var resource = await repo.UpdateAsync(ids[0], content, ifMatchVersion);
                 ctx.Response.Headers[\"ETag\"] = $\"W/\\\"{resource!.versionId}\\\"\";
                 ctx.Response.Headers[\"Last-Modified\"] = resource!.lastUpdated.ToUniversalTime().ToString(\"R\");
                 return await HandlePrefer(ctx, resource.content, 200);
@@ -591,6 +620,8 @@ namespace " (project-name) ".Handlers;
 
         // No match - create
         var id = content[\"id\"]?.GetValue<""string>();
+        if (id != null && (id.Length is 0 or > 64 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '.')))
+            return FhirResult.Error(ctx, \"error\", \"invalid\", \"Invalid resource ID format\", 400);
         var created = id != null
             ? await repo.CreateAsync(content, id)
             : await repo.CreateAsync(content);
@@ -622,6 +653,10 @@ namespace " (project-name) ".Handlers;
         }
 
         var resourceType = content[\"resourceType\"]?.GetValue<""string>();
+        if (resourceType == null)
+        {
+            return FhirResult.Error(ctx, \"error\", \"invalid\", \"Missing required field: resourceType\", 400);
+        }
         if (resourceType != "(h-name rn)")
         {
             return FhirResult.Error(ctx, \"error\", \"invalid\", $\"Resource type mismatch: expected "(h-in rn)", got {resourceType}\", 400);
@@ -629,14 +664,21 @@ namespace " (project-name) ".Handlers;
 
 "
         (handler-model-validation rn)
-"        var (existing, total) = await repo.SearchAsync(ctx.Request.Query, 2, 0);
+"        List<""string> ids;
+        int total;
+        try { (_, ids, total) = await SearchHelper.ConditionalAsync(ctx.RequestServices, "(h-name rn)", ctx.Request.Query, 2, \"Conditional update\"); }
+        catch (ArgumentException ex) { return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400); }
 
         if (total > 1)
             return FhirResult.Error(ctx, \"error\", \"multiple-matches\", \"Multiple matches found for conditional update\", 412);
 
+        // The resource says the id of the one that is found, or none
+        if (total == 1 && content[\"id\"] is JsonValue idValue && idValue.TryGetValue<""string>(out var bodyId) && bodyId != ids[0])
+            return FhirResult.Error(ctx, \"error\", \"invalid\", $\"Resource ID in body ({bodyId}) does not match the resource found ({ids[0]})\", 400);
+
         if (total == 1)
         {
-            var resource = await repo.UpdateAsync(existing[0].id, content);
+            var resource = await repo.UpdateAsync(ids[0], content);
             ctx.Response.Headers[\"ETag\"] = $\"W/\\\"{resource!.versionId}\\\"\";
             ctx.Response.Headers[\"Last-Modified\"] = resource.lastUpdated.ToUniversalTime().ToString(\"R\");
             return await HandlePrefer(ctx, resource.content, 200);
@@ -644,6 +686,8 @@ namespace " (project-name) ".Handlers;
 
         // No match - create
         var id = content[\"id\"]?.GetValue<""string>();
+        if (id != null && (id.Length is 0 or > 64 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '.')))
+            return FhirResult.Error(ctx, \"error\", \"invalid\", \"Invalid resource ID format\", 400);
         var created = id != null
             ? await repo.CreateAsync(content, id)
             : await repo.CreateAsync(content);
@@ -789,10 +833,12 @@ namespace " (project-name) ".Handlers;
         if (!ctx.Request.Query.Any())
             return FhirResult.Error(ctx, \"error\", \"invalid\", \"Conditional delete requires search parameters\", 400);
 
-        var (existing, total) = await repo.SearchAsync(ctx.Request.Query, int.MaxValue, 0);
+        List<""string> ids;
+        try { ids = await SearchHelper.DeletedAsync(ctx.RequestServices, "(h-name rn)", ctx.Request.Query); }
+        catch (ArgumentException ex) { return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400); }
 
-        foreach (var resource in existing)
-            await repo.DeleteAsync(resource.id);
+        foreach (var id in ids)
+            await repo.DeleteAsync(id);
 
         return Results.StatusCode(204);
     }
@@ -816,7 +862,12 @@ namespace " (project-name) ".Handlers;
         // it - its provenance - carries a timestamp no older than this one.
         var rolledBack = await repo.ReadAsync(id);
 
-        var resource = await repo.RollbackAsync(id, versionId);
+        "(h-res rn)"? resource;
+        try { resource = await repo.RollbackAsync(id, versionId); }
+        catch (NoEarlierVersionException)
+        {
+            return FhirResult.Error(ctx, \"error\", \"conflict\", $\""(h-in rn)"/{id} has no earlier version to roll back to\", 409);
+        }
         if (resource == null)
         {
             return FhirResult.Error(ctx, \"error\", \"not-found\", $\""(h-in rn)"/{id} rollback failed\", 404);
@@ -888,7 +939,7 @@ namespace " (project-name) ".Handlers;
 "    public static async Task<""IResult> Search(HttpContext ctx, "(h-repo rn)" repo)
     {
 "
-        (handler-search-body rn "ctx.Request.Query")))
+        (handler-search-body rn "ctx.Request.Query" "ctx.Request.QueryString")))
 
 ; ===================================================================
 ; Section: PostSearch
@@ -907,12 +958,23 @@ namespace " (project-name) ".Handlers;
                 queryDict[q.Key] = q.Value;
         var query = new QueryCollection(queryDict);
 
+        // The links name what was searched for: the form's parameters with those of the address
+        var asked = ctx.Request.QueryString.ToString();
+        if (form.Count > 0)
+        {
+            var pairs = System.Web.HttpUtility.ParseQueryString(\"\");
+            foreach (var p in queryDict)
+                foreach (var v in p.Value)
+                    pairs.Add(p.Key, v);
+            asked = \"?\" + pairs;
+        }
+
 "
-        (handler-search-body rn "query")))
+        (handler-search-body rn "query" "asked")))
 
 ; --- Shared search body ---
 
-(define (handler-search-body rn query-source)
+(define (handler-search-body rn query-source asked)
     ($
 "        var count = 20;
         var offset = 0;
@@ -920,7 +982,7 @@ namespace " (project-name) ".Handlers;
         if (" query-source ".TryGetValue(\"_count\", out var countStr) && int.TryParse(countStr, out var c))
             count = Math.Clamp(c, 0, 1000);
         if (" query-source ".TryGetValue(\"_offset\", out var offsetStr) && int.TryParse(offsetStr, out var o))
-            offset = o;
+            offset = Math.Max(0, o);
 
         var summary = " query-source ".TryGetValue(\"_summary\", out var summaryStr) ? (string?)summaryStr : null;
         if (summary == \"count\")
@@ -945,7 +1007,7 @@ namespace " (project-name) ".Handlers;
             if (hasIds.Length > 0)
                 modified[\"_id\"] = new Microsoft.Extensions.Primitives.StringValues(string.Join(\",\", hasIds));
             else
-                modified[\"_id\"] = new Microsoft.Extensions.Primitives.StringValues(\"__no_match__\");
+                modified[\"_id\"] = SearchHelper.NoMatch;
             searchQuery = new QueryCollection(modified);
         }
 
@@ -1005,8 +1067,13 @@ namespace " (project-name) ".Handlers;
         // Resolve includes
         var primaryContents = resources.Select(r => (JsonNode)JsonNode.Parse(r.content)!).ToList();
         var primaryIds = resources.Select(r => r.id).ToList();
-        var includeEntries = await SearchHelper.ResolveIncludesAsync(
-            ctx.RequestServices, "(h-name rn)", primaryContents, primaryIds, baseUrl, " query-source ");
+        List<""JsonObject> includeEntries;
+        try
+        {
+            includeEntries = await SearchHelper.ResolveIncludesAsync(
+                ctx.RequestServices, "(h-name rn)", primaryContents, primaryIds, baseUrl, " query-source ");
+        }
+        catch (ArgumentException ex) { return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400); }
         entries.AddRange(includeEntries);
 
         // Handle _summary: add SUBSETTED tag
@@ -1059,7 +1126,7 @@ namespace " (project-name) ".Handlers;
             }
         }
 
-        var selfUrl = $\"{baseUrl}/"(h-in rn)"{ctx.Request.QueryString}\";
+        var selfUrl = $\"{baseUrl}/"(h-in rn)"{" asked "}\";
         var bundleTotal = totalParam == \"none\" ? -1 : total;
         var bundle = FhirResponse.SearchBundle(entries, bundleTotal, selfUrl, count, offset);
 
@@ -1079,12 +1146,12 @@ namespace " (project-name) ".Handlers;
         var count = 20;
         var offset = 0;
         if (ctx.Request.Query.TryGetValue(\"_count\", out var countStr) && int.TryParse(countStr, out var c))
-            count = Math.Min(c, 1000);
+            count = Math.Clamp(c, 0, 1000);
         if (ctx.Request.Query.TryGetValue(\"_offset\", out var offsetStr) && int.TryParse(offsetStr, out var o))
-            offset = o;
+            offset = Math.Max(o, 0);
 
         var (rows, total) = await repo.InstanceHistoryAsync(id, count, offset);
-        if (rows.Count == 0)
+        if (total == 0)
         {
             return FhirResult.Error(ctx, \"error\", \"not-found\", $\""(h-in rn)"/{id} not found\", 404);
         }
@@ -1131,9 +1198,9 @@ namespace " (project-name) ".Handlers;
         var count = 20;
         var offset = 0;
         if (ctx.Request.Query.TryGetValue(\"_count\", out var countStr) && int.TryParse(countStr, out var c))
-            count = Math.Min(c, 1000);
+            count = Math.Clamp(c, 0, 1000);
         if (ctx.Request.Query.TryGetValue(\"_offset\", out var offsetStr) && int.TryParse(offsetStr, out var o))
-            offset = o;
+            offset = Math.Max(o, 0);
 
         var (rows, total) = await repo.TypeHistoryAsync(count, offset);
 
@@ -1183,7 +1250,7 @@ namespace " (project-name) ".Handlers;
         if (query.TryGetValue(\"_count\", out var countStr) && int.TryParse(countStr, out var c))
             count = Math.Max(c, 0);
         if (query.TryGetValue(\"_offset\", out var offsetStr) && int.TryParse(offsetStr, out var o))
-            offset = o;
+            offset = Math.Max(o, 0);
 
         string? param = null;
         string? value = null;
@@ -1213,7 +1280,9 @@ namespace " (project-name) ".Handlers;
     ($
 "    public static async Task<""IResult> CreateSearch(string parameter, HttpContext ctx, "(h-repo rn)" repo)
     {
-        await repo.CreateSearchAsync(parameter);
+        try { await repo.CreateSearchAsync(parameter); }
+        catch (ArgumentException ex) { return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400); }
+        catch (System.Data.DuplicateNameException ex) { return FhirResult.Error(ctx, \"error\", \"conflict\", ex.Message, 409); }
         return FhirResult.Error(ctx, \"information\", \"informational\", $\"Search table '{parameter}' created for "(h-in rn)"\", 200);
     }
 
@@ -1223,7 +1292,8 @@ namespace " (project-name) ".Handlers;
     ($
 "    public static async Task<""IResult> DropSearch(string parameter, HttpContext ctx, "(h-repo rn)" repo)
     {
-        await repo.DropSearchAsync(parameter);
+        try { await repo.DropSearchAsync(parameter); }
+        catch (ArgumentException ex) { return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400); }
         return FhirResult.Error(ctx, \"information\", \"informational\", $\"Search table '{parameter}' dropped for "(h-in rn)"\", 200);
     }
 
@@ -1234,8 +1304,7 @@ namespace " (project-name) ".Handlers;
 ; ===================================================================
 
 ; 'before' keeps a grace period: only resources deleted before that instant are purged,
-; everything younger stays recoverable via $undelete. Without it the whole set goes, which
-; is what the admin UI's button does.
+; everything younger stays recoverable via $undelete. Without it the whole set goes.
 ;
 ; The same handler answers GET and POST. POST is what a client uses when it relies on the
 ; bound - a server generated before this parameter existed has only the GET route, so a POST
@@ -1270,16 +1339,29 @@ namespace " (project-name) ".Handlers;
     ($
 "    public static async Task<""IResult> ImportVersion(string id, HttpContext ctx, "(h-repo rn)" repo)
     {
+        if (id.Length > 64 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '.'))
+            return FhirResult.Error(ctx, \"error\", \"invalid\", \"Invalid resource ID format\", 400);
+
         JsonNode content;
         try
         {
             using var doc = await JsonDocument.ParseAsync(ctx.Request.Body);
-            content = JsonNode.Parse(doc.RootElement.GetRawText())!;
+            content = JsonNode.Parse(doc.RootElement.GetRawText())!.AsObject();
         }
         catch
         {
             return FhirResult.Error(ctx, \"error\", \"invalid\", \"Invalid JSON\", 400);
         }
+
+        // The version is the resource the address names: its type, and its id where it says
+        // one. Its content is not validated: a version written under an older model is taken in.
+        if (content[\"resourceType\"] is not JsonValue typeValue || !typeValue.TryGetValue<""string>(out var resourceType))
+            return FhirResult.Error(ctx, \"error\", \"invalid\", \"Missing required field: resourceType\", 400);
+        if (resourceType != "(h-name rn)")
+            return FhirResult.Error(ctx, \"error\", \"invalid\", $\"Resource type mismatch: expected "(h-in rn)", got {resourceType}\", 400);
+        if (content[\"id\"] is JsonValue idValue && idValue.TryGetValue<""string>(out var bodyId) && bodyId != id)
+            return FhirResult.Error(ctx, \"error\", \"invalid\",
+                $\"Resource ID in body ({bodyId}) does not match URL ID ({id})\", 400);
 
         try
         {
@@ -1357,15 +1439,14 @@ namespace " (project-name) ".Handlers;
 "))
 
 ; ===================================================================
-; Per-resource Program.cs route registrations (shared by all projects)
+; Per-resource Program.cs route registrations
 ; ===================================================================
 ; Emits the MapXxx endpoint registrations for one resource. When `with-auth?`
 ; is #t, .RequireAuthorization() is chained on every route except the 405
 ; stub for POST /{id} (no business logic to gate); /admin/createsearch,
 ; /admin/dropsearch, /purgeschema additionally require the "admin" role.
-; When `with-auth?` is #f (e.g. server sits behind a REST facade and is not
-; reachable from the outside), no authorization is chained — including on
-; the admin/purge routes.
+; When `with-auth?` is #f, no authorization is chained, including on the
+; admin/purge routes: access has to be restricted in front of the server.
 ; Rollback and $undelete are POST (state-changing); everything else follows
 ; FHIR REST verb conventions.
 (define (resource-routes resource with-auth?)

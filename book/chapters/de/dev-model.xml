@@ -1,0 +1,1306 @@
+<chapter xml:id="dev-model">
+  <title>Das Modell</title>
+  <para><indexterm significance="preferred"><primary>Modell</primary></indexterm><indexterm significance="preferred"><primary><filename>model/fhir.xml</filename></primary></indexterm>Alles,
+    was die beiden Server von FHIR wissen, kommt aus einer einzigen Datei,
+    <filename>model/fhir.xml</filename>: die Ressourcentypen mit ihren
+    Membern, die Datentypen, die Codelisten und die Suchparameter mit den
+    Pfaden, die sie lesen. Aus ihr schreibt der Generator den
+    Scaly-Server und der C#-Generator den C#-Server, und keiner der
+    beiden liest sonst etwas von HL7. Ein Konverter erzeugt die Datei
+    aus den Definitionen von HL7 für FHIR R5. Im Repository wird sie
+    festgehalten, sodass ein Build weder die Definitionen noch
+    den Konverter braucht.</para>
+  <para>Dieses Kapitel sagt, was in <filename>model/</filename> liegt und
+    wie es gelesen wird, was jedes Element und jedes Attribut des Modells
+    für den erzeugten Server bedeutet, woher das Modell kommt und was aus
+    einer Änderung am Modell folgt. Wie der Generator daraus Quelldateien
+    erzeugt, sagt <xref linkend="dev-generator"/>; die C#-Seite, die
+    dieselbe Datei liest, behandelt <xref linkend="dev-upstream"/>.</para>
+
+  <section xml:id="dev-model-files">
+    <title>Die vier Dateien und wie sie gelesen werden</title>
+    <para>Das Verzeichnis enthält vier Dateien:</para>
+    <variablelist>
+      <varlistentry>
+        <term><filename>model/fhir.xml</filename></term>
+        <listitem>
+          <para>Das Modell: ein XML-Dokument von rund achtzigtausend
+            Zeilen mit dem Wurzelelement <tag>fhir</tag>. Seine zweite
+            Zeile lautet
+            <literal>&lt;!DOCTYPE fhir SYSTEM "fire.dtd"&gt;</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>model/fire.dtd</filename></term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary><filename>model/fire.dtd</filename></primary></indexterm>Der
+            Dokumenttyp, nach dem das Modell gültig ist. Die Datei stimmt
+            Byte für Byte mit <filename>upstream/fire.dtd</filename>
+            überein.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>model/xml.dcl</filename></term>
+        <listitem>
+          <para><indexterm><primary><filename>model/xml.dcl</filename></primary></indexterm>Die
+            SGML-Deklaration für XML-Dokumente.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>model/catalog</filename></term>
+        <listitem>
+          <para><indexterm><primary><filename>model/catalog</filename></primary></indexterm>Eine
+            einzige Zeile, <literal>SGMLDECL xml.dcl</literal>: Sie sagt
+            dem Parser, mit welcher Deklaration die Dokumente dieses
+            Verzeichnisses gelesen werden.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para><indexterm><primary>SGML-Deklaration</primary></indexterm>Die
+      letzten beiden gibt es wegen des Programms, das das Modell liest.
+      dazzle ist ein DSSSL-Prozessor, und sein Parser ist ein
+      SGML-Parser: Ein XML-Dokument liest er als das, was XML in den
+      Begriffen von SGML ist, sobald eine Deklaration ihm das sagt –
+      dass Namen ihre Groß- und Kleinschreibung behalten, dass ein leeres
+      Element mit <literal>/&gt;</literal> enden darf, dass kein Tag
+      weggelassen wird. Der Parser sucht im Verzeichnis des Dokuments,
+      das er bekommt, nach einer Datei namens <literal>catalog</literal>,
+      und dieser Katalog nennt die Deklaration. Fehlt er, wird das Modell
+      mit den Vorgaben von SGML gelesen und die DTD schon in ihrer ersten
+      Zeile abgelehnt. So sieht es aus, wenn der Generator eine Kopie des
+      Modells ohne den Katalog bekommt:</para>
+    <programlisting language="sh">dazzle -t sgml -d codegen/scaly.dsl model/fhir.xml</programlisting>
+    <screen>dazzle:model/fire.dtd:1:57:E: omitted tag minimization parameter can be omitted only if OMITTAG NO is specified
+dazzle:model/fire.dtd:2:29:E: omitted tag minimization parameter can be omitted only if OMITTAG NO is specified
+...
+dazzle:I: maximum number of errors (200) reached; change with -E option</screen>
+    <para>Der Parser liest die DTD, und die Generatoren verlassen sich auf
+      das, was sie nur bekommen, wenn beim Parsen auch validiert
+      wird:</para>
+    <itemizedlist>
+      <listitem>
+        <para><emphasis>Vorgabewerte.</emphasis> Ein Attribut, das im
+          Modell nicht steht, hat den Wert, den die DTD deklariert. Im
+          festgehaltenen Modell gibt keine Ressource
+          <tag class="attribute">history</tag> an. Die Generatoren fragen
+          mit <function>history?</function> danach. Diese Prozedur liefert
+          wahr, wenn der Wert des Attributs <literal>true</literal> ist,
+          und das tut sie nur deshalb für jede Ressource, weil die DTD
+          diesen Wert vorgibt.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>IDs.</emphasis> <tag class="attribute">id</tag>
+          ist als ID deklariert und <tag class="attribute">ref</tag> als
+          Verweis auf eine ID. Einem Verweis folgen die Generatoren mit
+          <function>element-with-id</function> (<function>ref</function>
+          in <filename>upstream/codegen/utilities.scm</filename>), und
+          diese Prozedur fragt die Tabelle der IDs, die der Parser
+          führt.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Ob ein Modell gültig ist, sagt jeder validierende XML-Parser:
+      <command>xmllint --noout --valid model/fhir.xml</command> gibt für
+      das festgehaltene Modell nichts aus.</para>
+  </section>
+
+  <section xml:id="dev-model-outline">
+    <title>Die Gliederung des Modells</title>
+    <para><indexterm><primary>Modell</primary><secondary>Gliederung</secondary></indexterm>Das
+      Wurzelelement enthält drei Listen, und davor kann eine vierte
+      stehen:</para>
+    <programlisting language="dtd">&lt;!ELEMENT fhir (upgrades?, resources, elements, codesets)&gt;</programlisting>
+    <variablelist>
+      <varlistentry>
+        <term><tag>resources</tag></term>
+        <listitem>
+          <para>Ein <tag>resource</tag> für jeden Ressourcentyp von FHIR
+            R5, den die Liste des Konverters nennt, und eines für die
+            abstrakte <literal>Resource</literal>. Im festgehaltenen
+            Modell sind 146 davon aktiv, und acht sind nur um des Modells
+            willen da (<xref linkend="dev-model-active"/>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>elements</tag></term>
+        <listitem>
+          <para>Die Datentypen, die jede Ressource verwenden kann, jeder
+            als ein <tag>element</tag>: <literal>Address</literal>,
+            <literal>HumanName</literal>,
+            <literal>CodeableConcept</literal>,
+            <literal>Reference</literal> und dergleichen, dazu der
+            Basistyp <literal>Element</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>codesets</tag></term>
+        <listitem>
+          <para>Die Codelisten, die mehr als ein Typ verwendet. Eine
+            Codeliste, die nur eine einzige Ressource oder ein einziger
+            Datentyp verwendet, liegt in den eigenen
+            <tag>codesets</tag> dieses Typs.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>upgrades</tag></term>
+        <listitem>
+          <para>Die Schritte, die eine Datenbank anheben, die mit einer
+            früheren Version des Modells angelegt wurde
+            (<xref linkend="dev-model-upgrades"/>). Das festgehaltene
+            Modell hat keine.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para><indexterm><primary><tag>fhir</tag></primary></indexterm>Die
+      Attribute der Wurzel:</para>
+    <variablelist>
+      <varlistentry>
+        <term><tag class="attribute">name</tag></term>
+        <listitem>
+          <para>Der Name des Servers, <literal>Fire</literal>. Die
+            Generatoren fragen ihn mit <function>fhir-name</function> ab
+            und bilden daraus den ersten Teil jeder Route
+            (<literal>/fire</literal>), den Namen des Programms
+            (<filename role="made">server/fire.scaly</filename>) und des
+            Verzeichnisses daneben sowie den Namen der Klassen, die in den
+            Meldungen des C#-Servers vorkommen und deshalb auch in denen
+            des Scaly-Servers vorkommen müssen
+            (<literal>Fire.Model.Patient</literal>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag class="attribute">version</tag></term>
+        <listitem>
+          <para>Die Version, auf der eine Datenbank dieses Servers steht,
+            <literal>5.0.0</literal>. Der Server schreibt sie in eine
+            Datenbank, die er anlegt. Startet er mit einer Datenbank, die
+            es schon gibt, vergleicht er deren Version mit den Versionen
+            der Upgrade-Schritte.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag class="attribute">seed-path</tag>,
+          <tag class="attribute">password</tag>,
+          <tag class="attribute">reseed-secret</tag>,
+          <tag class="attribute">simplified</tag>,
+          <tag class="attribute">reasoning</tag></term>
+        <listitem>
+          <para>Stehen im festgehaltenen Modell nicht. Nach den ersten vier
+            fragen Prozeduren in
+            <filename>upstream/codegen/utilities.scm</filename>
+            (<function>fhir-seed-path</function>,
+            <function>fhir-password</function>,
+            <function>fhir-reseed-secret</function>,
+            <function>simplified?</function>): Die ersten drei sind
+            Vorgabewerte, die der C#-Generator in die Einstellungen des
+            C#-Servers schreibt, das vierte ist ein Schalter im Skript der
+            Seiten (<filename>upstream/codegen/js.scm</filename>). Nach
+            <tag class="attribute">reasoning</tag> fragt keine Datei der
+            beiden Generatoren.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="dev-model-resource">
+    <title>Eine Ressource</title>
+    <para><indexterm significance="preferred"><primary><tag>resource</tag></primary></indexterm>Eine
+      Ressource beginnt so:</para>
+    <programlisting language="xml">&lt;resource name="Patient" active="true" id="patient"&gt;
+    &lt;description&gt;Demographics and other administrative information ...&lt;/description&gt;
+  &lt;properties&gt;
+    &lt;property id="patient.id" name="id" type="id" summary="true"&gt;
+      ...</programlisting>
+    <para>Ihr Inhalt ist, in dieser Reihenfolge: ein
+      <tag>description</tag>, ihre <tag>properties</tag>, die
+      <tag>elements</tag>, die ihr allein gehören (die
+      Backbone-Elemente), ihre eigenen <tag>codesets</tag>, ihre
+      <tag>searches</tag> und danach, jeweils optional,
+      <tag>uniques</tag>, <tag>operations</tag> und
+      <tag>profiles</tag>. <tag class="attribute">name</tag> ist der Name
+      des Typs, wie FHIR ihn schreibt, <tag class="attribute">id</tag>
+      derselbe Name in Kleinbuchstaben; mit ihm beginnen die IDs ihrer
+      Eigenschaften und ihrer Backbone-Elemente.</para>
+
+    <section xml:id="dev-model-active">
+      <title>Was <tag class="attribute">active</tag> schaltet</title>
+      <para><indexterm significance="preferred"><primary><tag class="attribute">active</tag></primary></indexterm>Das
+        Attribut hat drei Werte, und zwei Prädikate in
+        <filename>upstream/codegen/utilities.scm</filename> lesen es für
+        beide Generatoren: <function>active?</function> ist wahr bei
+        <literal>true</literal>, <function>model?</function> bei
+        <literal>true</literal> und bei <literal>model</literal>.</para>
+      <variablelist>
+        <varlistentry>
+          <term><literal>true</literal></term>
+          <listitem>
+            <para>Der Server speichert und bedient den Typ. Für den
+              Scaly-Server heißt das: Der Name des Typs steht im Datensatz
+              <literal>types</literal> des erzeugten Modells. Für seine
+              Suchtabellen, seine Referenzen, seine Spalten, seine
+              Sortierschlüssel und seine erforderlichen Member gibt es
+              Datensätze. Das Schema hat seine Tabellen, das
+              CapabilityStatement führt ihn auf, im Web-Verzeichnis gibt
+              es eine Seite und ein Skript für ihn, und das erzeugte
+              Client-Paket enthält seine Suchparameter.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>model</literal></term>
+          <listitem>
+            <para>Der Server kennt die Member des Typs und speichert nichts
+              davon: Das erzeugte Modell hat wie bei einem aktiven Typ den
+              Eintrag seiner Member und die seiner Backbone-Elemente, aber
+              nichts von allem Übrigen. (Die abstrakte
+              <literal>Resource</literal> bekommt keinen Eintrag.) Im
+              festgehaltenen Modell haben acht diesen Wert:
+              <literal>Resource</literal>, <literal>Bundle</literal>,
+              <literal>CapabilityStatement</literal>,
+              <literal>CompartmentDefinition</literal>,
+              <literal>ConceptMap</literal>,
+              <literal>OperationDefinition</literal>,
+              <literal>OperationOutcome</literal> und
+              <literal>SearchParameter</literal>. Darunter ist, was ein
+              Server liest oder als Antwort sendet, ohne es aufzubewahren
+              – ein Bundle wird zerlegt, ein
+              OperationOutcome sagt, was schiefgegangen ist, und das
+              CapabilityStatement ist die Antwort auf
+              <literal>/fire/metadata</literal>.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><literal>false</literal></term>
+          <listitem>
+            <para>Der Vorgabewert der DTD: Der Typ steht im Modell, aber
+              von dem, was der Scaly-Generator schreibt, sind nur seine
+              Codelisten da, denn die werden für das ganze Modell
+              geschrieben.</para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <para>Welche Typen aktiv sind, entscheidet sich dort, wo das Modell
+        erzeugt wird: Der Konverter schreibt <literal>true</literal> für
+        jeden Ressourcentyp außer den acht
+        (<xref linkend="dev-model-converter"/>).</para>
+    </section>
+
+    <section xml:id="dev-model-history">
+      <title>Was <tag class="attribute">history</tag> schaltet</title>
+      <para><indexterm significance="preferred"><primary><tag class="attribute">history</tag></primary></indexterm><indexterm><primary>Ressourcentyp</primary><secondary>ohne Historie</secondary></indexterm>Der
+        Vorgabewert ist <literal>true</literal>: Die Versionen einer
+        Ressource werden aufbewahrt. Bei einer Ressource mit
+        <literal>history="false"</literal> bleibt nur die aktuelle Version
+        erhalten. Auf der Scaly-Seite steht ihr Name dann im Datensatz
+        <literal>unversioned</literal> des erzeugten Modells, das Schema
+        hat keine Historientabelle für sie, und das CapabilityStatement
+        gibt sie als <literal>no-version</literal> an, ohne die
+        Interaktionen <literal>history-instance</literal> und
+        <literal>history-type</literal>. <literal>vread</literal> bleibt:
+        Es liefert die aktuelle Version.</para>
+      <para>Im festgehaltenen Modell gibt es keine solche Ressource. Den
+        Fall sichert ein Modell, das für einen Test geändert wird:
+        <filename>tools/variants/nohistory/model.py</filename> schreibt
+        das Attribut in die Start-Tags von
+        <literal>Practitioner</literal> und <literal>Binary</literal> und
+        ändert sonst nichts (<xref linkend="dev-model-changed"/>).</para>
+    </section>
+
+    <section xml:id="dev-model-unread">
+      <title>Was die DTD deklariert und niemand liest</title>
+      <para>Die DTD deklariert für eine Ressource mehr, als die beiden
+        Generatoren lesen. Nach <tag class="attribute">meta</tag>,
+        <tag class="attribute">idtype</tag>,
+        <tag class="attribute">idcolumn</tag>,
+        <tag class="attribute">iddbtype</tag>,
+        <tag class="attribute">idlength</tag> und
+        <tag class="attribute">idproperties</tag>, nach den Elementen
+        <tag>uniques</tag> und <tag>profiles</tag> und bei einer
+        Eigenschaft nach <tag class="attribute">length</tag>,
+        <tag class="attribute">precision</tag>,
+        <tag class="attribute">scale</tag>,
+        <tag class="attribute">default</tag>,
+        <tag class="attribute">column</tag>,
+        <tag class="attribute">dbtype</tag>,
+        <tag class="attribute">integrity</tag> und
+        <tag class="attribute">ondelete</tag> fragt keine Datei in
+        <filename>codegen/</filename> und keine in
+        <filename>upstream/codegen/</filename>, und im festgehaltenen
+        Modell steht nichts davon. Ein Modell darf all das angeben und
+        bleibt gültig; die Server, die daraus erzeugt werden, sind
+        dieselben.</para>
+      <para><indexterm><primary><tag>operations</tag></primary></indexterm>Bei
+        den <tag>operations</tag> einer Ressource ist es anders: Der
+        Konverter schreibt sie – ein <tag>operation</tag> mit den
+        <tag>parameter</tag>-Elementen ihres <tag>input</tag> und ihres
+        <tag>output</tag> für jede OperationDefinition von HL7, die den
+        Typ nennt –, aber kein Generator liest sie. Dass das Modell eine
+        Operation nennt, bringt keinen der beiden Server dazu, sie zu
+        beantworten.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-model-properties">
+    <title>Eigenschaften, Elemente und Codelisten</title>
+    <para><indexterm significance="preferred"><primary><tag>property</tag></primary></indexterm>Ein
+      <tag>property</tag> ist ein Member einer Ressource oder eines
+      Elements. Seine ID ist der Pfad in Kleinbuchstaben
+      (<literal>patient.generalpractitioner</literal>), sein
+      <tag class="attribute">name</tag> der Name des Members in JSON.
+      Geschrieben werden diese Attribute:</para>
+    <variablelist>
+      <varlistentry>
+        <term><tag class="attribute">type</tag></term>
+        <listitem>
+          <para>Einer der primitiven Typen von FHIR
+            (<literal>string</literal>, <literal>boolean</literal>,
+            <literal>dateTime</literal>, <literal>decimal</literal> und
+            die übrigen, die die DTD aufzählt; ohne Angabe
+            <literal>string</literal>) oder <literal>code</literal>,
+            <literal>element</literal> oder
+            <literal>variant</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag class="attribute">ref</tag></term>
+        <listitem>
+          <para>Beim Typ <literal>element</literal> die ID des
+            <tag>element</tag>, das der Typ des Members ist: ein Datentyp
+            des Modells (<literal>humanname</literal>) oder ein
+            Backbone-Element der Ressource
+            (<literal>patientcontact</literal>). Beim Typ
+            <literal>code</literal> die ID des <tag>codeset</tag>, aus dem
+            der Wert des Members stammen muss; ein Code ohne diese Angabe
+            wird an keiner Liste geprüft.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag class="attribute">iscollection</tag>,
+          <tag class="attribute">notnull</tag></term>
+        <listitem>
+          <para>Der Member darf mehrfach vorkommen; der Member muss da
+            sein. Nach beiden richtet sich die Validierung einer
+            Ressource, und <tag class="attribute">iscollection</tag>
+            entscheidet außerdem, wie ein Suchparameter zu diesem Member
+            gespeichert wird.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag class="attribute">summary</tag>,
+          <tag class="attribute">modifier</tag></term>
+        <listitem>
+          <para>So kennzeichnet HL7 die Summary-Elemente und die
+            Modifier-Elemente. Die Referenzseite des
+            Typs im Web-Verzeichnis zeigt beides an
+            (<filename>upstream/codegen/html.scm</filename>); sonst liest
+            es niemand.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para><indexterm><primary><tag>variants</tag></primary></indexterm><indexterm><primary>Typauswahl</primary></indexterm>Ein
+      Auswahlelement von FHIR – <literal>deceased[x]</literal> – ist eine
+      einzige Eigenschaft vom Typ <literal>variant</literal>. Ihr Name
+      steht ohne das <literal>[x]</literal>, und für jeden Typ, den sie
+      haben kann, enthält sie ein <tag>variant</tag>:</para>
+    <programlisting language="xml">&lt;property id="patient.deceased" name="deceased" type="variant"
+          summary="true" modifier="true"&gt;
+  &lt;description&gt;Indicates if the individual is deceased or not.&lt;/description&gt;
+  &lt;variants&gt;
+    &lt;variant type="boolean"/&gt;
+    &lt;variant type="dateTime"/&gt;
+  &lt;/variants&gt;
+&lt;/property&gt;</programlisting>
+    <para>Daraus bilden die Generatoren die Namen der Member
+      (<literal>deceasedBoolean</literal>,
+      <literal>deceasedDateTime</literal>;
+      <function>variant-suffix</function>), und das erzeugte Modell sagt,
+      dass sie zu einem einzigen Auswahlelement gehören. Ein
+      <tag>variant</tag> vom Typ <literal>element</literal> hat wie eine
+      Eigenschaft ein <tag class="attribute">ref</tag>.</para>
+    <para><indexterm><primary><tag>targets</tag></primary></indexterm>Eine
+      Referenz nennt die Ressourcentypen, auf die sie verweisen darf, in
+      <tag>targets</tag>. Dieses Element steht unter der Eigenschaft oder
+      unter der Variante, die die Referenz ist:</para>
+    <programlisting language="xml">&lt;property id="patient.generalpractitioner" name="generalPractitioner"
+          type="element" ref="reference" iscollection="true"&gt;
+  &lt;description&gt;Patients nominated care provider.&lt;/description&gt;
+  &lt;targets&gt;
+    &lt;target resource="Organization"/&gt;
+    &lt;target resource="Practitioner"/&gt;
+    &lt;target resource="PractitionerRole"/&gt;
+  &lt;/targets&gt;
+&lt;/property&gt;</programlisting>
+
+    <section xml:id="dev-model-elements">
+      <title>Elemente</title>
+      <para><indexterm significance="preferred"><primary><tag>element</tag></primary></indexterm><indexterm><primary>Backbone-Element</primary></indexterm>Ein
+        <tag>element</tag> ist ein Typ, der keine Ressource ist. Die
+        Elemente des Modells selbst, unter den <tag>elements</tag> der
+        Wurzel, sind die Datentypen von FHIR. Die unter den
+        <tag>elements</tag> einer Ressource sind deren Backbone-Elemente,
+        und ein Element enthält die Backbone-Elemente unter ihm in
+        eigenen <tag>elements</tag>. Die ID eines Backbone-Elements ist
+        der Pfad ohne seine Punkte (<literal>patientcontact</literal>),
+        sein <tag class="attribute">name</tag> der letzte Teil des Pfads
+        mit großem Anfangsbuchstaben (<literal>Contact</literal>), und
+        seine Beschreibung ist ein Satz, den der Konverter bildet. Die
+        Eigenschaften eines Backbone-Elements behalten in ihren IDs den
+        Pfad mit seinen Punkten
+        (<literal>patient.contact.name</literal>).</para>
+      <para><indexterm><primary><tag class="attribute">explicit</tag></primary></indexterm><tag class="attribute">explicit</tag>
+        ist der Name, den die Definitionen von HL7 einem Backbone-Element
+        geben, wenn sich der letzte Teil des Pfads nicht als Name eines
+        Typs eignet. Die Generatoren holen ihn mit
+        <function>fhir-model-explicit-name</function> und nur dann, wenn
+        er der Name einer Klasse sein kann: Der Konverter schreibt den
+        ersten Text, den er unter den Extensions der Definition findet,
+        und bei einigen wenigen Elementen ist das der Text einer anderen
+        Extension, zwei Zahlen und ein Semikolon.
+        <tag class="attribute">backbone</tag> wird bei einem Datentyp
+        geschrieben, der von <literal>BackboneElement</literal>
+        abgeleitet ist; im festgehaltenen Modell gibt es keinen, und kein
+        Generator fragt danach.</para>
+    </section>
+
+    <section xml:id="dev-model-codesets">
+      <title>Codelisten</title>
+      <para><indexterm significance="preferred"><primary><tag>codeset</tag></primary></indexterm><indexterm><primary>Codeliste</primary></indexterm>Ein
+        <tag>codeset</tag> ist die Liste der Werte, die ein Code haben
+        darf, wenn HL7 ihn verbindlich (required) an ein ValueSet bindet.
+        Es hat eine ID, auf die das <tag class="attribute">ref</tag> einer
+        Eigenschaft verweist, einen Namen, eine Beschreibung und in
+        <tag>codes</tag> für jeden Wert ein <tag>code</tag>:
+        <tag class="attribute">value</tag> ist der Code, wie er gesendet
+        wird, <tag class="attribute">name</tag> ein daraus gebildeter
+        Name, den eine Programmiersprache zulässt. Der Scaly-Generator
+        schreibt jede Codeliste des Modells als einen Datensatz von
+        Werten, an dem das Laufzeitsystem einen Code prüft, und das Skript
+        der Seiten bietet die Werte in einer Liste an.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-model-searches">
+    <title>Suchparameter</title>
+    <para><indexterm significance="preferred"><primary><tag>search</tag> (Element des Modells)</primary></indexterm><indexterm><primary>Suchparameter</primary><secondary>im Modell</secondary></indexterm>Die
+      <tag>searches</tag> einer Ressource enthalten für jeden
+      Suchparameter des Typs ein <tag>search</tag>:</para>
+    <programlisting language="xml">&lt;search name="gender" query="Gender" type="token"&gt;
+  &lt;paths&gt;
+    &lt;path&gt;
+      &lt;parts&gt;
+        &lt;part ref="patient.gender"/&gt;
+      &lt;/parts&gt;
+    &lt;/path&gt;
+  &lt;/paths&gt;
+&lt;/search&gt;</programlisting>
+    <para><tag class="attribute">name</tag> ist der Parameter, wie eine
+      Anfrage ihn schreibt, <tag class="attribute">query</tag> derselbe
+      Name in einer Form, die eine Programmiersprache zulässt (der
+      C#-Generator fragt ihn mit <function>search-query</function> ab),
+      und <tag class="attribute">type</tag> der Typ des Parameters in den
+      Worten von FHIR: <literal>token</literal>,
+      <literal>reference</literal>, <literal>quantity</literal>,
+      <literal>string</literal>, <literal>uri</literal>,
+      <literal>date</literal>, <literal>number</literal>,
+      <literal>composite</literal> oder <literal>special</literal>. Eine
+      Suche hat nur dann eine <tag class="attribute">id</tag>, wenn etwas
+      auf sie verweist – ein Upgrade-Schritt tut das
+      (<xref linkend="dev-model-upgrades"/>) –, und nach
+      <tag class="attribute">customsort</tag> fragt kein Generator.</para>
+    <para><indexterm><primary><tag>path</tag></primary></indexterm><indexterm><primary><tag>part</tag></primary></indexterm>Ein
+      <tag>path</tag> ist ein Weg von der Ressource zu einem Wert, und ein
+      Parameter, dessen FHIRPath-Ausdruck eine Vereinigung ist, hat
+      mehrere davon. Seine <tag>parts</tag> sind die Schritte: Jedes
+      <tag>part</tag> nennt mit <tag class="attribute">ref</tag> eine
+      Eigenschaft, das erste eine Eigenschaft der Ressource, jedes weitere
+      eine Eigenschaft des Typs, den die vorige hat. (Der einzige Teil im
+      Pfad eines zusammengesetzten Parameters nennt die Ressource selbst.)
+      Hinter den Teilen kann in einem Pfad noch stehen:</para>
+    <variablelist>
+      <varlistentry>
+        <term><tag>casts</tag></term>
+        <listitem>
+          <para><indexterm><primary><tag>cast</tag></primary></indexterm>Der
+            Typ, auf den ein Auswahlelement eingeengt wird. Der Parameter
+            <literal>value-quantity</literal> einer Observation liest
+            <literal>value[x]</literal>, wenn es eine Quantity ist:</para>
+          <programlisting language="xml">&lt;path&gt;
+  &lt;parts&gt;
+    &lt;part ref="observation.value"/&gt;
+  &lt;/parts&gt;
+  &lt;casts&gt;
+    &lt;cast to="Quantity"/&gt;
+  &lt;/casts&gt;
+&lt;/path&gt;</programlisting>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>targets</tag></term>
+        <listitem>
+          <para>Bei einem Referenzparameter die Ressourcentypen, auf die die
+            Referenz am Ende dieses Pfads verweisen darf. Der
+            Scaly-Generator schreibt davon die Typen, über die eine Kette
+            oder eine Sortierung führen darf, und lässt die nicht aktiven
+            weg.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>components</tag></term>
+        <listitem>
+          <para><indexterm><primary><tag>component</tag></primary></indexterm><indexterm><primary>zusammengesetzter Parameter</primary></indexterm>Bei
+            einem zusammengesetzten Parameter für jeden seiner Teile ein
+            <tag>component</tag> mit der Eigenschaft, die es liest, und,
+            wenn diese ein Auswahlelement ist, einer Einengung:</para>
+          <programlisting language="xml">&lt;search name="code-value-quantity" query="CodeValueQuantity"
+        type="composite"&gt;
+  &lt;paths&gt;
+    &lt;path&gt;
+      &lt;parts&gt;
+        &lt;part ref="observation"/&gt;
+      &lt;/parts&gt;
+      &lt;components&gt;
+        &lt;component ref="observation.code"/&gt;
+        &lt;component ref="observation.value"&gt;
+          &lt;casts&gt;
+            &lt;cast to="Quantity"/&gt;
+          &lt;/casts&gt;
+        &lt;/component&gt;
+      &lt;/components&gt;
+    &lt;/path&gt;
+  &lt;/paths&gt;
+&lt;/search&gt;</programlisting>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Was die Generatoren aus einer Suche machen, entscheiden ihr Typ
+      und die Eigenschaften, zu denen ihr erster Pfad führt. Die Prädikate
+      dafür haben beide Generatoren gemeinsam
+      (<filename>upstream/codegen/migration.scm</filename>,
+      <filename>upstream/codegen/models.scm</filename>).
+      <function>search-is-inline?</function> sagt, dass der Wert eine
+      Spalte in der eigenen Tabelle der Ressource ist. Das gilt für einen
+      Token-Parameter zu einem Code oder einem booleschen Wert, für einen
+      Parameter zu einem Zeitpunkt und für einen Zahlenparameter zu
+      einer Zahl, jeweils nur, wenn die Eigenschaft keine Sammlung ist.
+      Jeder andere bediente Parameter hat eine eigene Suchtabelle. Welche
+      Parameter die Server überhaupt beantworten, sagt
+      <function>search-is-served?</function>: alle mit einer Spalte oder
+      mit einer Tabelle für einen der sieben einfachen Typen, dazu
+      <literal>_lastUpdated</literal> und von den zusammengesetzten vier,
+      die mit Namen genannt sind. Wie eine Tabelle gefüllt und abgefragt
+      wird, sagt <xref linkend="dev-search"/>.</para>
+    <para>Zweierlei wird geschrieben und nicht gelesen. Die Komponenten
+      eines zusammengesetzten Parameters stehen im Modell für alle bis auf
+      einige wenige der zusammengesetzten Parameter, die HL7 definiert,
+      und kein Generator liest sie: Die vier, die bedient werden, bedient
+      eigens für sie geschriebener Code
+      (<filename>packages/fhir/0.1.0/fhir/Composite.scaly</filename>). Und
+      ein <tag>part</tag> kann mehr tragen als sein
+      <tag class="attribute">ref</tag> –
+      <tag class="attribute">property</tag> und
+      <tag class="attribute">type</tag>, wenn der Ausdruck eine Liste
+      filtert (ein <literal>phone</literal> unter den Einträgen von
+      telecom), <tag class="attribute">first</tag>, wenn er das erste
+      Element nimmt, <tag class="attribute">notnull</tag>,
+      <tag class="attribute">variant</tag>,
+      <tag class="attribute">op</tag> und
+      <tag class="attribute">value</tag> für die drei Parameter namens
+      <literal>deceased</literal>. Der Konverter schreibt diese Attribute,
+      und die Generatoren fragen nicht danach: Sie erkennen diese Fälle am
+      Namen des Parameters und am Typ der Eigenschaft. Ein neuer Parameter
+      dieser Art wird nicht schon deshalb bedient, weil das Modell ihn
+      beschreibt.</para>
+  </section>
+
+  <section xml:id="dev-model-upgrades">
+    <title>Upgrade-Schritte</title>
+    <para><indexterm significance="preferred"><primary><tag>upgrades</tag></primary></indexterm><indexterm><primary>Upgrade-Schritte</primary></indexterm>Ändert
+      ein Modell, was eine Datenbank enthalten muss, so müssen die
+      vorhandenen Datenbanken nachziehen. Wie, sagt das Modell: Ein
+      <tag>upgrade</tag> nennt in <tag class="attribute">to</tag> die
+      Version, zu der es führt, und enthält die Aktionen des Schritts.
+      Die <tag class="attribute">version</tag> der Wurzel ist dann die des
+      letzten Schritts, wie es
+      <filename>tools/upgrade/model.py</filename> schreibt.</para>
+    <variablelist>
+      <varlistentry>
+        <term><tag>newsearch</tag></term>
+        <listitem>
+          <para>Ein neuer Suchparameter. Das
+            <tag class="attribute">ref</tag> ist die ID des
+            <tag>search</tag>, diese Suche braucht also eine
+            <tag class="attribute">id</tag>. Ist der Parameter eine Spalte
+            in der Tabelle der Ressource, fügt das SQL des Schritts die
+            Spalte hinzu; hat er eine eigene Tabelle, legt der Server die
+            Tabelle an. Gefüllt wird beides aus den gespeicherten
+            Ressourcen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>dropsearch</tag></term>
+        <listitem>
+          <para>Ein Suchparameter, den es nicht mehr gibt. Er steht nicht
+            mehr im Modell, deshalb nennt ihn die Aktion mit
+            <tag class="attribute">resource</tag> und
+            <tag class="attribute">name</tag>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>newresource</tag>, <tag>dropresource</tag></term>
+        <listitem>
+          <para>Ein Ressourcentyp, der für den Server neu ist, genannt mit
+            der ID seines <tag>resource</tag>, und einer, den es nicht
+            mehr gibt, genannt mit seinem Namen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>addhistory</tag></term>
+        <listitem>
+          <para>Ein Ressourcentyp, der bisher keine Historie führte und
+            jetzt eine führt.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>keepbinarydata</tag></term>
+        <listitem>
+          <para>Bei PostgreSQL entfernt der Schritt den Fremdschlüssel, der
+            von der Datentabelle eines Binarys zur Ressource führt. Deshalb
+            bleiben die Bytes eines Binarys erhalten, wenn das Binary
+            gelöscht wird.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>applybundle</tag></term>
+        <listitem>
+          <para>Ein Bundle aus dem Verzeichnis der Anfangsdaten, genannt in
+            <tag class="attribute">file</tag>, das angewendet wird. Der
+            C#-Server wendet es an, der Scaly-Server nicht: Er meldet das,
+            und der Schritt scheitert.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>datamigration</tag></term>
+        <listitem>
+          <para>Eine Migration, die für den C#-Server von Hand als
+            C#-Klasse geschrieben ist. Der Scaly-Server hat keine solchen
+            Klassen: Einen Schritt, der eine nennt, führt er nicht
+            aus, es sei denn, am Element steht
+            <tag class="attribute">run</tag><literal>="v1"</literal>; dann
+            lässt der Generator das Element aus den Datensätzen
+            weg.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><tag>recreatestorage</tag></term>
+        <listitem>
+          <para>Deklariert, aber von keinem der beiden Server ausgeführt.
+            Der Scaly-Generator reicht eine Aktion, die er nicht kennt,
+            mit ihrem Namen weiter, und der Scaly-Server lehnt den Schritt
+            ab: „The upgrade's action recreatestorage is not known to this
+            server.“ (Dieser Server kennt die Aktion recreatestorage des
+            Upgrades nicht.) Der C#-Generator übergeht die Aktion.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Für jeden Schritt und jede Datenbank schreiben beide Generatoren
+      das SQL des Schritts mit derselben Prozedur,
+      <function>upgrade-step-sql</function> in
+      <filename>upstream/codegen/dbupgrade.scm</filename>. Der
+      Scaly-Generator schreibt es als eigenes Skript
+      (<filename role="made">server/fire/sql/postgresql.upgrade.5.0.1.sql</filename>)
+      und dazu einen Datensatz mit dem, was der Server außer dem SQL tut
+      (<function>scaly-upgrades</function> in
+      <filename>codegen/model.scm</filename>). Mit dem Modell aus
+      <filename>tools/upgrade/model.py</filename> hat das erzeugte Modell
+      die folgenden Zeilen; beim festgehaltenen Modell ist der Datensatz
+      der Schritte leer:</para>
+        <screen>record(out, "@@=:upgrades\n5.0.1 5.0.2\n")
+record(out, "@@U:5.0.1\nnewsearch Patient gender\nnewsearch Patient family\n\n")
+record(out, "@@U:5.0.2\nnewsearch Practitioner qualification-period\n\n")</screen>
+    <para>Was der Server beim Start mit einem Schritt tut, sagt
+      <xref linkend="dev-storage"/>.</para>
+  </section>
+
+  <section xml:id="dev-model-glance">
+    <title>Der Dokumenttyp auf einen Blick</title>
+    <para><indexterm><primary>Dokumenttyp des Modells</primary></indexterm>Was
+      die Abschnitte oben einzeln sagen, steht hier noch einmal als Tabelle
+      zum Nachschlagen: was <filename>model/fire.dtd</filename> deklariert,
+      ob es im festgehaltenen Modell steht und wer es liest. „Beide
+      Generatoren“ sind der Scaly-Generator und der C#-Generator. Ein
+      Element im Plural, das nur seine Kindelemente enthält, ist
+      weggelassen.</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="5*"/>
+        <colspec colwidth="2*"/>
+        <colspec colwidth="3*"/>
+        <thead>
+          <row><entry>deklariert</entry><entry>im festgehaltenen Modell</entry><entry>wer es liest</entry></row>
+        </thead>
+        <tbody>
+            <row><entry><tag>fhir</tag>: <tag class="attribute">name</tag>, <tag class="attribute">version</tag></entry><entry>ja</entry><entry>beide Generatoren</entry></row>
+            <row><entry><tag>fhir</tag>: <tag class="attribute">simplified</tag></entry><entry>nein</entry><entry>das Skript der Seiten, für beide Server</entry></row>
+            <row><entry><tag>fhir</tag>: <tag class="attribute">seed-path</tag>, <tag class="attribute">password</tag>, <tag class="attribute">reseed-secret</tag></entry><entry>nein</entry><entry>der C#-Generator</entry></row>
+            <row><entry><tag>fhir</tag>: <tag class="attribute">reasoning</tag></entry><entry>nein</entry><entry>niemand</entry></row>
+            <row><entry><tag>upgrades</tag>, <tag>upgrade</tag> und seine Aktionen</entry><entry>nein</entry><entry>beide Generatoren; <tag>recreatestorage</tag>: niemand</entry></row>
+            <row><entry><tag>resource</tag>: <tag class="attribute">id</tag>, <tag class="attribute">name</tag>, <tag class="attribute">active</tag></entry><entry>ja</entry><entry>beide Generatoren</entry></row>
+            <row><entry><tag>resource</tag>: <tag class="attribute">history</tag></entry><entry>nein: es gilt der Vorgabewert</entry><entry>beide Generatoren</entry></row>
+            <row><entry><tag>resource</tag>: <tag class="attribute">meta</tag>, <tag class="attribute">idtype</tag>, <tag class="attribute">idcolumn</tag>, <tag class="attribute">iddbtype</tag>, <tag class="attribute">idlength</tag>, <tag class="attribute">idproperties</tag>; <tag>uniques</tag>, <tag>profiles</tag></entry><entry>nein</entry><entry>niemand</entry></row>
+            <row><entry><tag>description</tag></entry><entry>ja</entry><entry>die Seiten des Web-Verzeichnisses, für eine Ressource und eine Eigenschaft</entry></row>
+            <row><entry><tag>property</tag>: <tag class="attribute">id</tag>, <tag class="attribute">name</tag>, <tag class="attribute">type</tag>, <tag class="attribute">ref</tag>, <tag class="attribute">iscollection</tag>, <tag class="attribute">notnull</tag></entry><entry>ja</entry><entry>beide Generatoren</entry></row>
+            <row><entry><tag>property</tag>: <tag class="attribute">summary</tag>, <tag class="attribute">modifier</tag></entry><entry>ja</entry><entry>die Seiten des Web-Verzeichnisses</entry></row>
+            <row><entry><tag>property</tag>: <tag class="attribute">length</tag>, <tag class="attribute">precision</tag>, <tag class="attribute">scale</tag>, <tag class="attribute">default</tag>, <tag class="attribute">column</tag>, <tag class="attribute">dbtype</tag>, <tag class="attribute">integrity</tag>, <tag class="attribute">ondelete</tag></entry><entry>nein</entry><entry>niemand</entry></row>
+            <row><entry><tag>variant</tag>: <tag class="attribute">type</tag>, <tag class="attribute">ref</tag>; <tag>target</tag>: <tag class="attribute">resource</tag></entry><entry>ja</entry><entry>beide Generatoren</entry></row>
+            <row><entry><tag>element</tag>: <tag class="attribute">id</tag>, <tag class="attribute">name</tag>, <tag class="attribute">explicit</tag></entry><entry>ja</entry><entry>beide Generatoren</entry></row>
+            <row><entry><tag>element</tag>: <tag class="attribute">backbone</tag></entry><entry>nein</entry><entry>niemand</entry></row>
+            <row><entry><tag>codeset</tag>: <tag class="attribute">id</tag>, <tag class="attribute">name</tag>; <tag>code</tag>: <tag class="attribute">value</tag></entry><entry>ja</entry><entry>beide Generatoren</entry></row>
+            <row><entry><tag>code</tag>: <tag class="attribute">name</tag></entry><entry>ja</entry><entry>niemand</entry></row>
+            <row><entry><tag>search</tag>: <tag class="attribute">name</tag>, <tag class="attribute">type</tag></entry><entry>ja</entry><entry>beide Generatoren</entry></row>
+            <row><entry><tag>search</tag>: <tag class="attribute">query</tag></entry><entry>ja</entry><entry>der C#-Generator</entry></row>
+            <row><entry><tag>search</tag>: <tag class="attribute">id</tag></entry><entry>nein</entry><entry>ein Upgrade-Schritt, der auf die Suche verweist</entry></row>
+            <row><entry><tag>search</tag>: <tag class="attribute">customsort</tag></entry><entry>nein</entry><entry>niemand</entry></row>
+            <row><entry><tag>path</tag>, <tag>part</tag>: <tag class="attribute">ref</tag>; <tag>cast</tag>: <tag class="attribute">to</tag></entry><entry>ja</entry><entry>beide Generatoren</entry></row>
+            <row><entry><tag>part</tag>: <tag class="attribute">property</tag>, <tag class="attribute">type</tag>, <tag class="attribute">first</tag>, <tag class="attribute">notnull</tag>, <tag class="attribute">variant</tag>, <tag class="attribute">op</tag>, <tag class="attribute">value</tag></entry><entry>ja, bei einigen wenigen</entry><entry>niemand</entry></row>
+            <row><entry><tag>part</tag>: <tag class="attribute">resolve</tag></entry><entry>nein</entry><entry>niemand</entry></row>
+            <row><entry><tag>components</tag>, <tag>component</tag></entry><entry>ja</entry><entry>niemand</entry></row>
+            <row><entry><tag>operations</tag>, <tag>operation</tag>, <tag>input</tag>, <tag>output</tag>, <tag>parameter</tag></entry><entry>ja</entry><entry>niemand</entry></row>
+            <row><entry><tag>operation</tag>, <tag>parameter</tag>: <tag class="attribute">implemented</tag></entry><entry>nein</entry><entry>niemand</entry></row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>„Niemand“ ist, was sich ergibt, wenn man beide Generatoren nach
+      dem Namen des Attributs in Anführungszeichen durchsucht; ein
+      Versprechen ist es nicht
+      (<xref linkend="dev-model-must-read"/>).</para>
+  </section>
+
+  <section xml:id="dev-model-origin">
+    <title>Woher das Modell kommt</title>
+    <para><indexterm><primary>Definitionen von HL7</primary></indexterm><indexterm><primary>FHIR-R5-Definitionen</primary></indexterm>HL7
+      veröffentlicht FHIR R5 nicht nur als Seiten, sondern auch als
+      Definitionen, die ein Programm lesen kann: Ressourcen von FHIR, die
+      FHIR beschreiben, in ein einziges Archiv gepackt.
+      <filename>upstream/tools/fetch-definitions.sh</filename> holt dieses
+      Archiv von
+      <uri>https://hl7.org/fhir/R5/definitions.json.zip</uri> und packt es
+      nach <filename role="made">upstream/fhir-r5</filename> aus, und zwar
+      nur einmal: Ist
+      <filename role="made">upstream/fhir-r5/profiles-resources.json</filename>
+      vorhanden, meldet das Skript <literal>fhir-r5: there</literal>
+      (schon da) und holt nichts. Hat es das Archiv geholt, gibt es dessen
+      <filename role="made">version.info</filename> aus. Das Verzeichnis
+      liegt nicht im Repository (<filename>upstream/.gitignore</filename>).
+      Von den Dateien darin lesen die Konverter vier:</para>
+    <variablelist>
+      <varlistentry>
+        <term><filename role="made">profiles-resources.json</filename></term>
+        <listitem>
+          <para>Ein Bundle mit einer StructureDefinition für jeden
+            Ressourcentyp – die Eigenschaften kommen aus ihrem Snapshot –
+            und mit den OperationDefinitions.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename role="made">profiles-types.json</filename></term>
+        <listitem>
+          <para>Die StructureDefinitions der Datentypen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename role="made">search-parameters.json</filename></term>
+        <listitem>
+          <para>Die SearchParameters, jeder mit den Ressourcentypen, zu
+            denen er gehört, und einem FHIRPath-Ausdruck.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename role="made">valuesets.json</filename></term>
+        <listitem>
+          <para>Die ValueSets und CodeSystems, aus denen die Codelisten
+            entstehen.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para><indexterm><primary>Lizenzen</primary></indexterm>Das Modell
+      entsteht also aus den Definitionen von HL7: Seine Struktur kommt vom
+      Konverter, und die Beschreibungen seiner Typen, Eigenschaften und
+      Codes sind Sätze aus diesen Definitionen, auf ASCII reduziert. Die
+      beiden Lizenztexte des Repositorys sprechen von den eigenen Dateien
+      des Repositorys. Über das Modell sagt das README, der Konverter
+      schreibe es aus den Definitionen von HL7, und die DTD daneben sei
+      die von upstream. Unter welchen Bedingungen HL7 die
+      Definitionen veröffentlicht, sagt der Quellbaum nicht, und er enthält
+      auch keine Kopie von ihnen. Wer das Modell weitergibt, liest diese
+      Bedingungen dort, wo HL7 sie nennt.</para>
+  </section>
+
+  <section xml:id="dev-model-converter">
+    <title>Der Konverter</title>
+    <para><indexterm significance="preferred"><primary>Konverter</primary></indexterm><indexterm significance="preferred"><primary><filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename></primary></indexterm>Der
+      Konverter ist ein einziges Scaly-Programm,
+      <filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename>, das neben
+      den Paketen von Scaly selbst nur das Paket <literal>json</literal>
+      braucht. Es bekommt das Verzeichnis der Definitionen und die Datei,
+      die es schreiben soll:</para>
+    <programlisting language="sh">mkdir -p server/build
+scaly build tools/fhir-to-xml/fhir-to-xml.scaly \
+    -o server/build/fhir-to-xml --release
+server/build/fhir-to-xml upstream/fhir-r5 model/fhir.xml</programlisting>
+    <para>Mit weniger Argumenten aufgerufen, gibt es seine Aufrufzeile aus
+      und endet mit Status 2. Kann es eine der vier Dateien nicht lesen
+      oder die Ausgabe nicht schreiben, meldet es das und endet mit
+      Status 1:</para>
+    <screen>usage: fhir-to-xml DEFINITIONS OUTPUT -- HL7's FHIR R5 definitions (the directory of definitions.json.zip, unpacked) as the model in XML</screen>
+    <para>Für dieses Buch wurde der Konverter mit der installierten
+      Toolchain gebaut und mit einer Kopie der Definitionen ausgeführt;
+      was er schreibt, ist Byte für Byte
+      <filename>model/fhir.xml</filename>
+      (<xref linkend="dev-model-pin"/>).</para>
+    <para>Seine Arbeit in der Reihenfolge von
+      <function>main</function>:</para>
+    <orderedlist>
+      <listitem>
+        <para>Die vier Dateien werden gelesen und geparst.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Die Ressourcen.</emphasis> Jede
+          StructureDefinition aus
+          <filename role="made">profiles-resources.json</filename>, deren
+          Name in der Liste von <function>resource_names</function> steht,
+          wird zu einer Ressource, in der Reihenfolge der Datei. Ihr
+          <tag class="attribute">active</tag> ist bei den acht
+          <literal>model</literal> und bei allen anderen
+          <literal>true</literal>. Jedes Element ihres Snapshots geht
+          durch <function>handle_element</function>. Diese Funktion macht
+          daraus eine Eigenschaft, ein Backbone-Element oder beides und
+          fügt bei einem verbindlich gebundenen Code dessen Codeliste
+          hinzu (<function>add_codeset</function>).</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Die Datentypen.</emphasis> Dasselbe geschieht mit
+          den StructureDefinitions aus
+          <filename role="made">profiles-types.json</filename>, die
+          <function>data_type_names</function> nennt.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Die Suchen</emphasis>
+          (<function>build_searches</function>). Jede Ressource bekommt
+          <literal>_lastUpdated</literal>. Danach wird jeder
+          SearchParameter für jeden seiner Basistypen bearbeitet, den das
+          Modell hat: Sein Ausdruck wird am <literal>|</literal>
+          zerschnitten, und jedes Stück, das mit dem Namen des Typs
+          beginnt, wird zu einem Pfad geparst
+          (<function>parse_path</function>). Bei einem zusammengesetzten
+          Parameter kommen die Komponenten hinzu
+          (<function>add_components</function>). Ein Parameter wird
+          weggelassen, wenn sein Code mit einem Unterstrich beginnt, wenn
+          er keinen Ausdruck hat, wenn der Ausdruck eine Extension liest
+          oder wenn er eine Referenz zu etwas anderem auflöst als zur
+          Prüfung ihres Typs. Hat eine Suche für einen Typ keinen Pfad,
+          wird sie für ihn nicht geschrieben.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Die Operationen</emphasis>
+          (<function>build_operations</function>), aus den
+          OperationDefinitions.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Das XML</emphasis>
+          (<function>put_model</function>): die Wurzel mit dem Namen
+          <literal>Fire</literal> und der Version
+          <literal>5.0.0</literal>, die Ressourcen, die Elemente, die
+          Codelisten des Modells. Eine Beschreibung verliert ihre
+          Zeilenenden, ihre Apostrophe und alles, was nicht ASCII
+          ist.</para>
+      </listitem>
+    </orderedlist>
+    <para>Was der Konverter entscheidet, entscheidet er mit Konstanten am
+      Anfang seines Quelltexts: den Namen der Ressourcentypen
+      (<function>resource_names</function>), der primitiven Typen
+      (<function>primitive_names</function>), der Datentypen, die zu
+      Elementen werden (<function>data_type_names</function>), und der
+      Codelisten, die dem Modell gehören und nicht einem einzelnen Typ
+      (<function>shared_codeset_names</function>). Kommt bei HL7 ein Typ
+      hinzu, steht er im Modell, sobald sein Name in der Liste
+      steht.</para>
+    <para>Während der Arbeit besteht das Modell aus Tabellen von Zahlen
+      (<classname>Model</classname>): Jeder Text wird einmal aufbewahrt,
+      eine Zelle enthält die Nummer eines Texts, und eine Liste, die zu
+      einem Objekt gehört, ist ein Bereich von Zeilen einer anderen
+      Tabelle.</para>
+
+    <section xml:id="dev-model-port">
+      <title>Eine Portierung, Routine für Routine</title>
+      <para><indexterm><primary>Konverter</primary><secondary>der von upstream</secondary></indexterm><indexterm><primary><filename>upstream/tools/fhir-to-xml/Program.cs</filename></primary></indexterm>Der
+        Konverter ist der von upstream,
+        <filename>upstream/tools/fhir-to-xml/Program.cs</filename>, noch
+        einmal in Scaly geschrieben. Jede Routine des einen hat im anderen
+        ihr Gegenstück:</para>
+      <informaltable>
+        <tgroup cols="2">
+          <thead>
+            <row><entry>upstream, in C#</entry><entry>die Portierung</entry></row>
+          </thead>
+          <tbody>
+            <row><entry><methodname>HandleElement</methodname></entry><entry><function>handle_element</function></entry></row>
+            <row><entry><methodname>AddCodeset</methodname></entry><entry><function>add_codeset</function></entry></row>
+            <row><entry><methodname>BuildSearches</methodname></entry><entry><function>build_searches</function></entry></row>
+            <row><entry><methodname>ParseSinglePath</methodname></entry><entry><function>parse_path</function></entry></row>
+            <row><entry><methodname>BuildComponents</methodname></entry><entry><function>add_components</function></entry></row>
+            <row><entry><methodname>BuildOperations</methodname></entry><entry><function>build_operations</function></entry></row>
+            <row><entry><methodname>WriteXmlOutput</methodname></entry><entry><function>put_model</function></entry></row>
+          </tbody>
+        </tgroup>
+      </informaltable>
+      <para>Beide schreiben dieselbe Datei, Byte für Byte, und das ist der
+        Maßstab der Portierung. Was an ihr seltsam aussieht, stammt
+        deshalb von upstream und bleibt so: Jede Liste hat die
+        Reihenfolge, in der ihre Einträge in den Definitionen vorkommen.
+        Wird ein Name am Ende gekürzt, so fällt jedes
+        <literal>[</literal>, <literal>x</literal> und
+        <literal>]</literal> weg, wie <methodname>TrimEnd</methodname> von
+        .NET sie wegnimmt, und nicht nur das Suffix. Und ein expliziter
+        Name ist der erste Text unter den Extensions.</para>
+      <para>Verschieden ist, wie die beiden aufgerufen werden. Der von
+        upstream nimmt kein Argument: Er geht vom Arbeitsverzeichnis aus
+        nach oben bis zu dem Verzeichnis, das eine Datei
+        <literal>fire.dtd</literal> enthält
+        (<methodname>FindBasePath</methodname>), liest dort
+        <filename role="made">fhir-r5</filename> und schreibt daneben
+        <filename role="made">fhir.xml</filename>. Im Repository ist
+        dieses Verzeichnis <filename>upstream/</filename>. Nach einem Lauf
+        von <filename>upstream/fire.sh</filename> gibt es deshalb ein
+        eigenes Modell,
+        <filename role="made">upstream/fhir.xml</filename>, das der
+        C#-Generator liest.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-model-pin">
+    <title>Das Modell festhalten: <filename>tools/pin-model.sh</filename></title>
+    <para><indexterm significance="preferred"><primary><filename>tools/pin-model.sh</filename></primary></indexterm><indexterm><primary>Modell</primary><secondary>neu erzeugt</secondary></indexterm>Das
+      Modell im Repository ist die Ausgabe des Konverters zu einem
+      bestimmten Zeitpunkt. Das Skript erzeugt es neu und sagt, ob es
+      noch immer diese Ausgabe ist:</para>
+    <programlisting language="sh">tools/pin-model.sh            # write model/ anew
+tools/pin-model.sh --check    # write nothing: compare</programlisting>
+    <para>In beiden Formen führt es zuerst
+      <filename>upstream/tools/fetch-definitions.sh</filename> aus – das
+      auf den Server von HL7 zugreift, wenn die Definitionen noch nicht da
+      sind – und baut den Konverter als Release nach
+      <filename role="made">server/build/fhir-to-xml</filename>. Nötig
+      sind dafür die Scaly-Toolchain und für die Definitionen
+      <command>curl</command> und <command>unzip</command>, aber kein
+      dotnet. <envar>FIRE_SCALY_HOME</envar> nennt wie bei den anderen
+      Skripten eine Arbeitskopie von Scaly, mit der der Konverter gebaut
+      wird (<xref linkend="dev-building"/>).</para>
+    <variablelist>
+      <varlistentry>
+        <term>Ohne Argument</term>
+        <listitem>
+          <para>Der Konverter schreibt
+            <filename>model/fhir.xml</filename>. Danach werden
+            <filename>upstream/fire.dtd</filename>,
+            <filename>upstream/xml.dcl</filename> und
+            <filename>upstream/catalog</filename> nach
+            <filename>model/</filename> kopiert, und
+            <command>git status --short model</command> zeigt, was sich
+            geändert hat. Ausgeführt wird das Skript so, wenn sich das
+            Modell ändern soll: Das Diff ist die Änderung.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><option>--check</option></term>
+        <listitem>
+          <para>Der Konverter schreibt in eine temporäre Datei, und diese
+            wird mit <filename>model/fhir.xml</filename> verglichen. Sind
+            beide gleich, meldet das Skript, dass der Konverter genau
+            dieses Modell schreibt, Byte für Byte, und nennt die Anzahl
+            der Bytes;
+            sind die beiden verschieden, meldet es das und endet mit
+            Status 1. Gibt es außerdem
+            <filename role="made">upstream/fhir.xml</filename> – ist also
+            <filename>upstream/fire.sh</filename> gelaufen –, wird auch
+            diese Datei mit dem Modell verglichen. So wird auch der
+            Konverter von upstream an der Portierung geprüft. Ein Lauf für
+            dieses Buch, bei dem die Definitionen vorhanden waren, aber kein
+            <filename role="made">upstream/fhir.xml</filename>:</para>
+          <screen><userinput>tools/pin-model.sh --check</userinput>
+pin-model: the converter writes model/fhir.xml, byte for byte (4733108 bytes)</screen>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Das Skript gehört nicht zu
+      <filename>tools/generate.sh</filename>, und kein Test führt es aus:
+      Es wird von Hand gestartet, nach einer Änderung an einem Konverter
+      und bevor ein Modell in einen Commit kommt.</para>
+  </section>
+
+  <section xml:id="dev-model-editing">
+    <title>Das Modell ändern</title>
+    <para><indexterm><primary>Modell</primary><secondary>von Hand bearbeitet</secondary></indexterm>Im
+      festgehaltenen Modell ist keine Zeile von Hand geschrieben: Genau
+      das sichert <command>tools/pin-model.sh --check</command>. Zu einem
+      anderen Modell führen drei Wege, und sie sind nicht
+      gleichwertig.</para>
+    <para><emphasis>Über die Konverter.</emphasis> Was jedes Modell dieses
+      Repositorys sagen soll – ein weiterer Ressourcentyp, ein Attribut,
+      das die Definitionen von HL7 hergeben und das im Modell fehlt –,
+      wird im Konverter geändert, und zwar in beiden
+      (<xref linkend="dev-model-must-both"/>); danach schreibt
+      <command>tools/pin-model.sh</command> das Modell. Das ist der Weg
+      für das festgehaltene Modell.</para>
+    <para><emphasis>Von Hand.</emphasis> Das Modell ist ein Text, und was
+      es enthalten darf, sagt die DTD: Ein
+      <tag class="attribute">active</tag> mit dem Wert
+      <literal>false</literal> lässt einen Typ aus einem Server weg, ein
+      <literal>history="false"</literal> macht aus einem Typ einen ohne
+      Historie, ein <tag>upgrades</tag> hebt Datenbanken an. Die
+      Dokumentation, die der Server ausliefert, beschreibt diesen Weg für
+      die Auswahl der Ressourcentypen eines Servers. Für das festgehaltene
+      Modell dieses Repositorys wird er nicht gegangen
+      (<xref linkend="dev-model-must-pinned"/>): Ein so bearbeitetes
+      Modell ist nicht mehr das des Konverters, <option>--check</option>
+      schlägt fehl, und der nächste Lauf von
+      <command>tools/pin-model.sh</command> überschreibt die Änderung. Der
+      C#-Server, den <filename>upstream/fire.sh</filename> erzeugt,
+      bekommt sie nie zu sehen, denn dieses Skript lässt den Konverter von
+      upstream ein eigenes Modell schreiben.</para>
+    <para><emphasis>Mit einem Skript, für einen Test.</emphasis> Siehe
+      unten.</para>
+    <para>Auf welchem Weg auch immer ein Modell geändert wird, danach ist
+      dasselbe zu tun:</para>
+    <orderedlist>
+      <listitem>
+        <para>Es muss gültig sein. Das prüft
+          <command>xmllint --noout --valid</command> oder der Lauf des
+          Generators, der es mit der DTD liest.</para>
+      </listitem>
+      <listitem>
+        <para>Der Scaly-Server wird neu erzeugt und gebaut
+          (<filename>tools/generate.sh</filename>,
+          <xref linkend="dev-building"/>). Nichts Erzeugtes liegt im
+          Repository, es gibt also keine zweite Stelle, die zu ändern
+          wäre.</para>
+      </listitem>
+      <listitem>
+        <para>Der C#-Server wird aus demselben Modell erzeugt und gebaut
+          (wie er zu einem Modell kommt, sagt
+          <xref linkend="dev-upstream"/>), und die beiden werden
+          verglichen (<xref linkend="dev-testing"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Berührt die Änderung, was eine Datenbank enthält – ein
+          Suchparameter mehr oder weniger, ein Typ, der aktiv wird, eine
+          Historie, die beginnt –, so brauchen die vorhandenen Datenbanken
+          einen Upgrade-Schritt und eine neue
+          <tag class="attribute">version</tag>
+          (<xref linkend="dev-model-upgrades"/>): Der Server hebt eine
+          Datenbank mit den Schritten seines Modells an und mit nichts
+          sonst (<xref linkend="dev-storage"/>).</para>
+      </listitem>
+    </orderedlist>
+
+    <section xml:id="dev-model-changed">
+      <title>Für einen Test geänderte Modelle</title>
+      <para><indexterm><primary><filename>tools/variants/nohistory/model.py</filename></primary></indexterm><indexterm><primary><filename>tools/upgrade/model.py</filename></primary></indexterm>Zweierlei,
+        was das festgehaltene Modell nicht hat, wird trotzdem geprüft,
+        jeweils mit einem Modell, das ein kleines Skript aus dem
+        festgehaltenen erzeugt. Ein solches Skript bekommt den Pfad des
+        Modells und den Pfad, unter dem es schreiben soll, ändert den Text
+        mit einigen wenigen Ersetzungen und stellt mit Zusicherungen
+        sicher, dass das Gesuchte da war.</para>
+      <variablelist>
+        <varlistentry>
+          <term><filename>tools/variants/nohistory/model.py</filename></term>
+          <listitem>
+            <para>Schreibt <literal>history="false"</literal> in die
+              Start-Tags von <literal>Practitioner</literal> und
+              <literal>Binary</literal>: ein gewöhnlicher Typ ohne
+              Historie und der eine Typ, dessen Bytes in einer eigenen
+              Tabelle liegen. <filename>tools/variant-test.sh</filename>
+              bekommt den Namen eines Verzeichnisses unter
+              <filename>tools/variants/</filename>, führt dessen
+              <filename role="made">model.py</filename> aus und erzeugt
+              beide Server aus dem, was es geschrieben hat.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><filename>tools/upgrade/model.py</filename></term>
+          <listitem>
+            <para>Gibt drei Suchen eine
+              <tag class="attribute">id</tag>, ändert die Version des
+              Modells auf <literal>5.0.2</literal> und schreibt zwei
+              Upgrade-Schritte, die diese Suchen verwenden, dazu ein
+              <tag>dropsearch</tag> und ein <tag>keepbinarydata</tag>.
+              <filename>tools/upgrade-test.sh</filename> erzeugt beide
+              Server aus diesem Modell und lässt sie eine Datenbank
+              anheben, die mit dem festgehaltenen angelegt wurde.</para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <para>Beide Tests kopieren den Rest von <filename>model/</filename>
+        neben das geänderte Modell, sodass es mit derselben DTD und
+        derselben Deklaration gelesen wird. Was sie vergleichen, sagt
+        <xref linkend="dev-testing"/>. Ein neuer Fall dieser Art – ein
+        Wert der DTD, den das festgehaltene Modell nicht verwendet – ist
+        ein neues Verzeichnis unter <filename>tools/variants/</filename>
+        mit einem eigenen
+        <filename role="made">model.py</filename>.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-model-must">
+    <title>Was gelten muss</title>
+
+    <section xml:id="dev-model-must-pinned">
+      <title>Das festgehaltene Modell ist, was der Konverter schreibt, Byte für Byte</title>
+      <para><indexterm><primary>Modell</primary><secondary>Byte für Byte</secondary></indexterm><filename>model/fhir.xml</filename>
+        wird nie an Ort und Stelle bearbeitet und so in einen Commit
+        übernommen. Die Datei ist die Ausgabe von
+        <filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename> für die
+        Definitionen von HL7, und wer sie ändern will, ändert den
+        Konverter und lässt danach
+        <command>tools/pin-model.sh</command> laufen. Der Grund ist der
+        nächste Lauf dieses Skripts: Es schreibt die ganze Datei, und eine
+        Änderung von Hand ist ohne eine Meldung weg. Ein zweiter Grund ist
+        die C#-Seite: <filename>upstream/fire.sh</filename> erzeugt den
+        C#-Server aus dem Modell, das der Konverter von upstream schreibt,
+        nicht aus dieser Datei. Eine Änderung nur hier ergibt also zwei
+        Server aus zwei Modellen. Und wer das Modell liest, muss sich
+        darauf verlassen können, dass dort steht, was HL7 definiert, so
+        wie der Konverter es liest. Das sichert
+        <command>tools/pin-model.sh --check</command>; der Befehl wird von
+        Hand ausgeführt und braucht die Definitionen.</para>
+    </section>
+
+    <section xml:id="dev-model-must-both">
+      <title>Eine Änderung an einem Konverter wird auch im anderen gemacht</title>
+      <para><indexterm><primary>Konverter</primary><secondary>zwei davon</secondary></indexterm>Die
+        beiden Konverter schreiben dieselbe Datei. Eine Regel, die in
+        <filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename> geändert
+        wird, wird im selben Commit auch in
+        <filename>upstream/tools/fhir-to-xml/Program.cs</filename>
+        geändert, in der Routine, die ihr Gegenstück ist, und umgekehrt.
+        Sonst erzeugt <filename>upstream/fire.sh</filename>, das den
+        Konverter von upstream ausführt, den C#-Server aus einem anderen
+        Modell als dem des Scaly-Servers, und der Vergleich der beiden
+        Server misst die Konverter.
+        <command>tools/pin-model.sh --check</command> sichert das, wenn
+        <filename role="made">upstream/fhir.xml</filename> da ist; ohne
+        diese Datei vergleicht es nur die Portierung und sagt nichts über
+        den Konverter von upstream.</para>
+    </section>
+
+    <section xml:id="dev-model-must-dtd">
+      <title>Die DTD ist eine einzige Datei an zwei Stellen</title>
+      <para><indexterm><primary><filename>upstream/fire.dtd</filename></primary></indexterm><filename>model/fire.dtd</filename>
+        und <filename>upstream/fire.dtd</filename> bestehen aus denselben
+        Bytes, ebenso die beiden Dateien
+        <filename role="made">xml.dcl</filename> und die beiden Dateien
+        <filename role="made">catalog</filename>. Maßgeblich ist die von
+        upstream: Eine Änderung am Dokumenttyp wird in
+        <filename>upstream/fire.dtd</filename> gemacht, und
+        <command>tools/pin-model.sh</command> kopiert die drei Dateien
+        nach <filename>model/</filename>. Jeder Generator liest die DTD
+        neben dem Modell, das er bekommt. Zwei verschiedene Dateien
+        bedeuten deshalb zweierlei Vorgabewerte und ein Modell, das für
+        den einen Server gültig ist und für den anderen nicht. Kein Test
+        vergleicht die beiden Dateien; das tut
+        <command>cmp model/fire.dtd upstream/fire.dtd</command>.</para>
+    </section>
+
+    <section xml:id="dev-model-must-declared">
+      <title>Das Modell wird mit seiner DTD und seiner Deklaration gelesen</title>
+      <para>Ein Generator bekommt ein Modell aus einem Verzeichnis, in dem
+        neben ihm <filename role="made">fire.dtd</filename>,
+        <filename role="made">xml.dcl</filename> und
+        <filename role="made">catalog</filename> liegen. Ein Skript, das
+        ein Modell an eine andere Stelle schreibt, kopiert die drei mit,
+        wie es <filename>tools/variant-test.sh</filename> und
+        <filename>tools/upgrade-test.sh</filename> tun. Ohne den Katalog
+        wird die DTD abgelehnt (<xref linkend="dev-model-files"/>).
+        Außerdem stehen die Vorgabewerte in den Generatoren nicht noch
+        einmal: <function>history?</function> ist nur beim Wert
+        <literal>true</literal> wahr. Würde das Modell ohne die
+        Vorgabewerte der DTD gelesen, so wäre es also eines, in dem kein
+        Typ eine Historie führt.</para>
+    </section>
+
+    <section xml:id="dev-model-must-read">
+      <title>Ein Attribut bedeutet, was ein Generator davon liest</title>
+      <para>Die DTD geht weiter als die Generatoren: Sie deklariert
+        Attribute und Elemente, die keiner von beiden liest
+        (<xref linkend="dev-model-unread"/>), und der Konverter schreibt
+        Teile des Modells, die keiner von beiden liest (die Operationen,
+        die Komponenten eines zusammengesetzten Parameters, die Attribute
+        eines <tag>part</tag> außer seinem
+        <tag class="attribute">ref</tag>). Wer ein Modell bearbeiten will,
+        damit ein Server etwas tut, sucht vorher das Attribut in
+        <filename>codegen/</filename> und
+        <filename>upstream/codegen/</filename>: Die Generatoren fragen
+        nach einem Attribut mit seinem Namen in Anführungszeichen, und so
+        findet <command>grep -rn '"history"' codegen upstream/codegen</command>,
+        wer es liest. Wird ein Attribut geändert, das niemand liest, bleibt
+        das Modell gültig, das Erzeugen läuft ohne Meldung durch, und
+        nichts wird anders.</para>
+    </section>
+
+    <section xml:id="dev-model-must-ids">
+      <title>Eine ID ist der Pfad in Kleinbuchstaben, und jedes Ziel eines Verweises hat eine</title>
+      <para><indexterm><primary>IDs des Modells</primary></indexterm>Die
+        IDs des Modells sind nach einer Regel gebildet: Die ID einer
+        Ressource ist ihr Name in Kleinbuchstaben, die einer Eigenschaft
+        der Pfad in Kleinbuchstaben mit seinen Punkten
+        (<literal>patient.contact.name</literal>), die eines
+        Backbone-Elements der Pfad ohne Punkte
+        (<literal>patientcontact</literal>, der Typ der Eigenschaft
+        <literal>patient.contact</literal>), die einer Codeliste ihr Name
+        in Kleinbuchstaben. An diesen IDs finden die Generatoren, was sie
+        suchen, und sie bilden auch selbst IDs: Die Ressource, die ein
+        Ziel nennt, findet der Scaly-Generator über den kleingeschriebenen
+        Namen des Ziels. Ein von Hand bearbeitetes Modell hält die Regel
+        ein. Und ein Element, auf das verwiesen wird, muss eine ID haben:
+        Ein <tag>search</tag> hat keine, bis ein <tag>newsearch</tag>
+        eine braucht, und die Form zeigt
+        <filename>tools/upgrade/model.py</filename>
+        (<literal>patient.searches.gender</literal>). Ein Verweis auf eine
+        ID, die es nicht gibt, macht das Modell ungültig.</para>
+    </section>
+
+    <section xml:id="dev-model-must-name">
+      <title>Der Name des Modells steckt in Namen außerhalb des Modells</title>
+      <para>Aus dem <tag class="attribute">name</tag> der Wurzel werden der
+        Name des Programms, das Verzeichnis der erzeugten Quellen und der
+        erste Teil jeder Route. <filename>tools/generate.sh</filename>
+        kennt den Namen des festgehaltenen Modells: Es sucht
+        <filename role="made">server/fire.scaly</filename> und
+        <filename role="made">server/fire/Model.scaly</filename> und ruft
+        <filename>tools/schema.sh</filename> mit <literal>fire</literal>
+        auf. Der Befehl zum Bauen im README, die Tests und die Skripte zum
+        Messen nennen <filename role="made">server/fire.scaly</filename>
+        und <literal>/fire</literal>. Bei einem Modell mit einem anderen
+        Namen endet <filename>tools/generate.sh</filename> mit
+        <literal>no server/fire.scaly</literal> (server/fire.scaly fehlt)
+        und lässt den Quellbaum, wie er war. Einen zweiten Namen sichert
+        kein Test.</para>
+    </section>
+
+    <section xml:id="dev-model-must-order">
+      <title>Die Reihenfolge des Modells ist die Reihenfolge des Erzeugten</title>
+      <para>Der Konverter schreibt jede Liste in der Reihenfolge, in der
+        ihre Einträge in den Definitionen von HL7 vorkommen, und die
+        Generatoren behalten sie bei: Der Datensatz der Typen, die Zeilen
+        mit den Membern eines Typs, die Spalten, die eine Ressource neben
+        ihrem Inhalt führt, und die Einträge des CapabilityStatement haben
+        die Reihenfolge des Modells. Die Antworten der beiden Server
+        werden Byte für Byte verglichen, und beide übernehmen die
+        Reihenfolge aus derselben Datei. Ein Modell, das neu sortiert
+        wurde, etwa von einem Werkzeug, das XML neu schreibt, ist ein
+        gültiges Modell mit demselben Inhalt und ergibt einen anderen
+        Server: Die Listen in seinen Antworten ändern ihre Reihenfolge,
+        als erste die im CapabilityStatement. Der Vergleich der beiden
+        Server bemerkt das nicht, weil sich beide gleich ändern;
+        <command>tools/pin-model.sh --check</command> bemerkt es.</para>
+    </section>
+  </section>
+</chapter>

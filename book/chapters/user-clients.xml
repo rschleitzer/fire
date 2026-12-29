@@ -1,0 +1,759 @@
+<chapter xml:id="user-clients">
+  <title>A Client for Scaly Programs</title>
+  <para><indexterm significance="preferred"><primary>client for Scaly programs</primary></indexterm>A program written in Scaly reaches the server through two
+    packages. <filename>packages/fhirclient/</filename> is written by
+    hand and knows no resource type: it has the connection, the requests
+    of the RESTful API, and a search that is built of criteria instead of
+    being written as a query string.
+    <filename role="made">packages/fireclient/</filename> is written by
+    the generator from the model: a function for every search parameter
+    of every active resource, which answers the parameter in its type.
+    The two together make a search like this one, where a comparison the
+    parameter's type does not have does not compile:</para>
+  <programlisting language="scaly">q.where(patient_family().exact("Lovelace"))
+q.where(patient_birthdate().lt("1900-01-01"))</programlisting>
+  <para>Resources are not typed: a resource is handed in and answered
+    as JSON text, and the package <literal>json</literal> of the Scaly
+    toolchain reads it. This chapter shows a first program, then the
+    requests and the search one by one, the client's own test, and what
+    the client does not do. What the server answers to each request is
+    the subject of <xref linkend="user-rest"/>,
+    <xref linkend="user-search"/> and
+    <xref linkend="user-bundles"/>.</para>
+
+  <section xml:id="user-clients-example">
+    <title>A First Program</title>
+    <para><indexterm><primary>client for Scaly programs</primary><secondary>a first program</secondary></indexterm><indexterm significance="preferred"><primary><filename>book/examples/user-clients/client.scaly</filename></primary></indexterm>The
+      example is the file
+      <filename>book/examples/user-clients/client.scaly</filename>. It
+      creates a Patient, reads it, updates it, finds it by a search and
+      deletes it, and prints a line for each step. It begins by naming
+      the packages it uses and the three types it takes from them:</para>
+    <programlisting language="scaly">package scaly 0.2.0
+package json 0.2.0
+package fhirclient 0.1.0
+package fireclient 0.1.0
+
+use json.Value.JsonValue
+use fhirclient.Client.FhirClient
+use fhirclient.Search.SearchQuery</programlisting>
+    <para>The first two packages are the toolchain's, the other two are
+      this repository's. The functions of the generated package need no
+      <literal>use</literal>: <function>patient_family</function> and
+      its kin are known once the package is named.</para>
+    <para>The connection is made in <function>main</function>. The
+      program takes the server's port as its argument;
+      <methodname>FhirClient.connect</methodname> is told the host, the
+      port and the path of the base address:</para>
+    <programlisting language="scaly">var c FhirClient()
+c.connect("127.0.0.1", number_of(port.as_slice()), "/fire")</programlisting>
+    <para>Nothing is sent yet: the connection is made by the first
+      request. The requests are in <function>run</function>. Its first
+      half creates, reads and updates:</para>
+    <programlisting language="scaly">; create: the answer is the resource as stored, with its id
+var body Array[u8]()
+patient(&amp;body, "", "\"Ada\"")
+if c.create("Patient", body.as_slice()) = false
+{
+    say(c, "create failed", "", c.diagnostics())
+    return 1
+}
+var id Array[u8]()
+let created JsonValue.parse(c.body())
+if created.ok()
+    id.append(created.value.get("id").text())
+; (what is of the last answer is copied before the next request)
+var version Array[u8]()
+version.append(c.version())
+say(c, "create", "version ", version.as_slice())
+
+; read
+if c.read("Patient", id.as_slice()) = false
+{
+    say(c, "read failed", "", c.diagnostics())
+    return 1
+}
+let stored JsonValue.parse(c.body())
+let name stored.value.get("name").item(0)
+say(c, "read", "family ", name.get("family").text())
+
+; update, if the resource still has the version that was created
+patient(&amp;body, id.as_slice(), "\"Ada\",\"Augusta\"")
+let who id.as_slice()
+let was version.as_slice()
+if c.update_version("Patient", who, was, body.as_slice()) = false
+{
+    say(c, "update failed", "", c.diagnostics())
+    return 1
+}
+say(c, "update", "version ", c.version())
+
+; once more: the version it names is no longer the resource's
+if c.update_version("Patient", who, was, body.as_slice())
+    return 1
+say(c, "update with the old version", "", c.diagnostics())</programlisting>
+    <para><function>patient</function> and <function>say</function>
+      are helpers of the example: the first writes the Patient as JSON,
+      with an id when it is handed one, the second prints its first
+      argument, the status of the last answer and two more texts. Four
+      things are worth a look:</para>
+    <itemizedlist>
+      <listitem>
+        <para>A request answers <literal>true</literal> when the server
+          said 2xx. After it,
+          <methodname>FhirClient.status</methodname> is the status,
+          <methodname>FhirClient.body</methodname> the body, and
+          <methodname>FhirClient.version</methodname> the version the
+          <literal>ETag</literal> names. A refusal comes with an
+          OperationOutcome, and
+          <methodname>FhirClient.diagnostics</methodname> is the text
+          of its first issue.</para>
+      </listitem>
+      <listitem>
+        <para>The answer to a create is the resource as the server
+          stored it. The program parses it to learn the id the server
+          gave.</para>
+      </listitem>
+      <listitem>
+        <para>Body, header fields and version are views of the last
+          answer and hold until the next request. What is needed
+          longer is copied, as the id and the version are here.</para>
+      </listitem>
+      <listitem>
+        <para><methodname>FhirClient.update_version</methodname>
+          updates only if the resource still has the version named.
+          The second call names version 1 again, the resource has
+          version 2 by then, and the server refuses.</para>
+      </listitem>
+    </itemizedlist>
+    <para>The second half searches and deletes:</para>
+    <programlisting language="scaly">; a search of typed criteria
+var q SearchQuery()
+q.begin("Patient")
+q.where(patient_family().exact("Lovelace"))
+q.where(patient_birthdate().lt("1900-01-01"))
+q.sort("-birthdate")
+q.count(10)
+print(q.query())
+if c.search(&amp;q) = false
+{
+    say(c, "search failed", "", c.diagnostics())
+    return 1
+}
+let found JsonValue.parse(c.body())
+if found.ok()
+    say(c, "search", "total ", found.value.get("total").number_text())
+
+; delete, and what a read answers then
+if c.remove("Patient", who) = false
+{
+    say(c, "delete failed", "", c.diagnostics())
+    return 1
+}
+say(c, "delete", "", "")
+if c.read("Patient", who)
+    return 1
+say(c, "read of what is deleted", "", c.diagnostics())</programlisting>
+    <para>The program is built in the root of the repository, because
+      the build looks for the packages a program names in the
+      directory <filename role="made">packages/</filename> of the
+      directory it runs in, beside the toolchain's own. The generated
+      package must be there, so <command>tools/generate.sh</command>
+      has run (<xref linkend="install-building"/>):</para>
+    <programlisting language="sh">mkdir -p server/build
+scaly build book/examples/user-clients/client.scaly -o server/build/client</programlisting>
+    <para>Run against a server on port 5080 with an empty database, it
+      prints:</para>
+    <programlisting language="sh">server/build/client 5080</programlisting>
+    <screen>create: 201 version 1
+read: 200 family Lovelace
+update: 200 version 2
+update with the old version: 409 Version conflict
+family%3Aexact=Lovelace&amp;birthdate=lt1900-01-01&amp;_sort=-birthdate&amp;_count=10
+search: 200 total 1
+delete: 204
+read of what is deleted: 410 Resource has been deleted</screen>
+    <para>The fifth line is the query string the two criteria and the
+      two calls behind them made: the colon of
+      <literal>:exact</literal> is escaped, the prefix
+      <literal>lt</literal> stands before its date. The search finds
+      one Patient because the database was empty; on a database that
+      has other Patients of that name and age it finds more. When no
+      server listens on the port, the first request answers
+      <literal>false</literal> with the status 0. There is no answer
+      then and so there are no diagnostics; what happened is said by
+      <methodname>FhirClient.failure</methodname>, which the program
+      prints before it ends with the status 1:</para>
+    <screen>create failed: 0
+no connection to the server; nothing was sent</screen>
+    <para><indexterm><primary><filename>book/examples/user-clients/client.sh</filename></primary></indexterm>The script
+      <filename>book/examples/user-clients/client.sh</filename> does
+      all of this by itself: it builds the program, starts a server on
+      a database of its own, runs the program, stops the server and
+      runs the program once more.</para>
+
+    <section xml:id="user-clients-own">
+      <title>A Program in a Directory of Its Own</title>
+      <para><indexterm><primary>client for Scaly programs</primary><secondary>where a build finds its packages</secondary></indexterm>A program need not lie in this repository. What it needs is a
+        directory <filename role="made">packages/</filename> where it
+        is built that holds the two packages, and links do:</para>
+      <programlisting language="sh">mkdir -p myclient/packages
+ln -s <replaceable>fire</replaceable>/packages/fhirclient myclient/packages/fhirclient
+ln -s <replaceable>fire</replaceable>/packages/fireclient myclient/packages/fireclient
+cd myclient
+scaly build client.scaly -o client</programlisting>
+      <para>where <replaceable>fire</replaceable> is the path of the
+        repository. Built anywhere else, the tool says of each of the
+        two packages that it was not found, and that it looked in the
+        installation and <quote>in ./packages of the directory this
+        runs in</quote>. A package is a directory
+        <filename role="made">packages/<replaceable>name</replaceable>/<replaceable>version</replaceable>/</filename>
+        with a file
+        <filename role="made"><replaceable>name</replaceable>.scaly</filename>
+        in it; both packages here have the version
+        <literal>0.1.0</literal>.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-clients-requests">
+    <title>The Connection and the Requests</title>
+    <para><indexterm significance="preferred"><primary><classname>FhirClient</classname></primary></indexterm><indexterm significance="preferred"><primary><filename>packages/fhirclient/0.1.0/fhirclient/Client.scaly</filename></primary></indexterm>A
+      <classname>FhirClient</classname>
+      (<filename>packages/fhirclient/0.1.0/fhirclient/Client.scaly</filename>)
+      is one connection to one server, over HTTP/1.1. It keeps the
+      connection open from request to request and makes it anew when
+      the server has closed it. Every request asks for JSON
+      (<literal>Accept: application/fhir+json</literal>) and sends what
+      it sends as JSON.</para>
+    <variablelist>
+      <varlistentry>
+        <term><methodname>connect</methodname>(host, port, path)</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.connect</methodname></primary></indexterm>Names the server: its host, its port and the path of its
+            base address, <literal>"/fire"</literal>. A slash at the
+            end of the path is dropped. A connection that is open is
+            closed; the new one is made by the next request.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>close</methodname>()</term>
+        <listitem>
+          <para>Closes the connection.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>read</methodname>(type, id),
+          <methodname>vread</methodname>(type, id, version)</term>
+        <listitem>
+          <para>A resource, and one version of it. A resource that was
+            deleted is answered with 410, an id the server does not
+            know with 404.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>create</methodname>(type, resource),
+          <methodname>create_unless</methodname>(type, resource, search)</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.create_unless</methodname></primary></indexterm>Creates the resource; the answer is 201 with the resource as
+            stored, and the header <literal>Location</literal>
+            (<literal>field("location")</literal>) is the address of the
+            version that was created.
+            <methodname>create_unless</methodname> sends the search, a
+            query string such as
+            <literal>identifier=urn:example|42</literal>, as the
+            header <literal>If-None-Exist</literal>: the answer is 201
+            when the resource was created and 200 with the one that
+            was there when the search found one. Both answer
+            <literal>true</literal>, so the status tells them
+            apart. A search that finds more than one is refused with
+            412, an empty one with 400, and nothing is created.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>update</methodname>(type, id, resource),
+          <methodname>update_version</methodname>(type, id, version, resource)</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.update_version</methodname></primary></indexterm>Replaces the resource.
+            <methodname>update_version</methodname> sends the version
+            as the header <literal>If-Match</literal>, and the server
+            answers 409 when the resource has another version by
+            then, and 412 when there is no resource of that id.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>patch</methodname>(type, id, operations)</term>
+        <listitem>
+          <para>Changes the resource by a JSON Patch document, for
+            example
+            <literal>[{"op":"replace","path":"/gender","value":"other"}]</literal>.
+            The answer is the resource as changed.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>remove</methodname>(type, id)</term>
+        <listitem>
+          <para>Deletes the resource. The answer is 204 and has no
+            body.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>history</methodname>(type, id, query)</term>
+        <listitem>
+          <para>The versions of a resource as a Bundle; with an empty id
+            those of a type, with an empty type as well those of
+            everything. The query is a query string or empty:
+            <literal>"_count=2"</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>submit</methodname>(bundle)</term>
+        <listitem>
+          <para>Sends a Bundle of the type batch or transaction to the base
+            address. The answer is the Bundle of the results.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>search</methodname>(query),
+          <methodname>search_text</methodname>(type, text),
+          <methodname>next_page</methodname>(),
+          <methodname>autocomplete</methodname>(query, parameter)</term>
+        <listitem>
+          <para>A search that was built
+            (<xref linkend="user-clients-search"/>), a search by a
+            query string the program wrote itself, the page behind the
+            last answer, and the values a parameter has among what a
+            search finds.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>What is told of the last answer:</para>
+    <variablelist>
+      <varlistentry>
+        <term><methodname>status</methodname>(),
+          <methodname>ok</methodname>()</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.status</methodname></primary></indexterm>The status, and whether it is 2xx. The status is 0 when no
+            answer came: the server was not reached, or the connection
+            ended before the answer was whole. The body is empty then,
+            and so is every header field, also when a part of an answer
+            had come.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>failure</methodname>(),
+          <methodname>may_have_arrived</methodname>()</term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary><methodname>FhirClient.failure</methodname></primary></indexterm><indexterm significance="preferred"><primary><methodname>FhirClient.may_have_arrived</methodname></primary></indexterm>For
+            a request that got no answer: why, as a sentence, and
+            whether the server may have carried it out all the same
+            (<xref linkend="user-clients-unanswered"/>). With an answer
+            the first is empty and the second
+            <literal>false</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>body</methodname>()</term>
+        <listitem>
+          <para>The body, as the bytes the server sent.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>field</methodname>(name)</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.field</methodname></primary></indexterm>A header field. The name is written in small letters,
+            whatever the server wrote: <literal>"location"</literal>,
+            <literal>"last-modified"</literal>. Empty when the answer
+            has none of that name.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>version</methodname>()</term>
+        <listitem>
+          <para>The version in the header <literal>ETag</literal>:
+            <literal>3</literal> for <literal>W/"3"</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>diagnostics</methodname>()</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.diagnostics</methodname></primary></indexterm>The <literal>diagnostics</literal> of the first issue when the
+            body is an OperationOutcome, else empty. It is what the
+            server says, so it is empty when no answer came:
+            <methodname>failure</methodname> says something
+            then.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Those that answer a text answer a view, not a copy. It holds
+      until the next request; the diagnostics hold longer, until
+      <methodname>diagnostics</methodname> is called again.</para>
+    <para>A type and an id are written into the address as they are
+      handed in, and so are the query of
+      <methodname>search_text</methodname> and
+      <methodname>history</methodname> and the search of
+      <methodname>create_unless</methodname>: whoever writes those
+      escapes them. A search that is built escapes by itself.</para>
+
+    <section xml:id="user-clients-unanswered">
+      <title>When No Answer Comes</title>
+      <para><indexterm significance="preferred"><primary>request without an answer</primary></indexterm>A
+        request may be sent and its answer never arrive, and then
+        nobody but the server knows whether it was carried out. The
+        client sends a request a second time by itself only where that
+        cannot do harm:</para>
+      <itemizedlist>
+        <listitem>
+          <para>No connection could be made: it tries once more after a
+            quarter of a second. Nothing had been sent, so this holds
+            for every request.</para>
+        </listitem>
+        <listitem>
+          <para>The server closed the connection the client had kept
+            open since the request before. The client looks before it
+            sends, and makes a new connection, for every request.</para>
+        </listitem>
+        <listitem>
+          <para>A kept connection ends after the request was sent, and
+            not a byte of an answer came. A read, a search, an update
+            and a delete are sent once more on a new connection, because
+            the resource is the same after the second time as after the
+            first. The answer may differ where the first did arrive: an
+            update by version is answered with 409 then, a delete with
+            404, and an update has written one version more. A create, a
+            patch and a Bundle are not sent again.</para>
+        </listitem>
+      </itemizedlist>
+      <para>In every other case -- a part of an answer came, or a new
+        connection ended without one -- nothing is sent again. The
+        request answers <literal>false</literal>, the status is 0,
+        <methodname>FhirClient.failure</methodname> says what happened,
+        and <methodname>FhirClient.may_have_arrived</methodname>
+        answers whether the request, or a part of it, was sent. Where
+        it answers <literal>false</literal> the request can be made
+        again without a thought. Where it answers
+        <literal>true</literal> after a create, the program looks first:
+        by a search for what it created, or by creating with
+        <methodname>FhirClient.create_unless</methodname>, or by using
+        ids of its own with
+        <methodname>FhirClient.update</methodname>, which may be
+        repeated at will: a repetition is one version more, never a
+        second resource.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-clients-search">
+    <title>A Search Built of Criteria</title>
+    <para><indexterm significance="preferred"><primary><classname>SearchQuery</classname></primary></indexterm><indexterm significance="preferred"><primary><filename>packages/fhirclient/0.1.0/fhirclient/Search.scaly</filename></primary></indexterm><indexterm><primary>client for Scaly programs</primary><secondary>a search built of criteria</secondary></indexterm>A
+      <classname>SearchQuery</classname>
+      (<filename>packages/fhirclient/0.1.0/fhirclient/Search.scaly</filename>)
+      is a resource type and the query string so far.
+      <methodname>SearchQuery.begin</methodname> names the type and
+      empties the query, so one <classname>SearchQuery</classname>
+      serves many searches. <methodname>SearchQuery.where</methodname>
+      adds a criterion; several criteria must all hold.
+      <methodname>SearchQuery.query</methodname> is the query string,
+      without the question mark, for whoever wants to see or log
+      it.</para>
+
+    <section xml:id="user-clients-parameters">
+      <title>The Parameters and Their Comparisons</title>
+      <para><indexterm significance="preferred"><primary><filename role="made">packages/fireclient/</filename></primary></indexterm><indexterm><primary>client for Scaly programs</primary><secondary>a function for each search parameter</secondary></indexterm>The
+        generated package has a function for each search parameter of
+        each active resource. Its name is the resource and the
+        parameter in small letters, joined by underscores; a capital
+        inside a name becomes an underscore and its small letter, a
+        hyphen an underscore:</para>
+      <programlisting language="scaly">patient_family()                       ; Patient, family
+observation_code_value_quantity()      ; Observation, code-value-quantity
+activity_definition_composed_of()      ; ActivityDefinition, composed-of
+patient_last_updated()                 ; Patient, _lastUpdated</programlisting>
+      <para>The file to look a name up in is
+        <filename role="made">packages/fireclient/0.1.0/fireclient/Parameters.scaly</filename>,
+        resource by resource. A function answers the parameter in one
+        of seven types, and the type has the comparisons, each of
+        which answers a criterion for
+        <methodname>where</methodname>:</para>
+      <variablelist>
+        <varlistentry>
+          <term>string (<classname>StringParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname>,
+              <methodname>exact</methodname>
+              (<literal>:exact</literal>),
+              <methodname>contains</methodname>
+              (<literal>:contains</literal>)</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>token (<classname>TokenParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname>,
+              <methodname>ne</methodname> (<literal>:not</literal>),
+              and with a system and a code
+              <methodname>coded</methodname> and
+              <methodname>not_coded</methodname></para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>date (<classname>DateParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname>, and with the prefix of
+              their name <methodname>ne</methodname>,
+              <methodname>gt</methodname>,
+              <methodname>lt</methodname>,
+              <methodname>ge</methodname>,
+              <methodname>le</methodname>,
+              <methodname>sa</methodname>,
+              <methodname>eb</methodname>,
+              <methodname>ap</methodname></para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>quantity (<classname>QuantityParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname>,
+              <methodname>ne</methodname>,
+              <methodname>gt</methodname>,
+              <methodname>lt</methodname>,
+              <methodname>ge</methodname>,
+              <methodname>le</methodname></para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>uri (<classname>UriParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname>,
+              <methodname>above</methodname>
+              (<literal>:above</literal>),
+              <methodname>below</methodname>
+              (<literal>:below</literal>)</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>composite (<classname>CompositeParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname> with the two parts of
+              the value, which the query joins by
+              <literal>$</literal></para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>reference (<classname>ReferenceParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname> with a reference such as
+              <literal>Patient/p1</literal>;
+              <methodname>chain</methodname> and
+              <methodname>chain_to</methodname>, which search through
+              the reference (below)</para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <para>A value is text, written as a query string has it: a date
+        as <literal>1990-01-01</literal>, a number as
+        <literal>72</literal>. A value with commas names alternatives,
+        as it does in a query string:
+        <literal>patient_gender().eq("male,female")</literal> finds
+        both. Which values a parameter of each type matches is the
+        server's matter and said in
+        <xref linkend="user-search"/>. The types have the comparisons
+        FHIR gives their kind of parameter, and the server does not
+        act on every one: a date with the prefix <literal>ap</literal>,
+        for one, is no condition there, and finds every resource that
+        has a value for the parameter
+        (<xref linkend="user-not-here"/>).</para>
+      <para>The texts a criterion is made of are not copied by it. A
+        value that is not a literal must live until
+        <methodname>where</methodname> has added the criterion; then
+        it is part of the query string.</para>
+    </section>
+
+    <section xml:id="user-clients-references">
+      <title>Through a Reference</title>
+      <para><indexterm><primary><methodname>ReferenceParam.chain_to</methodname></primary></indexterm><indexterm><primary><methodname>SearchQuery.include</methodname></primary></indexterm>A reference parameter searches through the reference in two
+        ways. <methodname>chain</methodname> takes the name of a
+        parameter of what is referred to, and a value.
+        <methodname>chain_to</methodname> takes a type the reference
+        is narrowed to and a criterion of that type, made like any
+        other:</para>
+      <programlisting language="scaly">q.begin("Observation")
+q.where(observation_subject().chain("identifier", "42"))
+; subject.identifier=42
+
+q.begin("Observation")
+let by_name patient_family().exact("Lovelace")
+q.where(observation_subject().chain_to("Patient", by_name))
+q.include(observation_subject())
+; subject%3APatient.family%3Aexact=Lovelace
+;   &amp;_include=Observation%3Asubject</programlisting>
+      <para>A chain has one step: a criterion that is chained itself
+        cannot be chained on.
+        <methodname>SearchQuery.include</methodname> asks for the
+        resources a reference of the searched type points to, with the
+        ones found; <methodname>SearchQuery.revinclude</methodname>
+        asks for the resources that point to the found ones through a
+        reference of their own type:</para>
+      <programlisting language="scaly">q.begin("Patient")
+q.where(patient_family().exact("Lovelace"))
+q.revinclude(observation_subject())
+; family%3Aexact=Lovelace&amp;_revinclude=Observation%3Asubject</programlisting>
+    </section>
+
+    <section xml:id="user-clients-other">
+      <title>Every Other Parameter</title>
+      <para><indexterm><primary><methodname>SearchQuery.param</methodname></primary></indexterm>Whatever has no function is added by its name:
+        <methodname>SearchQuery.param</methodname> takes a name and a
+        value, <methodname>SearchQuery.number</methodname> a name and
+        a number. <methodname>SearchQuery.sort</methodname>,
+        <methodname>SearchQuery.count</methodname> and
+        <methodname>SearchQuery.offset</methodname> are
+        <literal>_sort</literal>, <literal>_count</literal> and
+        <literal>_offset</literal> said shorter. By name go:</para>
+      <itemizedlist>
+        <listitem>
+          <para>what belongs to every resource and is no search
+            parameter of the model: <literal>_id</literal>,
+            <literal>_summary</literal>, <literal>_elements</literal>,
+            <literal>_total</literal>
+            (<literal>_lastUpdated</literal> has its function);</para>
+        </listitem>
+        <listitem>
+          <para>a search parameter of the type number. The generator
+            writes no function for these; among the active resources
+            of the model they are four, such as
+            <literal>probability</literal> of RiskAssessment:
+            <literal>q.param("probability", "gt0.5")</literal>. The two
+            parameters of the type special,
+            <literal>near</literal> of Location and
+            <literal>section-text</literal> of Composition, have no
+            function either, and the server refuses them
+            (<xref linkend="user-not-here"/>);</para>
+        </listitem>
+        <listitem>
+          <para>a modifier the types do not have, written behind the
+            name: <literal>q.param("birthdate:missing",
+            "true")</literal>;</para>
+        </listitem>
+        <listitem>
+          <para>a reverse chain:
+            <literal>q.param("_has:Observation:subject:code",
+            "8867-4")</literal>.</para>
+        </listitem>
+      </itemizedlist>
+      <para><indexterm><primary>client for Scaly programs</primary><secondary>what a search escapes</secondary></indexterm>Names and values are escaped by the query, whichever way they
+        come in: every byte that is not a letter of ASCII, a digit or
+        one of <literal>-</literal>, <literal>.</literal>,
+        <literal>_</literal>, <literal>~</literal> is written as a
+        percent sign and two hexadecimal digits. So a family name with
+        an ampersand or an umlaut is searched for as it is, and the
+        colons, bars and commas of a query arrive escaped; the server
+        reads them as if they were not.</para>
+    </section>
+
+    <section xml:id="user-clients-pages">
+      <title>Pages, and the Values of a Parameter</title>
+      <para><indexterm><primary><methodname>FhirClient.next_page</methodname></primary></indexterm>The answer to a search is a Bundle, which the program parses.
+        When the Bundle has a link <literal>next</literal>,
+        <methodname>FhirClient.next_page</methodname> asks for the
+        address it names and answers <literal>true</literal>; the body
+        is then the next page. Without such a link it sends nothing,
+        answers <literal>false</literal>, and the status is 0, which
+        tells the end of the pages from a page the server refused. A
+        request for a page that got no answer leaves the status 0 as
+        well, but then <methodname>FhirClient.failure</methodname> is
+        not empty:</para>
+      <programlisting language="scaly">q.begin("Patient")
+q.where(patient_family().eq("Lovelace"))
+q.sort("birthdate")
+q.count(50)
+var pages 0
+if c.search(&amp;q)
+{
+    pages := 1              ; the first page is in c.body()
+    while c.next_page()
+        pages := pages + 1  ; and the next
+    if c.status() &lt;&gt; 0
+        print("a page was refused")
+    else if c.failure().length > 0
+        print("a page did not come")
+}</programlisting>
+      <para><indexterm><primary><methodname>FhirClient.autocomplete</methodname></primary></indexterm><methodname>FhirClient.autocomplete</methodname> takes a search
+        and the name of a parameter and asks the server's
+        autocomplete (<xref linkend="user-bundles"/>): the answer is a
+        JSON array of the values that parameter has among the
+        resources the search finds. Of the search's conditions the
+        server looks at the first only.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-clients-test">
+    <title>The Client's Own Test</title>
+    <para><indexterm significance="preferred"><primary><filename>tools/client-test/client-test.scaly</filename></primary></indexterm><indexterm><primary>client for Scaly programs</primary><secondary>its own test</secondary></indexterm><filename>tools/client-test/client-test.scaly</filename> is a
+      second, longer example: a program that uses every request and
+      every kind of criterion once and checks what comes back. Before
+      that it checks what the client does when no answer comes, against
+      a small server inside itself that cuts answers off, on a port the
+      system gives it. It is built like the first and takes the port and
+      a mark:</para>
+    <programlisting language="sh">scaly build tools/client-test/client-test.scaly -o server/build/client-test
+server/build/client-test 5080 first</programlisting>
+    <screen>client: passed -- 54 checks</screen>
+    <para>It creates Patients with a family name made of the mark and
+      an Observation, and counts what its searches find. So a mark is
+      good for one run on a database: a second run with the same mark
+      finds the resources of the first and fails at the conditional
+      create, which answers 200 where 201 is expected. The test says
+      what it failed at, the status and the beginning of the body (the
+      line is shortened here):</para>
+    <screen>client: FAILED -- conditional create (status 200) {"resourceType":"Patient","identifier":[{"system":"urn:client-test","value":"first-once"}], ...</screen>
+    <para>The test's resources stay in the database; it is meant for
+      one that is thrown away.
+      <command>tools/measure.sh client</command> runs it that way: it
+      builds both servers and the test, and runs the test against the
+      Scaly server and against the C# server, each on a fresh database
+      (<xref linkend="user-measuring"/> says what that script
+      needs). That is what the script reads; the runs this chapter
+      shows are against the Scaly server on SQLite.</para>
+  </section>
+
+  <section xml:id="user-clients-not">
+    <title>What the Client Does Not Do</title>
+    <itemizedlist>
+      <listitem>
+        <para><indexterm><primary>client for Scaly programs</primary><secondary>what it does not do</secondary></indexterm>It speaks HTTP without TLS and sends no credentials. That
+          fits the server as it stands
+          (<xref linkend="install-configuring"/>); it does not fit a
+          server behind something that asks for either.</para>
+      </listitem>
+      <listitem>
+        <para>It has one connection and waits for each answer.</para>
+      </listitem>
+      <listitem>
+        <para>It does not try again when the server refuses a request,
+          also not with 503. What it does when no answer comes is above
+          (<xref linkend="user-clients-unanswered"/>): it never sends a
+          create twice, and leaves it to the program to find out whether
+          the first arrived.</para>
+      </listitem>
+      <listitem>
+        <para>It knows resources only as JSON text: there are no types
+          for Patient or Observation, and no XML.</para>
+      </listitem>
+      <listitem>
+        <para>It has no call for a conditional update or delete, for a
+          search by POST, or for a request with a header of the
+          program's own (<literal>Prefer</literal>,
+          <literal>If-None-Match</literal>).
+          <methodname>FhirClient.send</methodname>, the procedure
+          every call goes through, can be called for these: it takes
+          the method, the address behind the base, whether that
+          address is a whole one, one header line as a name and a
+          value, and a body.</para>
+      </listitem>
+      <listitem>
+        <para>A chain has one step, and the parameters of the type
+          number have no function
+          (<xref linkend="user-clients-other"/>).</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+</chapter>

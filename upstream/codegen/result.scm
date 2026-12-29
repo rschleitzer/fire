@@ -1,7 +1,5 @@
 ; FhirResult.cs generator — content negotiation + per-format result helpers.
-; Auth-agnostic (no JWT or role-specific code), so it lives in the shared layer
-; and is imported by every project's map.dsl. Every project reuses this single
-; definition; bug fixes here apply to all.
+; It holds no code for authorization.
 
 (define (result)
     (file "FhirResult.cs" ($<![CDATA[
@@ -49,6 +47,9 @@ public static class FhirResult
         // so the JSON body served to an Accept: application/json fetch isn't
         // replayed to a later browser navigation that wants HTML for the same URL.
         ctx.Response.Headers[\"Vary\"] = \"Accept\";
+        // A narrative is markup in XML, and may hold a script.
+        if (format == \"xml\")
+            Sandbox(ctx);
         return format switch
         {
             \"xml\" => Results.Text(FhirXmlSerializer.ToXml(JsonNode.Parse(content)!),
@@ -56,6 +57,22 @@ public static class FhirResult
             \"html\" => RenderHtml(content, statusCode),
             _ => new FhirJsonResult(content, statusCode)
         };
+    }
+
+    // The fields of an answer that a browser may show as a document and that holds
+    // what a client stored: it is shown in an origin of its own, without scripts,
+    // and as the type it says.
+    public static void Sandbox(HttpContext ctx)
+    {
+        ctx.Response.Headers[\"Content-Security-Policy\"] = \"sandbox\";
+        ctx.Response.Headers[\"X-Content-Type-Options\"] = \"nosniff\";
+    }
+
+    // The content type a Binary is answered with. It is what a client stored, and a
+    // character that no header field may hold would end the request with an error.
+    public static string RawContentType(string stored)
+    {
+        return stored.Length > 0 && stored.All(c => c is >= ' ' and <= '~') ? stored : \"application/octet-stream\";
     }
 
     public static IResult Bundle(HttpContext ctx, JsonObject bundle)
@@ -80,7 +97,11 @@ public static class FhirResult
     {
         using var doc = JsonDocument.Parse(content);
         var resourceType = doc.RootElement.TryGetProperty(\"resourceType\", out var rt) ? rt.GetString() ?? \"Resource\" : \"Resource\";
-        var json = Encoding.UTF8.GetString(content).Replace(\"-->\", \"-/->\");
+        if (!resourceType.All(char.IsAsciiLetter))
+            resourceType = \"Resource\";
+        // Outside a string JSON has no '>', and inside one it may be written as
+        // an escape: so nothing in the content can end the comment it stands in.
+        var json = Encoding.UTF8.GetString(content).Replace(\">\", \"\\\\u003E\");
 
         if (resourceType == \"Bundle\")
         {

@@ -1,0 +1,1068 @@
+<chapter xml:id="user-pages">
+  <title>Die Seiten, die der Server ausliefert</title>
+  <para><indexterm significance="preferred"><primary>Seiten</primary><secondary>was ein Browser bekommt</secondary></indexterm><indexterm><primary>Browser</primary></indexterm>Ein
+    Browser, der den Server aufruft, bekommt Seiten als Antwort. Einige
+    davon sind Dateien: Der Server liefert ein Verzeichnis aus, das
+    Web-Verzeichnis (web root), und darin liegen die Dokumentation, eine
+    Referenzseite für jeden Ressourcentyp und die Skripte und Stilvorlagen
+    aller Seiten. Die anderen sind Antworten der API: Wird eine Suche, das
+    Lesen einer Ressource oder ein Fehler als HTML verlangt, so kommt eine
+    kleine Seite, die das JSON enthält und ein Skript aufruft, und das
+    Skript macht aus dem JSON eine Tabelle oder ein Formular. Mit diesen
+    Seiten lassen sich die Daten eines Servers ohne ein weiteres Programm
+    durchsehen, löschen und bearbeiten.</para>
+  <para>Dieses Kapitel sagt, was unter welcher Adresse ausgeliefert wird,
+    was jede Seite zeigt und welche Anfrage jede ihrer Schaltflächen
+    sendet. Es sind Anfragen der API, wie <xref linkend="user-rest"/> sie
+    beschreibt. Was eine Seite tut, lässt sich also ebenso gut mit
+    <command>curl</command> tun, und so zeigt das Kapitel es auch. In einem
+    Befehl steht <literal>$BASE</literal> für die Basisadresse der API,
+    <uri>http://localhost:<replaceable>Port</replaceable>/fire</uri>, und
+    <literal>$HOST</literal> für dieselbe Adresse ohne
+    <uri>/fire</uri>. Was hier über eine Seite steht, ist aus ihrem Skript
+    gelesen: was das Skript aufbaut und was es sendet.</para>
+  <para><indexterm><primary>Beispiele dieses Buchs</primary><secondary>die Seiten</secondary></indexterm>Die
+    Befehle stammen aus zwei Beispielen:
+    <filename>book/examples/user-pages/pages.sh</filename> zeigt, was ein
+    Browser bekommt, und
+    <filename>book/examples/user-pages/requests.sh</filename>, was die
+    Schaltflächen senden. Auch die gezeigten Ausgaben stammen von dort;
+    eine lange Zeile JSON ist dabei auf mehrere Zeilen verteilt, eine vom
+    Server vergebene ID erscheint als <literal>&lt;id&gt;</literal> und
+    eine Zeit als <literal>&lt;time&gt;</literal>.</para>
+
+  <section xml:id="user-pages-webroot">
+    <title>Das Web-Verzeichnis</title>
+    <para><indexterm significance="preferred"><primary>Web-Verzeichnis</primary></indexterm><indexterm significance="preferred"><primary><envar>ASPNETCORE_WEBROOT</envar></primary></indexterm><indexterm><primary><filename role="made">wwwroot</filename></primary><see>Web-Verzeichnis</see></indexterm>Das
+      Web-Verzeichnis ist das Verzeichnis, das die Einstellung
+      <envar>ASPNETCORE_WEBROOT</envar> nennt. Ohne diese Einstellung ist es
+      das Verzeichnis <filename role="made">wwwroot</filename> in dem
+      Verzeichnis, in dem der Server gestartet wird
+      (<xref linkend="install-configuring"/>). Der Server sieht ein einziges
+      Mal nach, ob das Verzeichnis da ist: wenn er startet. Fehlt es, so
+      wird keine Datei ausgeliefert, solange der Server läuft, auch dann
+      nicht, wenn das Verzeichnis später angelegt wird; die API antwortet
+      wie immer.</para>
+    <para><indexterm><primary>Web-Verzeichnis</primary><secondary>welche Anfragen mit einer Datei beantwortet werden</secondary></indexterm>Eine
+      Anfrage wird, noch bevor eine Route der API geprüft wird, mit einer
+      Datei beantwortet, wenn all dies gilt: Ihre Methode ist GET oder HEAD; ihr
+      Pfad beginnt nicht mit <uri>/fire/</uri>; der Pfad nennt eine Datei
+      des Web-Verzeichnisses; und der Name hat eine der Endungen, die der
+      Server kennt. Die Endung, in Klein- oder Großbuchstaben, bestimmt, als
+      was die Datei ausgeliefert wird:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <thead>
+          <row>
+            <entry>Endung</entry>
+            <entry>Ausgeliefert als<indexterm><primary>Web-Verzeichnis</primary><secondary>Medientypen</secondary></indexterm></entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>html</literal>, <literal>htm</literal></entry>
+            <entry><literal>text/html</literal></entry>
+          </row>
+          <row>
+            <entry><literal>css</literal></entry>
+            <entry><literal>text/css</literal></entry>
+          </row>
+          <row>
+            <entry><literal>js</literal></entry>
+            <entry><literal>text/javascript</literal></entry>
+          </row>
+          <row>
+            <entry><literal>json</literal></entry>
+            <entry><literal>application/json</literal></entry>
+          </row>
+          <row>
+            <entry><literal>xml</literal></entry>
+            <entry><literal>text/xml</literal></entry>
+          </row>
+          <row>
+            <entry><literal>txt</literal></entry>
+            <entry><literal>text/plain</literal></entry>
+          </row>
+          <row>
+            <entry><literal>png</literal>, <literal>gif</literal>, <literal>jpg</literal> und <literal>jpeg</literal>, <literal>svg</literal>, <literal>ico</literal></entry>
+            <entry><literal>image/png</literal>, <literal>image/gif</literal>, <literal>image/jpeg</literal>, <literal>image/svg+xml</literal>, <literal>image/x-icon</literal></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Eine Datei mit einer anderen Endung oder ohne Endung wird nicht
+      ausgeliefert. Die Antwort enthält den Status, das Datum, den Typ und
+      die Länge, sonst nichts:</para>
+    <programlisting language="sh">curl -I "$HOST/js/Bundle.js"</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+Content-Type: text/javascript
+Content-Length: 27470</screen>
+    <para>Die Länge ist die der Datei. Dieses Skript wird erzeugt und nennt
+      jeden Ressourcentyp; mit einem anderen Modell ist es also anders
+      lang.</para>
+    <para><indexterm significance="preferred"><primary>Standarddatei</primary></indexterm><indexterm><primary>Web-Verzeichnis</primary><secondary>Standarddatei eines Verzeichnisses</secondary></indexterm><indexterm><primary><filename role="made">index.html</filename></primary></indexterm>Ein
+      Pfad, der mit einem Schrägstrich endet, nennt ein Verzeichnis. Der
+      Server antwortet dann mit der ersten der Dateien
+      <filename role="made">default.htm</filename>,
+      <filename role="made">default.html</filename>,
+      <filename role="made">index.htm</filename> und
+      <filename role="made">index.html</filename>, die dort liegt. Deshalb
+      zeigt <uri>/</uri> die erste Seite der Dokumentation. Eine Anfrage,
+      die nicht mit einer Datei beantwortet wird, geht weiter an die Routen
+      der API, und was keine Route kennt, wird mit 404 und einem leeren
+      Rumpf beantwortet: eine Datei, die es nicht gibt, ein Verzeichnis ohne
+      Standarddatei, eine Datei, die mit POST verlangt wird.</para>
+    <para>Eine Datei wird so ausgeliefert, wie sie im Augenblick der
+      Anfrage auf der Platte liegt: Ist sie geändert worden, so kommt bei
+      der nächsten Anfrage ihr neuer Inhalt; ist sie entfernt worden, kommt
+      404.</para>
+    <para><indexterm><primary>Web-Verzeichnis</primary><secondary>was es nicht gibt</secondary></indexterm>Das
+      Ausliefern von Dateien ist klein gehalten. Einiges, was ein Webserver
+      gewöhnlich tut, gibt es nicht:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Keine Validatoren. Eine Antwort hat weder
+          <literal>ETag</literal> noch <literal>Last-Modified</literal>, und
+          eine Anfrage mit <literal>If-None-Match</literal> oder
+          <literal>If-Modified-Since</literal> bekommt wieder die ganze
+          Datei.</para>
+      </listitem>
+      <listitem>
+        <para>Keine Teilbereiche. Eine Anfrage mit
+          <literal>Range</literal> bekommt die ganze Datei.</para>
+      </listitem>
+      <listitem>
+        <para>Keine Prozentkodierung im Pfad. Ein Pfad, in dem ein
+          Prozentzeichen steht, wird nicht aufgelöst; eine Datei, deren Name
+          ein Leerzeichen enthält, lässt sich deshalb nicht abrufen. Einem
+          Pfad, der <literal>..</literal> enthält, folgt der Server
+          nicht.</para>
+      </listitem>
+      <listitem>
+        <para>Keine Weiterleitung bei einem Verzeichnis. <uri>/css</uri>
+          ohne den Schrägstrich ergibt 404 und keine Weiterleitung auf
+          <uri>/css/</uri>, und der Inhalt eines Verzeichnisses wird nie
+          aufgelistet.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Ein Verzeichnis <filename role="made">fire</filename> im
+      Web-Verzeichnis ist nie erreichbar, weil jeder Pfad unter
+      <uri>/fire/</uri> der API gehört.</para>
+  </section>
+
+  <section xml:id="user-pages-generated">
+    <title>Woher das Web-Verzeichnis kommt</title>
+    <para><indexterm><primary>Web-Verzeichnis</primary><secondary>erzeugt</secondary></indexterm><indexterm><primary><filename>tools/generate.sh</filename></primary></indexterm>Das
+      Web-Verzeichnis liegt nicht im Repository.
+      <filename>tools/generate.sh</filename> schreibt es als
+      <filename role="made">server/wwwroot/</filename> und entfernt das
+      Verzeichnis vorher: Eine von Hand hineingelegte Datei ist nach dem
+      nächsten Lauf weg. Gefüllt wird es aus drei Quellen.</para>
+    <itemizedlist>
+      <listitem>
+        <para>Der Generator, <filename>codegen/scaly.dsl</filename>,
+          angewandt auf das Modell. Für das Web-Verzeichnis benutzt er
+          Regeln des C#-Generators:
+          <filename>upstream/codegen/bundlejs.scm</filename> schreibt
+          <filename role="made">server/wwwroot/js/Bundle.js</filename>,
+          <filename role="made">server/wwwroot/js/OperationOutcome.js</filename>
+          und
+          <filename role="made">server/wwwroot/js/CapabilityStatement.js</filename>;
+          <filename>upstream/codegen/js.scm</filename> schreibt
+          <filename role="made">server/wwwroot/js/Elements.js</filename>
+          und ein Skript für jede aktive Ressource des Modells, zum Beispiel
+          <filename role="made">server/wwwroot/js/Patient.js</filename>;
+          <filename>upstream/codegen/html.scm</filename> schreibt eine
+          Referenzseite für jede aktive Ressource, zum Beispiel
+          <filename role="made">server/wwwroot/patient.html</filename>, und
+          die Liste dieser Seiten,
+          <filename role="made">server/wwwroot/resourcelist.html</filename>.</para>
+      </listitem>
+      <listitem>
+        <para>Das Stylesheet
+          <filename>upstream/codegen/documentation.dsl</filename>,
+          angewandt auf <filename>documentation/fire.xml</filename>. Es
+          schreibt
+          <filename role="made">server/wwwroot/index.html</filename>, das
+          Inhaltsverzeichnis
+          <filename role="made">server/wwwroot/documentation.html</filename>
+          und für jeden Teil, jedes Kapitel und jeden Abschnitt eine Seite,
+          die nach dessen ID benannt ist.</para>
+      </listitem>
+      <listitem>
+        <para>Zwei Kopien: Die Stilvorlagen aus
+          <filename>upstream/codegen/css/</filename> kommen nach
+          <filename role="made">server/wwwroot/css/</filename>, die Bilder
+          aus <filename>upstream/codegen/img/</filename> auf die oberste
+          Ebene des Web-Verzeichnisses.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Mit dem Modell des Repositorys, das 146 aktive Ressourcentypen
+      hat, ergibt das 211 Seiten, 150 Skripte, 8 Stilvorlagen und 58 Bilder.
+      Ein Ressourcentyp, der im Modell nicht aktiv ist, hat weder ein Skript
+      noch eine Referenzseite. Wie der Generator diese Dateien schreibt,
+      behandelt <xref linkend="dev-generator"/>.</para>
+  </section>
+
+  <section xml:id="user-pages-documentation">
+    <title>Die Dokumentation unter der Adresse des Servers</title>
+    <para><indexterm significance="preferred"><primary>Dokumentation, die der Server ausliefert</primary></indexterm><indexterm><primary><filename>documentation/fire.xml</filename></primary></indexterm>Unter
+      der Adresse des Servers selbst, <uri>/</uri>, kommt die erste Seite
+      der Dokumentation, die der Server ausliefert. Die Seite hat den Titel
+      <guilabel>Fire FHIR Server</guilabel>, sagt in einigen Sätzen, was der
+      Server ist, und führt die drei Teile der Dokumentation mit ihren
+      Kapiteln und Abschnitten auf, jeweils als Link. Jeder Abschnitt ist
+      eine eigene Seite, benannt nach der ID, die er in
+      <filename>documentation/fire.xml</filename> hat:
+      <uri>/browsing.html</uri>, <uri>/querying.html</uri>. Alle Seiten
+      haben oben dieselbe Navigation:
+      <guilabel>Home</guilabel> (Startseite) führt zur ersten Seite,
+      <guilabel>TOC</guilabel> (Inhaltsverzeichnis) zu
+      <uri>/documentation.html</uri>, dem ganzen Inhaltsverzeichnis mit
+      seinen Nummern bis zur vierten Ebene, und
+      <guilabel>Resource Types</guilabel> (Ressourcentypen) zur Liste der
+      Ressourcentypen. Die Seiten des Texts haben außerdem
+      <guilabel>Prev</guilabel> (zurück), <guilabel>Up</guilabel> (nach
+      oben) und <guilabel>Next</guilabel> (weiter), die in der Reihenfolge
+      des Texts durch ihn hindurchführen.</para>
+    <para><indexterm significance="preferred"><primary>Referenzseite eines Ressourcentyps</primary></indexterm><indexterm><primary>Ressourcentypen</primary></indexterm><indexterm><primary><filename role="made">server/wwwroot/resourcelist.html</filename></primary></indexterm><uri>/resourcelist.html</uri>
+      nennt in alphabetischer Reihenfolge jeden Ressourcentyp, den der
+      Server hat, und jeder Name führt zur Referenzseite des Typs:
+      <uri>/patient.html</uri> für <literal>Patient</literal>, also der Name
+      des Typs in Kleinbuchstaben. Eine Referenzseite enthält</para>
+    <itemizedlist>
+      <listitem>
+        <para>einen Link <guilabel>Browse latest Patient resources on this
+          server</guilabel> (die neuesten Patient-Ressourcen auf diesem
+          Server ansehen); er ist die Suche
+          <uri>/fire/Patient?_sort=-_lastUpdated</uri> und führt so von der
+          Dokumentation zu den Daten
+          (<xref linkend="user-pages-bundle"/>);</para>
+      </listitem>
+      <listitem>
+        <para>die Beschreibung des Typs und die Typen, die auf ihn
+          verweisen, jeder als Link zu seiner eigenen Referenzseite;</para>
+      </listitem>
+      <listitem>
+        <para>eine Tabelle der Elemente des Typs mit Flags, Kardinalität,
+          Typ und Beschreibung; der Typ eines Elements und die Überschriften
+          führen zur Spezifikation von HL7 unter
+          <uri>https://hl7.org/fhir/</uri>, also vom Server weg;</para>
+      </listitem>
+      <listitem>
+        <para>eine Tabelle der Suchparameter des Typs: Name, Typ, das
+          Element, aus dem der Wert stammt, und bei einer Referenz die
+          Typen, auf die sie verweisen darf. Es sind die Parameter, die das
+          Modell hat; von ihnen handelt
+          <xref linkend="user-search"/>.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Die Dokumentation, die der Server ausliefert, und dieses Buch sind
+      zwei verschiedene Texte. Das Buch ersetzt die Seiten nicht: Sie gehören
+      zu dem Server, der sie ausliefert, und beschreiben das Modell, aus dem
+      er erzeugt wurde.</para>
+  </section>
+
+  <section xml:id="user-pages-html">
+    <title>Eine Antwort der API als Seite</title>
+    <para><indexterm><primary>HTML</primary></indexterm><indexterm><primary><literal>Accept</literal></primary></indexterm><indexterm><primary><literal>_format</literal></primary></indexterm>Jede
+      Antwort der API, die eine Ressource ist, gibt es in drei Formen: JSON,
+      XML und HTML (<xref linkend="user-overview"/>). Als HTML kommt sie,
+      wenn im Query-String <literal>_format=html</literal> oder
+      <literal>_format=text/html</literal> steht. Sie kommt auch dann als
+      HTML, wenn es kein <literal>_format</literal> gibt und die Kopfzeile
+      <literal>Accept</literal> weder
+      <literal>application/fhir+json</literal> noch
+      <literal>application/json</literal> noch
+      <literal>application/fhir+xml</literal> enthält, wohl aber irgendwo
+      <literal>html</literal>. Ein Browser, der eine Adresse aufruft, sendet
+      eine solche Kopfzeile; deshalb bekommt ein Browser Seiten.
+      <command>curl</command> verlangt <literal>*/*</literal> und bekommt
+      JSON. Ein Client, der JSON und HTML zugleich nennt, bekommt
+      JSON.</para>
+    <programlisting language="sh">curl -i -H 'Accept: text/html' "$BASE/Patient"</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+Vary: Accept
+Content-Type: text/html
+Content-Length: 1221
+
+&lt;!DOCTYPE html&gt;
+&lt;html&gt;
+  &lt;head&gt;
+    &lt;title&gt;Bundle&lt;/title&gt;
+    &lt;meta http-equiv='Content-Type' content='text/html; charset=UTF-8'/&gt;
+    &lt;script src='/js/Elements.js'&gt;&lt;/script&gt;
+    &lt;script src='/js/Bundle.js'&gt;&lt;/script&gt;
+    &lt;meta name='viewport' content='width=device-width, initial-scale=1.0'/&gt;
+    &lt;link rel='stylesheet' href='/css/fhir.css'/&gt;
+...
+    &lt;link rel='stylesheet' href='/css/jquery-ui.css'/&gt;
+  &lt;/head&gt;
+  &lt;body&gt;
+...
+    &lt;script&gt;buildBundle();&lt;/script&gt;
+  &lt;/body&gt;
+&lt;/html&gt;</screen>
+    <para>Die Zeile, die vor dem letzten Skript ausgelassen ist, ist die
+      Antwort selbst, in einer einzigen Zeile:
+      <literal>&lt;div id='json'&gt;&lt;!--</literal>, das Bundle als JSON
+      und <literal>--&gt;&lt;/div&gt;</literal>.</para>
+    <para><indexterm><primary><filename role="made">server/wwwroot/js/Elements.js</filename></primary></indexterm><indexterm><primary><function>buildBundle</function></primary></indexterm><indexterm><primary><function>buildResource</function></primary></indexterm>Die
+      Seite ist bei jeder Antwort dieselbe. Ihr Titel ist der Typ der
+      Ressource. Sie lädt zwei Skripte,
+      <filename role="made">server/wwwroot/js/Elements.js</filename> und das
+      nach dem Typ benannte Skript, und sechs Stilvorlagen aus
+      <uri>/css/</uri>. Die Antwort selbst steht als JSON in der Seite. Es
+      ist dieselbe Ressource, die ein Client bekäme, der JSON
+      verlangt; sie steht in einem Kommentar, damit ein Browser nichts davon
+      zeigt. Ein Größer-als-Zeichen in den Daten wird als die
+      JSON-Escape-Sequenz <literal>\u003E</literal> geschrieben, sodass
+      nichts, was eine Ressource enthält, den Kommentar beenden kann. Das
+      letzte Skript der Seite ruft bei einem Bundle
+      <function>buildBundle</function> auf und bei allem anderen
+      <function>buildResource</function>; die aufgerufene Funktion liest das JSON
+      aus dem Kommentar und baut auf, was zu sehen ist. Status und Kopfzeilen
+      der Antwort sind die der JSON-Form: Beim Lesen sind
+      <literal>ETag</literal> und <literal>Last-Modified</literal> dabei,
+      und ein Fehler hat seinen Status, mit dem OperationOutcome als
+      Seite:</para>
+    <programlisting language="sh">curl -s -i -H 'Accept: text/html' "$BASE/Patient/nobody" |
+  sed -n "1p;/^Content-Type/p;/&lt;script/p;/id='json'/p"</programlisting>
+    <screen>HTTP/1.1 404 Not Found
+Content-Type: text/html
+    &lt;script src='/js/Elements.js'&gt;&lt;/script&gt;
+    &lt;script src='/js/OperationOutcome.js'&gt;&lt;/script&gt;
+    &lt;div id='json'&gt;&lt;!--{"resourceType":"OperationOutcome","issue":[{
+"severity":"error","code":"not-found","diagnostics":
+"Patient/nobody not found"}]}--&gt;&lt;/div&gt;
+    &lt;script&gt;buildResource();&lt;/script&gt;</screen>
+    <para>Was ein Browser zeigt, hängt davon ab, welches Skript eine Seite
+      bekommt:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Ein Bundle, aus einer Suche oder einer Historie, bekommt
+          <filename role="made">server/wwwroot/js/Bundle.js</filename>: die
+          Bundle-Seite (<xref linkend="user-pages-bundle"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Eine Ressource eines Typs, den das Modell hat, bekommt das
+          Skript ihres Typs: die Ressourcenseite
+          (<xref linkend="user-pages-resource"/>).</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>OperationOutcome</primary><secondary>als Seite</secondary></indexterm>Ein
+          OperationOutcome bekommt
+          <filename role="made">server/wwwroot/js/OperationOutcome.js</filename>.
+          Dieses Skript zeigt die Überschrift
+          <guilabel>OperationOutcome</guilabel> und zu jedem Issue den
+          Schweregrad, den Code und den Diagnosetext.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>CapabilityStatement</primary></indexterm>Das
+          CapabilityStatement, <uri>/fire/metadata</uri>, bekommt
+          <filename role="made">server/wwwroot/js/CapabilityStatement.js</filename>.
+          Die Seite hat Links, die das CapabilityStatement als JSON und als
+          XML speichern, nennt die Version von FHIR, den Status und die
+          Formate und enthält eine Tabelle mit einer Zeile für jeden
+          Ressourcentyp: sein Name als Link zur Suche nach allen Ressourcen
+          des Typs, seine Interaktionen und seine Suchparameter mit ihren
+          Typen.</para>
+      </listitem>
+    </itemizedlist>
+    <programlisting language="sh">curl -s -i -H 'Accept: text/html' "$BASE/metadata" |
+  sed -n "1p;/^Content-Type/p;/&lt;script/p"
+curl -s -I "$HOST/js/CapabilityStatement.js" | sed -n 1p</programlisting>
+    <screen>HTTP/1.1 200 OK
+Content-Type: text/html
+    &lt;script src='/js/Elements.js'&gt;&lt;/script&gt;
+    &lt;script src='/js/CapabilityStatement.js'&gt;&lt;/script&gt;
+    &lt;script&gt;buildResource();&lt;/script&gt;
+HTTP/1.1 200 OK</screen>
+    <para>Vier Dinge sollte man außerdem wissen.</para>
+    <para><indexterm><primary><literal>_format</literal></primary></indexterm><literal>_format</literal>
+      im Query-String bestimmt die Form überall, bei einer Suche ebenso wie
+      beim Lesen, bei einer Version, einer Historie und dem
+      CapabilityStatement. Unter einer Adresse mit
+      <literal>_format=json</literal> oder <literal>_format=xml</literal>
+      bekommt ein Browser also die Ressource statt der Seite. Eine Antwort in
+      XML hat zwei weitere Kopfzeilen, die einem Browser sagen, dass er
+      nichts von dem ausführen soll, was er darin findet:</para>
+    <programlisting language="sh">curl -i "$BASE/Patient?family=nobody&amp;_format=xml"</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+Vary: Accept
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: application/fhir+xml
+Content-Length: 267
+
+&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;Bundle xmlns="http://hl7.org/fhir"&gt;
+...
+  &lt;total value="0"/&gt;
+&lt;/Bundle&gt;</screen>
+    <para><indexterm><primary><literal>Binary</literal></primary><secondary>von einem Browser verlangt</secondary></indexterm>Beim
+      Lesen eines <literal>Binary</literal>, das Daten hat, bekommt auch
+      ein Browser die Bytes dieser Daten und keine Seite
+      (<xref linkend="user-bundles"/>); eine Suche nach
+      <literal>Binary</literal> ergibt die Bundle-Seite. Die Bytes kommen
+      mit denselben zwei Kopfzeilen: Ein Browser zeigt ein Bild, einen Text
+      oder eine gespeicherte HTML-Seite, doch diese Seite führt kein Skript
+      aus und gilt den eigenen Seiten des Servers als fremd. Sie kann immer
+      noch Bilder von anderswo laden und aussehen wie etwas, das sie nicht
+      ist.</para>
+    <programlisting language="sh">curl -s -o /dev/null -X PUT -H 'Content-Type: application/fhir+json' -d \
+  '{"resourceType":"Binary","id":"page","contentType":"text/html","data":"PGI+eDwvYj4="}' \
+  "$BASE/Binary/page"
+curl -i -H 'Accept: text/html' "$BASE/Binary/page"</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+ETag: W/"1"
+Last-Modified: &lt;time&gt;
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: text/html
+Content-Length: 8
+
+&lt;b&gt;x&lt;/b&gt;</screen>
+    <para><indexterm><primary>Cache eines Browsers</primary></indexterm>Das
+      <literal>ETag</literal> einer Ressource ist ihre Version, in allen drei
+      Formen dieselbe. Ruft ein eigenes Skript in einem Browser eine Adresse
+      ab, die der Browser schon als Seite geöffnet hat, so kann es deshalb
+      die Seite aus dem Cache des Browsers bekommen, obwohl es JSON
+      verlangt. Rufen Sie die Adresse mit
+      <literal>cache: 'no-store'</literal> ab, oder nennen Sie die Form mit
+      <literal>_format=json</literal>; damit ist es eine andere
+      Adresse.</para>
+    <para><indexterm><primary>Seiten</primary><secondary>absolute Pfade</secondary></indexterm>Die
+      Seite nennt ihre Skripte und Stilvorlagen mit Pfaden, die an der Wurzel
+      des Hosts beginnen, und ebenso nennen die Skripte die API:
+      <uri>/js/</uri>, <uri>/css/</uri>, <uri>/fire/</uri>. Was vor dem
+      Server steht (<xref linkend="install-configuring"/>), muss diese drei
+      Pfade unverändert weitergeben. Auch ein Server ohne Web-Verzeichnis
+      antwortet mit der Seite; die Skripte werden dann nicht gefunden, und
+      ein Browser zeigt eine leere Seite.</para>
+  </section>
+
+  <section xml:id="user-pages-bundle">
+    <title>Die Bundle-Seite</title>
+    <para><indexterm significance="preferred"><primary>Bundle-Seite</primary></indexterm><indexterm><primary><filename role="made">server/wwwroot/js/Bundle.js</filename></primary></indexterm><indexterm><primary>Suche</primary><secondary>als Seite gezeigt</secondary></indexterm>Ein
+      Browser zeigt die Bundle-Seite bei einer Suche, zum Beispiel
+      <uri>/fire/Patient?family=Chalmers</uri>, und bei einer Historie. Das
+      Skript baut von oben nach unten auf:</para>
+    <itemizedlist>
+      <listitem>
+        <para>den Satz <computeroutput>The query returned 3
+          resources.</computeroutput> (die Abfrage lieferte 3 Ressourcen) mit
+          der Gesamtzahl des Bundles: Gezählt sind alle Treffer der Suche,
+          nicht nur die auf dieser Seite;</para>
+      </listitem>
+      <listitem>
+        <para>drei Schaltflächen, <guibutton>New</guibutton> (neu),
+          <guibutton>Delete selected</guibutton> (ausgewählte löschen) und
+          <guibutton>Delete all</guibutton> (alle löschen);</para>
+      </listitem>
+      <listitem>
+        <para>eine Reihe von Links: <guilabel>JSON</guilabel> und
+          <guilabel>XML</guilabel> sowie die Links zu anderen Seiten des
+          Ergebnisses, die das Bundle hat, benannt nach ihrer Beziehung:
+          <guilabel>next</guilabel> (nächste),
+          <guilabel>previous</guilabel> (vorige),
+          <guilabel>first</guilabel> (erste), <guilabel>last</guilabel>
+          (letzte);</para>
+      </listitem>
+      <listitem>
+        <para>eine Tabelle mit einer Zeile für jeden Eintrag des
+          Bundles.</para>
+      </listitem>
+    </itemizedlist>
+
+    <section xml:id="user-pages-bundle-table">
+      <title>Die Tabelle</title>
+      <para><indexterm><primary>Bundle-Seite</primary><secondary>die Tabelle</secondary></indexterm>Jede
+        Zeile beginnt mit einem Kontrollkästchen und hat die Spalten
+        <guilabel>Type</guilabel> (Typ), <guilabel>Id</guilabel>,
+        <guilabel>Version</guilabel> und <guilabel>Last Updated</guilabel>
+        (zuletzt geändert). Ihre Werte sind der Typ der Ressource,
+        <literal>id</literal>, <literal>meta.versionId</literal> und
+        <literal>meta.lastUpdated</literal>. Der Typ ist ein Link zu dieser
+        Version der Ressource,
+        <uri>/fire/Patient/&lt;id&gt;/_history/&lt;version&gt;</uri>, und
+        damit zu ihrer Ressourcenseite. Das Kontrollkästchen im Tabellenkopf
+        schaltet die Kontrollkästchen aller Zeilen ein oder aus.</para>
+      <para>Bei vier Ressourcentypen hat die Tabelle weitere Spalten, die in
+        den Regeln des C#-Generators einzeln genannt sind:</para>
+      <informaltable>
+        <tgroup cols="2">
+          <thead>
+            <row>
+              <entry>Typ</entry>
+              <entry>Spalten, und woher ihre Werte kommen</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry><literal>Patient</literal></entry>
+              <entry><guilabel>Identifier</guilabel> (der Wert des ersten Identifiers), <guilabel>Given</guilabel> (Vorname) und <guilabel>Family</guilabel> (Familienname), beide aus dem ersten Namen, <guilabel>Gender</guilabel> (Geschlecht), <guilabel>Birth</guilabel> (Geburtsdatum), <guilabel>Address</guilabel>, <guilabel>Zip</guilabel> und <guilabel>City</guilabel> (die erste Zeile, die Postleitzahl und der Ort der ersten Adresse), <guilabel>Active</guilabel> (aktiv)</entry>
+            </row>
+            <row>
+              <entry><literal>Practitioner</literal></entry>
+              <entry><guilabel>Identifier</guilabel>, <guilabel>Family</guilabel>, <guilabel>Given</guilabel>, <guilabel>Address</guilabel>, <guilabel>Zip</guilabel>, <guilabel>City</guilabel>, <guilabel>Active</guilabel>, wie bei einem Patienten</entry>
+            </row>
+            <row>
+              <entry><literal>Observation</literal></entry>
+              <entry><guilabel>Status</guilabel>, <guilabel>Code</guilabel> (der Code des ersten Codings), <guilabel>Time</guilabel> (Zeit: <literal>effectiveDateTime</literal>), <guilabel>Start</guilabel> und <guilabel>End</guilabel> (Beginn und Ende von <literal>effectivePeriod</literal>), <guilabel>Subject</guilabel> und <guilabel>Device</guilabel> (die Referenzen auf Subjekt und Gerät, jede ein Link zu dem, worauf sie verweist)</entry>
+            </row>
+            <row>
+              <entry><literal>Binary</literal></entry>
+              <entry><guilabel>Typ</guilabel> (der Inhaltstyp) und <guilabel>Bild</guilabel> (der Inhalt als kleines Bild, wenn der Inhaltstyp mit <literal>image/</literal> beginnt)</entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </informaltable>
+      <para>Welche weiteren Spalten erscheinen, bestimmt der Typ der ersten
+        Ressource im Bundle. Kommen in einem Ergebnis mehrere Typen vor, zum
+        Beispiel bei einer Suche mit <literal>_include</literal>, so hat eine
+        Zeile eines anderen Typs nur die ersten Spalten.</para>
+      <para><indexterm><primary>Seiten</primary><secondary>Werte als Text gezeigt</secondary></indexterm>Jeder
+        Wert wird, hier und auf allen anderen Seiten, unverändert als Text
+        gezeigt: Ein Name, der Markup enthält, erscheint mit seinen
+        spitzen Klammern und erzeugt kein Element der Seite.</para>
+      <para><indexterm><primary>Blättern</primary></indexterm>Die Links zu
+        anderen Seiten eines Ergebnisses sind die des Bundles
+        (<xref linkend="user-search"/>), jedoch ohne den Host: Der Browser
+        fragt den Server, von dem er die Seite hat, und die Antwort ist die
+        nächste Bundle-Seite. Das gilt auch für eine Historie. Aus einem
+        Link, der nicht zu einer Adresse unter <uri>/fire</uri> führt, wird
+        <literal>#</literal>, und er führt nirgendwohin; die Bundles des
+        Servers enthalten keinen solchen Link.</para>
+    </section>
+
+    <section xml:id="user-pages-bundle-download">
+      <title>Die Links JSON und XML</title>
+      <para><indexterm><primary>Bundle-Seite</primary><secondary>die Links JSON und XML</secondary></indexterm><guilabel>JSON</guilabel>
+        und <guilabel>XML</guilabel> speichern das Bundle als Datei,
+        <filename role="made">Bundle.json</filename> oder
+        <filename role="made">Bundle.xml</filename>. Ihre Adresse ist die der
+        Seite selbst, ergänzt um <literal>_format=json</literal> oder
+        <literal>_format=xml</literal>, bei einer Suche wie bei einer
+        Historie. Was gespeichert wird, wird neu abgefragt, und es ist diese
+        eine Seite des Ergebnisses, nicht das ganze Ergebnis. Mit
+        <command>curl</command>:</para>
+      <programlisting language="sh">curl -s -o Bundle.json "$BASE/Patient?family=Chalmers&amp;_format=json"</programlisting>
+    </section>
+
+    <section xml:id="user-pages-bundle-delete">
+      <title>Löschen</title>
+      <para><indexterm significance="preferred"><primary>Delete selected</primary></indexterm><indexterm><primary>Bundle-Seite</primary><secondary>Delete selected und Delete all</secondary></indexterm><indexterm><primary>Löschen</primary><secondary>auf der Bundle-Seite</secondary></indexterm>Die
+        Anfragen, die ein Skript für die Schaltflächen einer Seite sendet,
+        haben immer dieselben zwei Kopfzeilen: den Inhaltstyp
+        <literal>application/json</literal> und eine Kopfzeile
+        <literal>Accept</literal>, die das JSON von FHIR verlangt, weil das
+        Skript die Antwort liest. In den Befehlen stehen sie von hier an in
+        zwei Variablen:</para>
+      <programlisting language="sh">PAGE='Content-Type: application/json'
+FHIR='Accept: application/fhir+json'</programlisting>
+      <para><guibutton>Delete selected</guibutton> fragt in einem Dialog des
+        Browsers nach, <computeroutput>All selected resources will be
+        deleted!</computeroutput> (alle ausgewählten Ressourcen werden
+        gelöscht), und sendet dann für jeden Typ unter den ausgewählten
+        Zeilen eine Anfrage: ein bedingtes Löschen mit den IDs der
+        ausgewählten Zeilen dieses Typs. Mit den IDs zweier Patienten in
+        <literal>$b</literal> und <literal>$c</literal>:</para>
+      <programlisting language="sh">curl -s -i -X DELETE -H "$PAGE" -H "$FHIR" -d '' "$BASE/Patient?_id=$b,$c" |
+  sed -n 1p</programlisting>
+      <screen>HTTP/1.1 204 No Content</screen>
+      <para>Der Server löscht jede Ressource dieses Typs, die eine der IDs
+        hat, und antwortet mit 204.</para>
+      <para><indexterm significance="preferred"><primary>Delete all</primary></indexterm><indexterm><primary>bedingtes Löschen</primary><secondary>von der Bundle-Seite gesendet</secondary></indexterm><guibutton>Delete
+        all</guibutton> fragt nach, <computeroutput>Every resource that matches
+        the criteria of this search will be deleted, not only the rows
+        shown on this page!</computeroutput> (jede Ressource, die zu den
+        Kriterien dieser Suche passt, wird gelöscht, nicht nur die Zeilen
+        auf dieser Seite), und sendet dann DELETE mit denselben zwei
+        Kopfzeilen an die Adresse, die der Browser zeigt, ohne deren
+        <literal>_format</literal>, falls sie eines hat. Das ist ein
+        bedingtes Löschen mit dem Query-String der Seite
+        (<xref linkend="user-rest"/>).</para>
+      <warning>
+        <para><indexterm><primary>Delete all</primary></indexterm><guibutton>Delete
+          all</guibutton> beschränkt sich nicht auf die Zeilen der Seite.
+          Parameter, die ein Ergebnis gestalten und nicht einschränken, wie
+          <literal>_count</literal>, <literal>_offset</literal> und
+          <literal>_sort</literal>, sind keine Kriterien: Gelöscht werden
+          alle Treffer der übrigen Parameter, auf jeder Seite des
+          Ergebnisses. Wenn Sie nicht mehr löschen wollen, als zu sehen ist,
+          wählen Sie die Zeilen aus und benutzen Sie
+          <guibutton>Delete selected</guibutton>; dabei werden die IDs
+          genannt.</para>
+      </warning>
+      <para>Angenommen, fünf Patienten sind gespeichert, zwei davon gehören
+        zur Organization <literal>Acme</literal>. Dann zeigt die Seite der
+        Suche <uri>/fire/Patient?organization.name=Acme&amp;_count=1</uri>
+        eine Zeile. Was <guibutton>Delete all</guibutton> von dort sendet,
+        löscht beide und lässt die drei anderen stehen:</para>
+      <programlisting language="sh">curl -s -i -X DELETE -H "$PAGE" -H "$FHIR" -d '' \
+  "$BASE/Patient?organization.name=Acme&amp;_count=1" | sed -n 1p</programlisting>
+      <screen>HTTP/1.1 204 No Content</screen>
+      <para>Ressourcen anderer Typen, die die Seite wegen eines
+        <literal>_include</literal> zeigt, sind keine Treffer und bleiben
+        erhalten.</para>
+      <para>Enthält der Query-String kein Kriterium, so lehnt der Server die
+        Anfrage ab. <guibutton>Delete all</guibutton> löscht deshalb nichts
+        auf der Seite eines Typs ohne Query-String und auch nichts auf der
+        Seite, zu der der Link <guilabel>Browse latest ...
+        resources</guilabel> einer Referenzseite führt:</para>
+      <programlisting language="sh">curl -s -i -X DELETE -H "$PAGE" -H "$FHIR" -d '' \
+  "$BASE/Patient?_sort=-_lastUpdated" | sed -n '1p;$p'</programlisting>
+      <screen>HTTP/1.1 400 Bad Request
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid","diagnostics":"Conditional delete requires search
+ parameters"}]}</screen>
+      <para>Der Server lehnt die Anfrage auch dann ab, wenn die Suche, aus
+        der die Seite entstand, etwas übergangen hat. Die Seite von
+        <uri>/fire/Patient?family=</uri> zeigt jeden Patienten, weil ein
+        leerer Wert eine Suche nicht einschränkt; das Löschen wird mit 400
+        und <computeroutput>Criterion 'family' cannot be
+        applied</computeroutput> (das Kriterium 'family' lässt sich nicht
+        anwenden) beantwortet. Auch auf der Seite einer Historie wird die
+        Anfrage abgelehnt (mit 405, bei der Historie eines Typs mit
+        404).</para>
+      <para><indexterm><primary>Seiten</primary><secondary>eine Anfrage, die abgelehnt wird</secondary></indexterm>Bei
+        beiden Schaltflächen liest das Skript danach die Antwort. Wurde alles
+        gelöscht, so lädt es die Seite neu. Wurde eine Anfrage abgelehnt, so
+        bleibt die Seite stehen und meldet es oben in Rot:
+        <computeroutput>Delete failed</computeroutput> (Löschen
+        gescheitert) und den Diagnosetext jedes Issues, das der Server nennt.
+        Bei <guibutton>Delete selected</guibutton> nennt die Meldung zu jeder
+        Ablehnung den Typ, den sie betrifft. Was die anderen Anfragen
+        gelöscht haben, ist auf dem Server weg, obwohl die Seite die Zeilen
+        dazu noch zeigt. Hat die Antwort keinen Rumpf, wie es bei 405 der Fall
+        ist, so besteht die Meldung nur aus dem Status. Gelöscht wird dabei so,
+        wie die API löscht: Die Versionen bleiben in der Historie, und
+        <xref linkend="user-databases"/> sagt, wie gelöschte Ressourcen
+        wiederhergestellt oder endgültig entfernt werden.</para>
+    </section>
+
+    <section xml:id="user-pages-bundle-new">
+      <title>Eine neue Ressource</title>
+      <para><indexterm><primary>New</primary><secondary>auf der Bundle-Seite</secondary></indexterm><guibutton>New</guibutton>
+        entnimmt den Ressourcentyp der Adresse der Seite, dem Teil hinter
+        <uri>/fire/</uri>, lädt das Skript dieses Typs und ersetzt die Seite
+        durch ein leeres Formular für ihn mit den Schaltflächen
+        <guibutton>Save</guibutton> (speichern) und
+        <guibutton>New</guibutton>. Das Formular ist das der
+        Ressourcenseite, und auch <guibutton>Save</guibutton> sendet
+        dasselbe wie dort. Steht in der Adresse kein Ressourcentyp, zu dem
+        das Skript ein Formular laden kann, so meldet das ein Dialog.</para>
+    </section>
+
+    <section xml:id="user-pages-bundle-history">
+      <title>Eine Historie</title>
+      <para><indexterm><primary>Historie</primary><secondary>als Seite gezeigt</secondary></indexterm>Die
+        Historie einer Ressource,
+        <uri>/fire/Patient/&lt;id&gt;/_history</uri>, ist ein Bundle und
+        bekommt dieselbe Seite, ebenso die Historie eines Typs und die
+        Gesamthistorie. Für jede Version gibt es eine Zeile, und der Typ
+        darin führt zu dieser Version. Eine Löschung ist ein Eintrag ohne
+        Ressource. In ihrer Zeile stehen der Typ, die ID und die Zeit der
+        Löschung und in der Spalte <guilabel>Version</guilabel> das Wort
+        <computeroutput>deleted</computeroutput> (gelöscht); die Zeile hat
+        kein Kontrollkästchen und führt nirgendwohin.</para>
+      <para>Die Schaltflächen gibt es auch bei einer Historie.
+        <guibutton>Delete selected</guibutton> löscht die Ressourcen der
+        ausgewählten Zeilen, nicht einzelne Versionen davon, und
+        <guibutton>Delete all</guibutton> wird abgelehnt.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-pages-resource">
+    <title>Die Ressourcenseite</title>
+    <para><indexterm significance="preferred"><primary>Ressourcenseite</primary></indexterm><indexterm><primary>Lesen</primary></indexterm>Ein
+      Browser zeigt die Ressourcenseite beim Lesen einer Ressource,
+      <uri>/fire/Patient/&lt;id&gt;</uri>, und einer Version,
+      <uri>/fire/Patient/&lt;id&gt;/_history/2</uri>. Das Skript des Typs
+      baut eine Überschrift mit dem Namen des Typs auf, eine Reihe von
+      Schaltflächen und Links, die Ressource als Formular und unter dem
+      Formular eine Tabelle mit Links zu den Ressourcen, die auf diese
+      verweisen. Das Formular ist das Thema von
+      <xref linkend="user-pages-editing"/>.</para>
+
+    <section xml:id="user-pages-resource-buttons">
+      <title>Die Schaltflächen und Links</title>
+      <variablelist>
+        <varlistentry>
+          <term><guibutton>Save</guibutton><indexterm significance="preferred"><primary>Save</primary></indexterm><indexterm><primary>Ressourcenseite</primary><secondary>Save</secondary></indexterm></term>
+          <listitem>
+            <para>Das Skript macht aus dem Inhalt des Formulars eine Ressource
+              und sendet sie als JSON. Hat das Formular eine ID, so ist das
+              eine Aktualisierung (<xref linkend="user-rest"/>):</para>
+            <programlisting language="sh">curl -s -i -X PUT -H "$PAGE" -H "$FHIR" -H 'If-Match: W/"1"' \
+  "$BASE/Patient/$a" -d \
+  '{"resourceType":"Patient","id":"'"$a"'","gender":"male"}' |
+  sed -n '1p;/^ETag/p;/^Content-Type/p'</programlisting>
+            <screen>HTTP/1.1 200 OK
+ETag: W/"2"
+Content-Type: application/fhir+json</screen>
+            <para>(<literal>$a</literal> enthält die ID eines Patienten. Der
+              Rumpf, den eine Seite sendet, ist die ganze Ressource, wie sie
+              im Formular steht.) Jedes Speichern legt eine neue Version an,
+              auch eines, das nichts geändert hat. Nimmt der Server die
+              Aktualisierung an, so geht der Browser zu
+              <uri>/fire/Patient/&lt;id&gt;/_history/&lt;n&gt;</uri>; dabei
+              ist n die Version, die der Server in seiner Antwort nennt. Hat
+              das Formular keine ID, so sendet das Skript die Ressource mit
+              POST an <uri>/fire/Patient</uri> und legt sie damit an, und der
+              Browser geht zu Version 1 der ID, die der Server vergeben hat.
+              Wird in ein neues Formular eine ID eingetippt, so wird daraus
+              ein PUT an diese ID, ohne <literal>If-Match</literal>: Eine
+              Ressource, die diese ID hat, wird ersetzt.</para>
+            <para><indexterm><primary><literal>If-Match</literal></primary></indexterm><literal>If-Match</literal>
+              nennt die Version, mit der die Seite geöffnet wurde. Hat
+              inzwischen jemand anderes gespeichert oder zeigt die Seite eine
+              ältere Version aus einer Historie, so lehnt der Server die
+              Anfrage ab:</para>
+            <programlisting language="sh">curl -s -i -X PUT -H "$PAGE" -H "$FHIR" -H 'If-Match: W/"1"' \
+  "$BASE/Patient/$a" -d \
+  '{"resourceType":"Patient","id":"'"$a"'","gender":"female"}' |
+  sed -n '1p;$p'</programlisting>
+            <screen>HTTP/1.1 409 Unknown
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"conflict","diagnostics":"Version conflict"}]}</screen>
+            <para>Die Seite fragt dann in einem Dialog, ob die neueste Version
+              überschrieben werden soll. Wird das bestätigt, so geht dieselbe
+              Anfrage ohne <literal>If-Match</literal> hinaus und ersetzt die
+              aktuelle Version; die Version des anderen bleibt in der
+              Historie. Wird es nicht bestätigt, so wird nichts
+              gespeichert.</para>
+            <para>Lehnt der Server die Anfrage aus einem anderen Grund ab,
+              zum Beispiel mit 400, weil die Ressource ungültig ist, so
+              zeigt das Skript oben auf der Seite
+              <computeroutput>Save failed</computeroutput> (Speichern
+              gescheitert) und die Diagnosetexte aller Issues des
+              OperationOutcome; was eingegeben wurde, steht noch im
+              Formular.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><guibutton>New</guibutton><indexterm><primary>New</primary><secondary>auf der Ressourcenseite</secondary></indexterm></term>
+          <listitem>
+            <para>Ersetzt das Formular durch ein leeres desselben Typs. Eine
+              Anfrage wird erst mit <guibutton>Save</guibutton>
+              gesendet.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><guibutton>Rollback</guibutton> (zurücknehmen)<indexterm><primary>Rollback</primary></indexterm><indexterm><primary>Ressourcenseite</primary><secondary>Rollback</secondary></indexterm></term>
+          <listitem>
+            <para>Fragt nach,
+              <computeroutput>This Patient version will be rolled back and
+              cannot be recovered!</computeroutput> (diese Version des
+              Patienten wird zurückgenommen und lässt sich nicht
+              wiederherstellen), und sendet dann</para>
+            <programlisting language="sh">curl -s -i -X POST -H "$PAGE" -H "$FHIR" "$BASE/Patient/$a/_rollback/2" |
+  sed -n '1p;/^ETag/p'</programlisting>
+            <screen>HTTP/1.1 200 OK
+ETag: W/"1"</screen>
+            <para>mit der Version, die das Formular zeigt, und ohne Rumpf. Der
+              Server entfernt die aktuelle Version endgültig, auch aus der
+              Historie, und die Version davor ist wieder die aktuelle
+              (<xref linkend="user-databases"/>). Der Browser geht dann zu der
+              Version, die der Server in seiner Antwort nennt.</para>
+            <para>In zwei Fällen wird ein Rollback abgelehnt. Dann ist nichts
+              geändert, die Seite bleibt stehen, und oben steht
+              <computeroutput>Rollback failed</computeroutput> (Zurücknehmen
+              gescheitert) mit dem, was der Server meldet. Der eine Fall ist
+              eine Version, die nicht die aktuelle ist: 404. Der andere ist
+              die einzige Version, die eine Ressource hat:</para>
+            <programlisting language="sh">curl -s -i -X POST -H "$PAGE" -H "$FHIR" "$BASE/Patient/$a/_rollback/1" |
+  sed -n '1p;$p'</programlisting>
+            <screen>HTTP/1.1 409 Unknown
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"conflict","diagnostics":
+"Patient/&lt;id&gt; has no earlier version to roll back to"}]}</screen>
+            <para>Eine Ressource, die gar nicht mehr gewünscht ist, wird
+              gelöscht und nicht zurückgenommen.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><guilabel>History</guilabel> (Historie)<indexterm><primary>Ressourcenseite</primary><secondary>History</secondary></indexterm><indexterm><primary>Historie</primary><secondary>der Link der Ressourcenseite</secondary></indexterm></term>
+          <listitem>
+            <para>Ein Link zu
+              <uri>/fire/Patient/&lt;id&gt;/_history</uri>: die Versionen der
+              Ressource als Bundle-Seite.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><guilabel>JSON</guilabel>, <guilabel>XML</guilabel><indexterm><primary>Ressourcenseite</primary><secondary>die Links JSON und XML</secondary></indexterm></term>
+          <listitem>
+            <para>Links, die die gezeigte Version als Datei speichern:
+              <uri>/fire/Patient/&lt;id&gt;/_history/&lt;version&gt;?_format=json</uri>
+              und dasselbe mit <literal>xml</literal>.</para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <para>Eine Schaltfläche zum Löschen hat die Seite nicht. Gelöscht wird
+        eine Ressource auf einer Bundle-Seite oder mit einer Anfrage der
+        API.</para>
+    </section>
+
+    <section xml:id="user-pages-resource-references">
+      <title>Referenzen</title>
+      <para><indexterm><primary>Referenzen</primary><secondary>auf der Ressourcenseite</secondary></indexterm><indexterm><primary><literal>$autocomplete</literal></primary><secondary>von der Ressourcenseite gesendet</secondary></indexterm>Eine
+        Referenz auf eine andere Ressource wird als Link zu dieser Ressource
+        gezeigt, <uri>/fire/Patient/&lt;id&gt;</uri>, und führt so zu deren
+        Ressourcenseite. Der Text des Links ist ein Name, nach dem das Skript
+        den Server fragt, mit der erweiterten Anfrage, die
+        <xref linkend="user-bundles"/> beschreibt:</para>
+      <programlisting language="sh">curl -s "$BASE/Patient/\$autocomplete?_id=$a&amp;_autocomplete=name"</programlisting>
+      <screen>["Chalmers"]</screen>
+      <para>Der erste Wert der Antwort ist der Text. So fragt das Skript bei
+        45 Ressourcentypen, und zwar mit dem Parameter
+        <literal>name</literal> oder bei einigen mit
+        <literal>title</literal>; bei den übrigen, und wenn die Antwort leer
+        ist, ist der Text die Referenz selbst. Eine Referenz auf ein
+        <literal>Binary</literal> wird als Bild aufgebaut, dessen Quelle
+        dieses <literal>Binary</literal> ist. Eine Referenz mit der Adresse
+        eines anderen Servers ist ein Link zu dieser Adresse, mit ihrem
+        eigenen Text; eine, die eine Version nennt, führt zu dieser Version;
+        und die Referenz auf eine enthaltene Ressource,
+        <literal>#id</literal>, wird zwar gezeigt, führt aber zu keiner
+        Seite. Eine Referenz, die mit
+        <literal>..</literal> so geschrieben ist, dass sie den Pfad
+        <uri>/fire</uri> verlassen würde, wird mit dem Link
+        <literal>#</literal> gezeigt.</para>
+      <para>Vor dem Link steht eine Auswahlliste mit drei Möglichkeiten.
+        <guilabel>link</guilabel> ist der eben beschriebene Zustand.
+        <guilabel>edit</guilabel> (bearbeiten) ersetzt den Link durch ein
+        Textfeld mit der Referenz, wie sie in der Ressource steht, zum
+        Beispiel <literal>Patient/&lt;id&gt;</literal>; dort lässt sie sich
+        ändern oder neu eintippen. Wird wieder
+        <guilabel>link</guilabel> gewählt, so wird aus dem Feld ein Link, und
+        der Name wird geholt. <guilabel>-</guilabel> entfernt die Referenz.
+        Ein Element, das eine Adresse enthält, zum Beispiel
+        <literal>implicitRules</literal>, hat dieselbe Liste.</para>
+    </section>
+
+    <section xml:id="user-pages-resource-referring">
+      <title>Die Ressourcen, die auf diese verweisen</title>
+      <para><indexterm><primary>Referenzen</primary><secondary>auf die gezeigte Ressource</secondary></indexterm><indexterm><primary>umgekehrte Referenzen</primary><see>Referenzen</see></indexterm>Unter
+        das Formular legt das Skript eine Tabelle mit Links. Jeder
+        Ressourcentyp, dessen Ressourcen auf eine Ressource des gezeigten
+        Typs verweisen können, hat dort eine Zeile. Sie enthält einen Link
+        für jeden Referenzparameter dieses Typs, über den das möglich ist,
+        beschriftet mit Typ und Parameter:
+        <guilabel>Observation.subject</guilabel>,
+        <guilabel>Observation.performer</guilabel>. Wer einem Link folgt,
+        fragt den Server nach den Ressourcen vom Typ der Zeile, die auf die
+        gezeigte Ressource verweisen:</para>
+      <programlisting language="sh">curl -s -H 'Accept: text/html' "$BASE/Observation?subject=Patient/$a&amp;_sort=-_lastUpdated\
+&amp;_count=100&amp;_elements=id,meta,status,code,effective,subject,device"</programlisting>
+      <para>Die Antwort ist eine Bundle-Seite mit den hundert neuesten
+        Ressourcen, und von jeder sind nur die Elemente dabei, die in der
+        Tabelle dieser Seite stehen. Die Links richten sich nach dem Typ,
+        nicht nach der einzelnen Ressource: Sie sind da, ob etwas auf die
+        Ressource verweist oder nicht, und ein Parameter kann in einer Zeile
+        zweimal stehen.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-pages-editing">
+    <title>Bearbeiten im Formular</title>
+    <para><indexterm significance="preferred"><primary>Bearbeiten</primary><secondary>eine Ressource in einem Browser</secondary></indexterm><indexterm><primary>Formular</primary><see>Bearbeiten</see></indexterm>Das
+      Formular ist eine Tabelle mit einer Zeile für jedes Element des
+      Ressourcentyps, ob die Ressource dafür einen Wert hat oder nicht. Eine
+      Zeile enthält den Namen des Elements, ein Steuerelement und den Wert.
+      Ein Element, das vorhanden sein muss, hat hinter seinem Namen einen
+      roten Stern. Bei einem Element eines komplexen Typs, eines
+      <literal>HumanName</literal> oder einer
+      <literal>Reference</literal>, ist der Wert wieder eine solche Tabelle,
+      mit den Elementen dieses Typs, und so weiter nach innen.</para>
+    <para>Das Steuerelement hängt von der Art des Elements ab:</para>
+    <itemizedlist>
+      <listitem>
+        <para><indexterm><primary>Bearbeiten</primary><secondary>die Schaltflächen + und -</secondary></indexterm>Ein
+          Element, das einmal vorkommt, hat eine Schaltfläche. Sie zeigt
+          <guibutton>+</guibutton>, solange das Element nicht da ist: Ein
+          Klick fügt ein leeres Feld hinzu oder die leere Tabelle eines
+          komplexen Typs. Sie zeigt <guibutton>-</guibutton>, solange das
+          Element da ist: Ein Klick entfernt das Element. Ein einfacher Wert,
+          der vorhanden sein muss, hat sein Feld und keine
+          Schaltfläche.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Element, das mehrfach vorkommen darf, hat eine Schaltfläche
+          <guibutton>+</guibutton>, die mit jedem Klick einen weiteren Wert
+          hinzufügt. Jeder Wert hat ein eigenes
+          <guibutton>-</guibutton>, das ihn entfernt.</para>
+      </listitem>
+      <listitem>
+        <para>Ein boolescher Wert hat ein Kontrollkästchen.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Code, zu dem das Modell eine Werteliste hat, wird in einer
+          Auswahlliste gewählt. Darf das Element fehlen, so beginnt die Liste mit
+          <guilabel>-</guilabel>; das bedeutet: kein Wert.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Element, das einen von mehreren Typen hat, wie der Wert
+          einer Observation, hat eine Auswahlliste dieser Typen. Wird einer
+          gewählt, so tritt ein Feld oder eine Tabelle dieses Typs an die
+          Stelle dessen, was dort stand; <guilabel>-</guilabel> entfernt den
+          Wert.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Referenz und eine Adresse haben die Liste
+          <guilabel>-</guilabel>, <guilabel>link</guilabel>,
+          <guilabel>edit</guilabel> aus
+          <xref linkend="user-pages-resource-references"/>.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Extension hat ein Feld für ihre Adresse, eine Auswahlliste
+          für den Typ ihres Werts und die Schaltfläche für ihre
+          <literal>id</literal>.</para>
+      </listitem>
+      <listitem>
+        <para>Alles andere hat ein einfaches Textfeld: Zeichenketten,
+          Datumsangaben, Zeiten, Zahlen. Ein Datum wird getippt, wie FHIR es
+          schreibt, <literal>1974-12-25</literal>. Ein Text mit
+          Zeilenumbrüchen steht in einem mehrzeiligen Feld.</para>
+      </listitem>
+    </itemizedlist>
+    <para><indexterm significance="preferred"><primary>Narrativ</primary></indexterm>Das
+      Narrativ, das <literal>div</literal> des Elements
+      <literal>text</literal>, ist seinem Wesen nach Markup und der einzige
+      Wert, der als Markup gezeigt wird. Es steht in einem eigenen Rahmen,
+      der kein Skript ausführt und nichts von einer anderen Adresse lädt: Von
+      den Bildern, die das Narrativ nennt, zeigt er nur solche, die es als
+      <literal>data:</literal> selbst enthält oder die ein
+      <literal>Binary</literal> dieses Servers sind. Einem Link in einem
+      Narrativ kann man folgen; sein Ziel erscheint in dem Rahmen. Das
+      gezeigte Narrativ lässt sich im Formular nicht ändern, und
+      <guibutton>Save</guibutton> sendet es zurück, wie es kam. Ein neues
+      lässt sich eintippen: Wird das alte mit <guibutton>-</guibutton>
+      entfernt und dann <literal>text</literal> mit
+      <guibutton>+</guibutton> hinzugefügt, so gibt es für das
+      <literal>div</literal> ein einfaches Feld. Was dort eingetippt wird und
+      mit <literal>&lt;</literal> beginnt, wird unverändert als Markup
+      gesendet; jeder andere Text wird als Text eines <literal>div</literal>
+      gesendet.</para>
+    <para><indexterm><primary>Validierung</primary><secondary>dessen, was eine Seite sendet</secondary></indexterm>Die
+      Seite prüft nichts. Was in den Feldern steht, wird gesendet, und der
+      Server validiert es wie jede Ressource
+      (<xref linkend="user-rest"/>); was er ablehnt, steht oben auf der
+      Seite:</para>
+    <programlisting language="sh">curl -s -X PUT -H "$PAGE" -H "$FHIR" -H 'If-Match: W/"2"' \
+  "$BASE/Patient/$a" -d \
+  '{"resourceType":"Patient","id":"'"$a"'","birthDate":"yesterday"}'</programlisting>
+    <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"structure","diagnostics":"Invalid date format at Patient.birthDate"}]}</screen>
+    <para>Das Formular zeigt die ID und <literal>meta</literal> mit der
+      Version und der Zeit der letzten Änderung wie jedes andere Element. Wer
+      die ID mit <guibutton>-</guibutton> entfernt und dann auf
+      <guibutton>Save</guibutton> klickt, legt eine zweite Ressource mit
+      demselben Inhalt an.</para>
+    <para><indexterm><primary>Bearbeiten</primary><secondary>was beim Speichern nicht erhalten bleibt</secondary></indexterm><guibutton>Save</guibutton>
+      sendet, was im Formular steht, und nicht die gelesene Ressource mit den
+      Änderungen darin. Texte, Referenzen in jeder Schreibweise und das
+      Narrativ gehen zurück, wie sie kamen; nur aus einem Zeilenende aus zwei
+      Zeichen, einem Wagenrücklauf und einem Zeilenvorschub, wird der
+      Zeilenvorschub allein. Enthaltene Ressourcen haben im Formular keine
+      Zeile, aber die Seite behält sie und sendet sie mit. Was das Formular
+      nicht aufnehmen kann, fehlt in der Version, die beim Speichern entsteht,
+      und nichts weist darauf hin:</para>
+    <itemizedlist>
+      <listitem>
+        <para>In einigen Typen haben zwei Elemente an verschiedenen Stellen
+          denselben Namen und verschiedene Member, und das Formular kennt nur
+          eine der beiden Listen von Membern. Die übrigen Member haben keine
+          Zeile und werden nicht gespeichert: Member der Ressourcen, die in
+          <literal>ImplementationGuide.definition</literal> aufgeführt sind,
+          der Leistungen in <literal>InsurancePlan.coverage</literal>, der
+          Dosierungsrichtlinien in <literal>MedicationKnowledge</literal> und
+          der Aktionen im <literal>setup</literal> von
+          <literal>TestScript</literal> und
+          <literal>TestReport</literal>.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Member, den FHIR nicht definiert, hat keine Zeile. Der
+          Server speichert ihn, beim Speichern von der Seite aus fällt er
+          weg.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>Extensions</primary></indexterm>Für die
+          Extensions eines primitiven Werts, die in JSON als
+          <literal>_birthDate</literal> neben dem Wert stehen, hat das
+          Formular keine Zeile. Eine Ressource, die solche Extensions hat,
+          wird ohne sie gespeichert.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>Dezimalzahlen</primary></indexterm>Eine
+          Dezimalzahl wird im Skript zu einer Zahl und verliert dabei die
+          Nullen an ihrem Ende: <literal>1.50</literal> wird als
+          <literal>1.5</literal> gespeichert, und das ist für FHIR ein
+          weniger genauer Wert.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Manche Ressourcen lassen sich von der Seite aus überhaupt nicht
+      speichern; oben steht dann <computeroutput>Save
+      failed</computeroutput>, und die Ressource bleibt, wie sie ist. Das gilt
+      für jede Ressource mit einem Attachment, das eine
+      <literal>size</literal> hat: Das Formular sendet die Zahl als Text, und
+      der Server lehnt das ab. Andere Ressourcen lehnt er ab, weil das Formular
+      einen Member weglässt, der vorhanden sein muss: eine
+      <literal>Citation</literal> mit einer <literal>summary</literal>, ein
+      <literal>CodeSystem</literal>, das eine <literal>property</literal>
+      definiert, eine <literal>ClaimResponse</literal> oder ein
+      <literal>ExplanationOfBenefit</literal> mit Einzelheiten zu einer
+      Position und einen <literal>ImplementationGuide</literal> mit einer
+      <literal>page</literal>; ebenso eine
+      <literal>SubstanceDefinition</literal>, die ein Narrativ oder einen
+      Identifier hat, und ein <literal>Parameters</literal> mit irgendeinem
+      Parameter. Eine <literal>StructureDefinition</literal> mit einem
+      <literal>snapshot</literal> oder einem
+      <literal>differential</literal> und ein
+      <literal>Parameters</literal> mit einer Ressource in einem Parameter
+      werden nicht einmal gezeigt: Die Seite bleibt leer.</para>
+    <para>Ressourcen mit solchem Inhalt werden mit einer Anfrage der API
+      geändert, einer Aktualisierung oder einem Patch.</para>
+  </section>
+
+  <section xml:id="user-pages-care">
+    <title>Bevor Sie die Seiten auf wichtige Daten anwenden</title>
+    <para><indexterm><primary>Seiten</primary><secondary>was zu bedenken ist</secondary></indexterm>Die
+      Seiten sind Werkzeuge für den, der einen Server betreibt und seine Daten
+      kennt. Aus dem, was dieses Kapitel gesagt hat, folgt dreierlei.</para>
+    <para>Der Server authentifiziert niemanden
+      (<xref linkend="install-configuring"/>): Wer ihn mit einem Browser
+      erreicht, dem stehen die Schaltflächen zur Verfügung, und eine Seite
+      fragt ein einziges Mal nach, in einem Dialog, bevor sie löscht oder
+      eine Version zurücknimmt.
+      <guibutton>Delete all</guibutton> löscht alle Treffer der Suche, zu der
+      die Seite gehört, auf jeder Seite des Ergebnisses, nicht nur die
+      gezeigten Zeilen (<xref linkend="user-pages-bundle-delete"/>).</para>
+    <para><indexterm><primary>Seiten</primary><secondary>Daten aus nicht vertrauenswürdiger Quelle</secondary></indexterm>Daten
+      aus nicht vertrauenswürdiger Quelle kann man ansehen: Ihre Werte werden
+      als Text gezeigt, ein Narrativ steht in einem Rahmen, der kein Skript
+      ausführt, und die Links, die die Seiten selbst aus den Daten erzeugen,
+      führen zu anderen Servern oder zu Adressen unter <uri>/fire</uri>. Aber
+      die Anfragen zur Pflege der Datenbank
+      (<xref linkend="user-databases"/>), die außerhalb von
+      <uri>/fire</uri> liegen, löschen und ändern schon auf ein einfaches GET
+      hin. Ein Link, den jemand in ein Narrativ geschrieben hat, kann eine
+      solche Anfrage senden, ebenso jede andere Website, die in einem Browser
+      geöffnet ist, der den Server erreicht. Was vor dem Server steht, sollte
+      <uri>/admin</uri> und <uri>/purgeschema</uri> für alle sperren, die nur
+      die Seiten benutzen.</para>
+    <para>Beim Speichern wird das Formular geschrieben, nicht die Ressource,
+      und was das Formular nicht aufnehmen kann, geht ohne eine Meldung
+      verloren: Extensions primitiver Werte, Nullen am Ende einer Dezimalzahl
+      und anderes (<xref linkend="user-pages-editing"/>). Sehen Sie sich das
+      JSON einer Ressource an, bevor Sie sie von der Seite aus
+      speichern.</para>
+    <para>Was der Server und seine Seiten sonst nicht tun, ist in
+      <xref linkend="user-not-here"/> zusammengestellt.</para>
+  </section>
+</chapter>

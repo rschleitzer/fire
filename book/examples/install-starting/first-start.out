@@ -1,0 +1,34 @@
+== the first start
+Creating database schema...
+Database initialized at version 5.0.0.
+Now listening on: http://localhost:<port>
+== is it up, does the database answer
+healthy
+ready
+== the documentation
+200 text/html
+    <title>Fire FHIR Server</title>
+== the capability statement
+200 application/fhir+json
+"fhirVersion":"5.0.0"
+146
+== a Patient is created
+HTTP/1.1 201 Created
+Date: <time>
+Location: http://localhost:<port>/fire/Patient/<id>/_history/1
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 220
+
+{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter"]}],"birthDate":"1974-12-25","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== and read
+{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter"]}],"birthDate":"1974-12-25","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== and found
+{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient?family=Chalmers"}],"total":1,"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/<id>","resource":{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter"]}],"birthDate":"1974-12-25","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}},"search":{"mode":"match"}}]}
+== the end
+Application is shutting down...
+== the second start
+Now listening on: http://localhost:<port>
+{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter"]}],"birthDate":"1974-12-25","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}

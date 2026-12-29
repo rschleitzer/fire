@@ -1,0 +1,30 @@
+== a date that is no date, as a search
+{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient?birthdate=nonsense\u0026_summary=count"}],"total":2,"entry":[]}
+== the same criterion in a conditional delete
+HTTP/1.1 400 Bad Request
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 149
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Criterion \u0027birthdate\u0027 cannot be applied"}]}
+== an empty value
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Criterion \u0027identifier\u0027 cannot be applied"}]}
+== a parameter that shapes the answer, and no criterion
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Conditional delete requires search parameters"}]}
+== what is left
+{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient?_summary=count"}],"total":3,"entry":[]}
+== a chained criterion that finds two of three, as a search
+{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Observation?subject.name=Windsor\u0026_summary=count"}],"total":2,"entry":[]}
+== a chained criterion that finds nothing, in a conditional delete
+HTTP/1.1 204 No Content
+Date: <time>
+
+{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Observation?_summary=count"}],"total":3,"entry":[]}
+== the one that finds two, with _count=1 beside it
+HTTP/1.1 204 No Content
+Date: <time>
+
+== what is left
+{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Observation?_summary=count"}],"total":1,"entry":[]}
+HTTP/1.1 200 OK

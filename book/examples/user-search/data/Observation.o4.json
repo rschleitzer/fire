@@ -1,0 +1,5 @@
+{"resourceType":"Observation","id":"o4","status":"final",
+ "code":{"coding":[{"system":"http://loinc.org","code":"29463-7","display":"Body weight"}]},
+ "subject":{"reference":"Patient/p3"},
+ "effectiveDateTime":"2025-12-31",
+ "valueQuantity":{"value":81.5,"unit":"kg","system":"http://unitsofmeasure.org","code":"kg"}}

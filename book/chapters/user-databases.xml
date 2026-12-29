@@ -1,0 +1,853 @@
+<chapter xml:id="user-databases">
+  <title>The Database: What It Holds and How It Is Looked After</title>
+  <para>Everything the server knows is in its database; the server writes
+    no file of its own. This chapter is for whoever runs a server and
+    looks after that database: which tables there are and what a create,
+    an update and a delete leave in them, how to look into them, what
+    differs between PostgreSQL, SQLite and SQL Server, what it means that
+    the C# server can go on with the same database, what the server
+    offers for the upkeep, and what a backup needs. Providing a database
+    and naming it to the server is <xref linkend="install-databases"/>;
+    getting data into it is <xref linkend="user-loading"/>.</para>
+  <para>What is shown here was run against SQLite and against PostgreSQL
+    18. What this chapter says of SQL Server
+    is read from the code and from the schema the generator writes for
+    it, and was not run.</para>
+
+  <section xml:id="user-databases-holds">
+    <title>The Tables of a Resource Type</title>
+    <para><indexterm significance="preferred"><primary>tables</primary></indexterm><indexterm><primary>schema</primary></indexterm>The
+      server makes the tables of every resource type of the model at its
+      first start on an empty database, used or not: with the model as it
+      is, 146 types and 1826 tables on SQLite. A type has three kinds of
+      them. Those of <literal>Patient</literal>, as PostgreSQL names
+      them:</para>
+    <variablelist>
+      <varlistentry>
+        <term><literal>"Patient"</literal></term>
+        <listitem>
+          <para><indexterm><primary>resource table</primary></indexterm>The
+            resource table, one row for every Patient that is there now:
+            <literal>id</literal>, <literal>version_id</literal>,
+            <literal>last_updated</literal>, <literal>content</literal>,
+            and a column for each search parameter whose value is one
+            simple member at the top of the resource -- for a Patient
+            <literal>active</literal> and <literal>gender</literal>, for
+            an Observation <literal>status</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>"Patient".resource_history</literal></term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary>history table</primary></indexterm><indexterm><primary><literal>resource_history</literal></primary></indexterm>The
+            versions that were replaced or deleted, one row each, with
+            the columns of the resource table and two more:
+            <literal>history_operation</literal> and
+            <literal>history_timestamp</literal>. Its key is
+            <literal>id</literal> with <literal>version_id</literal>. The
+            model can say that a type keeps no history, and such a type
+            has no such table; in the model as it is, every type has
+            one.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>"Patient".search_name</literal>,
+          <literal>"Patient".search_birthdate</literal>, ...</term>
+        <listitem>
+          <para><indexterm><primary>search table</primary><secondary>what it holds</secondary></indexterm>A
+            search table for every other search parameter of the type,
+            one row for every value a resource has for it. Its name is
+            the parameter's in lower case, a hyphen an underscore:
+            <literal>address-city</literal> is
+            <literal>search_address_city</literal>. A Patient has twenty,
+            all types together 1533.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>A search table begins with <literal>id</literal>, the number of
+      the value within its resource, counted from 0, and
+      <literal>resource_id</literal>, the resource; the two are its key.
+      What follows depends on the type of the search parameter:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="1*"/>
+        <colspec colwidth="3*"/>
+        <thead>
+          <row>
+            <entry>parameter</entry>
+            <entry>columns</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>string, uri</entry>
+            <entry><literal>value</literal></entry>
+          </row>
+          <row>
+            <entry>token</entry>
+            <entry><literal>system</literal>, <literal>value</literal>,
+              <literal>display</literal> (the server writes nothing into
+              <literal>display</literal>)</entry>
+          </row>
+          <row>
+            <entry>date</entry>
+            <entry><literal>value_low</literal>,
+              <literal>value_high</literal>: the first and the last
+              moment the value covers, in universal time</entry>
+          </row>
+          <row>
+            <entry>reference</entry>
+            <entry><literal>target_type</literal>,
+              <literal>target_id</literal>,
+              <literal>target_version</literal></entry>
+          </row>
+          <row>
+            <entry>number</entry>
+            <entry><literal>value</literal></entry>
+          </row>
+          <row>
+            <entry>quantity</entry>
+            <entry><literal>value</literal>, <literal>system</literal>,
+              <literal>code</literal>, <literal>unit</literal></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>The rows of a search table refer to the resource table and go
+      with their resource (<literal>ON DELETE CASCADE</literal>). A
+      search is answered from these tables and from the columns of the
+      resource table (<xref linkend="user-search"/>).</para>
+    <para><indexterm significance="preferred"><primary><literal>dbinfo</literal></primary></indexterm><indexterm><primary>version of a database</primary></indexterm>Two more
+      tables are none of these kinds. <literal>fire_meta.dbinfo</literal> has one
+      row, the version of the schema -- the model's version when the
+      server made the schema, and afterwards the last upgrade step that
+      ran. A server does not start on a database whose version is newer
+      than its model's (<xref linkend="install-updating"/>). And on
+      PostgreSQL alone, <literal>"Binary".resource_data</literal> holds
+      the bytes of a Binary (<xref linkend="user-databases-three"/>).</para>
+    <para>The SQL that makes all of it is written when the server is
+      generated (<filename>tools/generate.sh</filename>), for each of
+      the three databases, into
+      <filename role="made">server/fire/sql/</filename>
+      (<filename role="made">postgresql.schema.sql</filename>,
+      <filename role="made">sqlite.schema.sql</filename>,
+      <filename role="made">sqlserver.schema.sql</filename>), and
+      <filename>tools/schema.sh</filename> puts it into the program: the
+      server carries its schema and reads no file for it. To see what a
+      table is made of without a database, read those files.</para>
+  </section>
+
+  <section xml:id="user-databases-rows">
+    <title>What a Create, an Update and a Delete Write</title>
+    <para><indexterm><primary>create</primary><secondary>rows written</secondary></indexterm><indexterm><primary>SQLite</primary><secondary>looking into the file</secondary></indexterm><indexterm><primary><command>sqlite3</command></primary></indexterm>An
+      SQLite database is one file, and <command>sqlite3</command> reads
+      it while the server runs. SQLite has no schemas: there the type's
+      name is the front part of a table's name. The tables of
+      <literal>Patient</literal>, and the version of the schema, in the
+      file <filename role="made">fire.db</filename> of a server that was
+      just started:</para>
+    <programlisting language="sh">sqlite3 fire.db "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'Patient%' ORDER BY name"
+sqlite3 fire.db "SELECT name, value FROM fire_meta_dbinfo"</programlisting>
+    <screen>Patient
+Patient_resource_history
+Patient_search_address
+Patient_search_address_city
+...
+Patient_search_phonetic
+Patient_search_telecom
+version|5.0.0</screen>
+    <para>A Patient, in a file
+      <filename role="made">patient.json</filename>,</para>
+    <programlisting language="json">{"resourceType":"Patient","id":"p1",
+ "identifier":[{"system":"urn:example:mrn","value":"4711"}],
+ "active":true,
+ "name":[{"family":"Chalmers","given":["Peter","James"]}],
+ "gender":"male","birthDate":"1974-12-25"}</programlisting>
+    <para>is created under the id <literal>p1</literal>:</para>
+    <programlisting language="sh">curl -s -o /dev/null -w '%{http_code}\n' -X PUT \
+  -H 'Content-Type: application/fhir+json' \
+  -d @patient.json http://localhost:5080/fire/Patient/p1
+sqlite3 -header fire.db "SELECT id, version_id, typeof(content), length(content), active, gender FROM Patient"
+sqlite3 fire.db "SELECT CAST(content AS TEXT) FROM Patient WHERE id = 'p1'"</programlisting>
+    <screen>201
+id|version_id|typeof(content)|length(content)|active|gender
+p1|1|blob|283|1|male
+{"resourceType":"Patient","id":"p1","identifier":[{"system":"urn:example:mrn","value":"4711"}],"active":true,"name":[{"family":"Chalmers","given":["Peter","James"]}],"gender":"male","birthDate":"1974-12-25","meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}}</screen>
+    <para><indexterm significance="preferred"><primary><literal>content</literal> (column)</primary></indexterm><indexterm><primary>JSON</primary></indexterm>The
+      resource is stored whole, in the column <literal>content</literal>,
+      as the bytes of its JSON in UTF-8 -- not the text that was sent,
+      whose line breaks and blanks are gone, but the text the server
+      answers a read in JSON with, the id and <literal>meta</literal>
+      with the version and the time included (<literal>&lt;time&gt;</literal>
+      stands for an instant such as
+      <literal>2026-12-29T12:17:33.788\u002B00:00</literal>; the plus
+      sign is stored as that escape). The column is binary --
+      <literal>BLOB</literal> in SQLite, <literal>bytea</literal> in
+      PostgreSQL, <literal>VARBINARY(MAX)</literal> in SQL Server --, so
+      a query that wants to read it converts it, as the
+      <literal>CAST</literal> above does. <literal>version_id</literal>
+      and <literal>last_updated</literal> say the same as
+      <literal>meta</literal>, for the database to sort and select
+      by.</para>
+    <para>The same request wrote the rows of the search tables. A name
+      is three rows of <literal>search_name</literal>, the birth date a
+      day from its first to its last moment:</para>
+    <programlisting language="sh">sqlite3 -header fire.db "SELECT * FROM Patient_search_name"
+sqlite3 -header fire.db "SELECT * FROM Patient_search_identifier"
+sqlite3 -header fire.db "SELECT * FROM Patient_search_birthdate"</programlisting>
+    <screen>id|resource_id|value
+0|p1|Chalmers
+1|p1|Peter
+2|p1|James
+id|resource_id|system|value|display
+0|p1|urn:example:mrn|4711|
+id|resource_id|value_low|value_high
+0|p1|1974-12-25 00:00:00|1974-12-25 23:59:59.999</screen>
+    <para><indexterm><primary>update</primary><secondary>rows written</secondary></indexterm><indexterm significance="preferred"><primary><literal>history_operation</literal></primary></indexterm>An
+      update -- here the same Patient without his second given name --
+      first copies the row that is there into the history, then writes
+      the new version over it and writes the search rows anew:</para>
+    <programlisting language="sh">sed 's/,"James"//' patient.json > update.json
+curl -s -o /dev/null -w '%{http_code}\n' -X PUT \
+  -H 'Content-Type: application/fhir+json' \
+  -d @update.json http://localhost:5080/fire/Patient/p1
+sqlite3 -header fire.db "SELECT id, version_id, length(content) FROM Patient"
+sqlite3 -header fire.db "SELECT id, version_id, length(content), history_operation FROM Patient_resource_history ORDER BY version_id"
+sqlite3 -header fire.db "SELECT * FROM Patient_search_name"</programlisting>
+    <screen>200
+id|version_id|length(content)
+p1|2|275
+id|version_id|length(content)|history_operation
+p1|1|283|UPDATE
+id|resource_id|value
+0|p1|Chalmers
+1|p1|Peter</screen>
+    <para><literal>history_operation</literal> says what moved a version
+      into the history, not what made it: version 1 was made by a create
+      and stands there as <literal>UPDATE</literal>, because an update
+      replaced it. <literal>history_timestamp</literal> is the moment of
+      that move; <literal>last_updated</literal> stays the time the
+      version was written. A create writes no row of the history.</para>
+    <para><indexterm><primary>delete</primary><secondary>rows written</secondary></indexterm>A
+      delete copies the current row into the history as
+      <literal>DELETE</literal> and removes it from the resource table;
+      the search rows go with it:</para>
+    <programlisting language="sh">curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
+  http://localhost:5080/fire/Patient/p1
+sqlite3 fire.db "SELECT count(*) FROM Patient"
+sqlite3 -header fire.db "SELECT id, version_id, length(content), history_operation FROM Patient_resource_history ORDER BY version_id"
+sqlite3 fire.db "SELECT count(*) FROM Patient_search_name"</programlisting>
+    <screen>204
+0
+id|version_id|length(content)|history_operation
+p1|1|283|UPDATE
+p1|2|275|DELETE
+0</screen>
+    <para>So a resource that was deleted is one that has a
+      <literal>DELETE</literal> row in the history and no row in the
+      resource table. That is all the server knows of a deletion: a
+      read of it answers 410, its versions can still be read, and an id
+      that is written again goes on with the next version number
+      (<xref linkend="user-rest"/>). Each of the three requests was one
+      transaction of the database: the resource's row, the copy in the
+      history and the search rows are written together or not at
+      all.</para>
+    <para>The commands of this section are the example
+      <filename>book/examples/user-databases/rows.sh</filename>.</para>
+  </section>
+
+  <section xml:id="user-databases-looking">
+    <title>Looking Into a PostgreSQL Database</title>
+    <para><indexterm><primary>PostgreSQL</primary><secondary>looking into the database</secondary></indexterm><indexterm><primary><command>psql</command></primary></indexterm>On
+      PostgreSQL the resource tables are in the schema
+      <literal>public</literal> and every type has a schema of its own
+      name for its history and its search tables. The names begin with a
+      capital and must be quoted. With <command>psql</command> connected
+      to the server's database, after the Patient <literal>p1</literal>
+      of the section before was created and updated there:</para>
+    <programlisting language="sql">\dt "Patient".*
+SELECT id, version_id, last_updated, octet_length(content) AS bytes, active, gender
+  FROM "Patient" WHERE id = 'p1';
+SELECT id, version_id, history_operation, history_timestamp
+  FROM "Patient".resource_history WHERE id = 'p1';
+SELECT * FROM "Patient".search_birthdate WHERE resource_id = 'p1';
+SELECT * FROM fire_meta.dbinfo;</programlisting>
+    <screen>                    List of relations
+ Schema  |            Name             | Type  |  Owner
+---------+-----------------------------+-------+----------
+ Patient | resource_history            | table | postgres
+ Patient | search_address              | table | postgres
+...
+ Patient | search_telecom              | table | postgres
+(21 rows)
+
+ id | version_id |         last_updated          | bytes | active | gender
+----+------------+-------------------------------+-------+--------+--------
+ p1 |          2 | 2026-12-29 12:52:47.771804+00 |   275 | t      | male
+(1 row)
+
+ id | version_id | history_operation |      history_timestamp
+----+------------+-------------------+------------------------------
+ p1 |          1 | UPDATE            | 2026-12-29 12:52:47.76717+00
+(1 row)
+
+ id | resource_id |       value_low        |         value_high
+----+-------------+------------------------+----------------------------
+  0 | p1          | 1974-12-25 00:00:00+00 | 1974-12-25 23:59:59.999+00
+(1 row)
+
+  name   | value
+---------+-------
+ version | 5.0.0
+(1 row)</screen>
+    <para>The content is read as text with
+      <literal>convert_from</literal>:</para>
+    <programlisting language="sql">SELECT convert_from(content, 'UTF8') FROM "Patient" WHERE id = 'p1';</programlisting>
+    <para><indexterm><primary>database</primary><secondary>changed by hand</secondary></indexterm>Reading
+      is safe while the server runs; on SQLite a write of the server
+      waits until a read that is running has ended, so keep the reads
+      short there. Writing by hand is not what the
+      tables are made for: a resource is its row, its history and its
+      search rows together, and only the server writes them together. A
+      content changed by an <literal>UPDATE</literal> of your own is
+      answered by the next read, and the searches go on finding the
+      resource by what it said before, because the search tables were
+      not told. Two things to know before trying all the same:</para>
+    <itemizedlist>
+      <listitem>
+        <para><indexterm><primary>foreign keys</primary></indexterm><command>sqlite3</command>
+          does not keep foreign keys unless told to. A
+          <literal>DELETE FROM Patient</literal> typed there leaves the
+          search rows of the Patients behind; after
+          <literal>PRAGMA foreign_keys = ON</literal> in the same
+          session they go with their resource, as they do for the
+          server, which says so on each of its connections.</para>
+      </listitem>
+      <listitem>
+        <para>A row of the resource table removed by hand is no
+          deletion to the server: a read of that id answers 404, as for
+          a resource that never was -- or 410 where the history holds a
+          deletion of it from earlier --, and the versions it had stay
+          in the history.</para>
+      </listitem>
+    </itemizedlist>
+    <para>What the server offers for changing a database past the FHIR
+      interface is in <xref linkend="user-databases-upkeep"/>.</para>
+  </section>
+
+  <section xml:id="user-databases-three">
+    <title>What Differs Between the Three Databases</title>
+    <para><indexterm><primary>database</primary><secondary>what differs between the three</secondary></indexterm>But
+      for a few searches (<xref linkend="user-search-databases"/>) and the
+      data of a Binary, the server answers the same on all three, and the
+      tables hold the same. What a person at the database sees differently:</para>
+    <informaltable>
+      <tgroup cols="4">
+        <colspec colwidth="3*"/>
+        <colspec colwidth="4*"/>
+        <colspec colwidth="4*"/>
+        <colspec colwidth="4*"/>
+        <thead>
+          <row>
+            <entry/>
+            <entry>PostgreSQL</entry>
+            <entry>SQLite</entry>
+            <entry>SQL Server (as read)</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>resource table</entry>
+            <entry><literal>"Patient"</literal></entry>
+            <entry><literal>"Patient"</literal></entry>
+            <entry><literal>[Patient]</literal></entry>
+          </row>
+          <row>
+            <entry>history</entry>
+            <entry><literal>"Patient".resource_history</literal></entry>
+            <entry><literal>Patient_resource_history</literal></entry>
+            <entry><literal>[Patient].resource_history</literal></entry>
+          </row>
+          <row>
+            <entry>search table</entry>
+            <entry><literal>"Patient".search_name</literal></entry>
+            <entry><literal>Patient_search_name</literal></entry>
+            <entry><literal>[Patient].search_name</literal></entry>
+          </row>
+          <row>
+            <entry>version</entry>
+            <entry><literal>fire_meta.dbinfo</literal></entry>
+            <entry><literal>fire_meta_dbinfo</literal></entry>
+            <entry><literal>[fire_meta].dbinfo</literal></entry>
+          </row>
+          <row>
+            <entry><literal>content</literal></entry>
+            <entry><literal>bytea</literal></entry>
+            <entry><literal>BLOB</literal></entry>
+            <entry><literal>VARBINARY(MAX)</literal></entry>
+          </row>
+          <row>
+            <entry>a time</entry>
+            <entry><literal>timestamp with time zone</literal></entry>
+            <entry>text, <literal>2026-12-29 12:17:33.788771</literal>,
+              universal time</entry>
+            <entry><literal>DATETIME2</literal></entry>
+          </row>
+          <row>
+            <entry><literal>active</literal></entry>
+            <entry><literal>boolean</literal></entry>
+            <entry><literal>INTEGER</literal>, 1 or 0</entry>
+            <entry><literal>BIT</literal></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <variablelist>
+      <varlistentry>
+        <term>The bytes of a Binary</term>
+        <listitem>
+          <para><indexterm><primary><literal>Binary</literal></primary><secondary>how it is stored</secondary></indexterm><indexterm significance="preferred"><primary><literal>resource_data</literal></primary></indexterm>On
+            PostgreSQL the server takes the <literal>data</literal> of a
+            Binary out of the content, decodes it and keeps the bytes in
+            <literal>"Binary".resource_data</literal>, a row for every
+            version; the stored content says
+            <literal>"data":null</literal>, and a read puts the data
+            back. On SQLite and SQL Server there is no such table: the
+            data stays in the content, in base64 as it was sent. A
+            Binary with the text <quote>Hello, fire!</quote>, stored on
+            PostgreSQL:</para>
+          <programlisting language="sql">SELECT convert_from(content, 'UTF8') FROM "Binary";
+SELECT resource_id, version_id, convert_from(data, 'UTF8') FROM "Binary".resource_data;</programlisting>
+          <screen>{"resourceType":"Binary","id":"b1","contentType":"text/plain","data":null,"meta":{"versionId":"1","lastUpdated":"2026-12-29T12:28:59.788\u002B00:00"}}
+b1|1|Hello, fire!</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Writers</term>
+        <listitem>
+          <para><indexterm><primary>SQLite</primary><secondary>one writer at a time</secondary></indexterm>SQLite
+            lets one transaction write at a time. The server takes the
+            lock when a write begins, so two requests that write wait
+            for each other instead of failing; they are not carried out
+            side by side as on the other two.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Letters outside ASCII</term>
+        <listitem>
+          <para><indexterm><primary>SQLite</primary><secondary>upper and lower case</secondary></indexterm>A
+            search for a string disregards case. SQLite knows upper and
+            lower case of the letters of ASCII only: a Patient stored
+            with the family name <literal>Ärger</literal> is found on
+            PostgreSQL by <literal>family=ärger</literal>,
+            <literal>family=Ärger</literal> and
+            <literal>family=ÄRGER</literal>, and on SQLite by the
+            last two alone: a letter beyond ASCII is compared there as
+            it is written, and only the letters of ASCII without their
+            case.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>history_timestamp</literal></term>
+        <listitem>
+          <para>It is the database's own clock that writes it: to the
+            microsecond on PostgreSQL, to the second on SQLite.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="user-databases-either">
+    <title>Either Server on the Same Database</title>
+    <para><indexterm significance="preferred"><primary>C# server</primary></indexterm><indexterm><primary>database</primary><secondary>written by the other server</secondary></indexterm>The
+      Scaly server is made to stand in for the C# server that
+      <filename>upstream/</filename> generates from the same model. The
+      <filename>README.md</filename> says how far that goes: it
+      <quote>answers the same requests with the same bytes and keeps the
+      same tables with the same contents, on PostgreSQL, SQLite and SQL
+      Server, so either server can go on with a database the other one
+      wrote</quote>.</para>
+    <para>For somebody who has such a database this means:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Nothing is converted, in either direction. One server is
+          stopped and the other is started with the same
+          <envar>DatabaseType</envar> and the same
+          <envar>ConnectionString</envar> -- the settings have the names
+          the C# server reads them by. The tables this chapter describes,
+          with their names, their columns and what is in them, are by
+          the README's sentence the C# server's as well.</para>
+      </listitem>
+      <listitem>
+        <para>The Scaly server reads the version in
+          <literal>dbinfo</literal> at its start, whoever wrote it. A
+          database of a version newer than this server's model is
+          refused; what a start does with an older one, and what the
+          Scaly server cannot do there, is in
+          <xref linkend="install-updating"/>.</para>
+      </listitem>
+      <listitem>
+        <para>One after the other: the test below lets the servers
+          take turns. Whether both can serve one database at the same
+          time is said nowhere in the tree and tested by nothing in
+          it.</para>
+      </listitem>
+    </itemizedlist>
+    <para><indexterm><primary><filename>tools/measure.sh</filename></primary></indexterm>The
+      statement is held by a test, not by intention:
+      <command>tools/measure.sh turns</command> builds both servers and
+      lets them take turns on one database, each going on with what the
+      other wrote; their answers must be alike, and so must the rows
+      they write for the resources of the test. It needs dotnet and, except for SQLite,
+      Docker. Two runs made
+      for this book, one on SQLite and one on PostgreSQL, passed: a
+      Patient went through four turns, the 223 rows of the search tables
+      were equal, more than 460 searches, histories and Bundles were
+      answered the same by both servers, and so were 319 writing steps.
+      It was not run on SQL Server. <xref linkend="dev-testing"/> describes the test,
+      and <xref linkend="user-measuring"/> the measuring as a
+      whole. Where the Scaly server does something only because the C#
+      server does, <xref linkend="user-not-here"/> lists what a user
+      sees of it.</para>
+  </section>
+
+  <section xml:id="user-databases-upkeep">
+    <title>Looking After a Database</title>
+    <para><indexterm significance="preferred"><primary>maintenance</primary></indexterm><indexterm significance="preferred"><primary>administrative routes</primary></indexterm>The
+      server has a few requests for the upkeep of its database. Two of
+      them are requests on a resource, under
+      <uri>/fire</uri>; the others are outside it, under
+      <uri>/admin</uri> and <uri>/purgeschema</uri>, and answer an
+      OperationOutcome of severity <literal>information</literal> when
+      they have done their work.</para>
+    <warning>
+      <para><indexterm><primary>authentication</primary></indexterm>None
+        of these requests is protected, but for the reseed with its
+        secret. Whoever reaches the server's port
+        can drop its indexes, purge its deleted data or take a version
+        back, most of it with a plain GET that a browser or a crawler
+        sends as easily as a person. The server is meant to stand behind
+        something that decides who may ask
+        (<xref linkend="install-configuring"/>); let that something keep
+        <uri>/admin</uri> and <uri>/purgeschema</uri> to those who look
+        after the database.</para>
+    </warning>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="5*"/>
+        <colspec colwidth="4*"/>
+        <thead>
+          <row>
+            <entry>request</entry>
+            <entry>what it does</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>POST /fire/{type}/{id}/_rollback/{version}</literal></entry>
+            <entry>takes the current version back</entry>
+          </row>
+          <row>
+            <entry><literal>POST /fire/{type}/{id}/$undelete</literal></entry>
+            <entry>brings a deleted resource back</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/undelete/{type}</literal></entry>
+            <entry>brings every deleted resource of a type back</entry>
+          </row>
+          <row>
+            <entry><literal>GET</literal> or <literal>POST /purgeschema/{type}</literal></entry>
+            <entry>removes the deleted resources of a type for good</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/indexes/drop</literal>,
+              <literal>GET /admin/indexes/create</literal></entry>
+            <entry>drops the indexes for searching, makes them again</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/dropsearch/{type}/{parameter}</literal>,
+              <literal>GET /admin/createsearch/{type}/{parameter}</literal></entry>
+            <entry>drops a search table, makes it and fills it</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/seed</literal>,
+              <literal>GET /admin/{secret}/reseed/{type}</literal></entry>
+            <entry>loads the seed data: <xref linkend="user-loading"/></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>The examples of this section begin with three Patients,
+      <literal>p1</literal> in its second version; the lines show the
+      rows of the resource table (<literal>current</literal>) and of the
+      history with id, version and operation. They are the example
+      <filename>book/examples/user-databases/upkeep.sh</filename>.</para>
+    <screen>history|p1|1|UPDATE
+current|p1|2|
+current|p2|1|
+current|p3|1|</screen>
+
+    <section xml:id="user-databases-rollback">
+      <title>Taking a Version Back</title>
+      <para><indexterm significance="preferred"><primary>rollback</primary></indexterm>A
+        rollback undoes the last write of a resource as if it had not
+        happened. The version named must be the current one:</para>
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/fire/Patient/p1/_rollback/2</programlisting>
+      <screen>{"resourceType":"Patient","id":"p1","name":[{"family":"Chalmers","given":["Peter"]}],"meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}}
+current|p1|1|
+current|p2|1|
+current|p3|1|</screen>
+      <para>The answer is the resource as it is now. Version 2 is gone
+        from the resource table and version 1 has moved back from the
+        history into it, with the time it was written at first; the
+        search rows are those of version 1 again. Nothing records that
+        there was a version 2 -- the next update makes a new version 2.
+        Any other version is refused with 404:</para>
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/fire/Patient/p1/_rollback/7</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/p1 rollback failed"}]}</screen>
+      <para>The only version of a resource is not taken back: nothing
+        would be left that says the resource was there. The answer is
+        409, and the resource stays as it is:</para>
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/fire/Patient/p1/_rollback/1</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"Patient/p1 has no earlier version to roll back to"}]}
+current|p1|1|
+current|p2|1|
+current|p3|1|</screen>
+      <para>To take such a resource away, delete it. Two more things are
+        worth knowing before the request is sent:</para>
+      <itemizedlist>
+        <listitem>
+          <para>Where the version before was a deletion -- the resource
+            was deleted and its id written again --, taking the new
+            version back leaves the resource deleted, as it was.</para>
+        </listitem>
+        <listitem>
+          <para><indexterm><primary>Provenance</primary></indexterm>A
+            Provenance that names the resource as its target by exactly
+            <literal>{type}/{id}</literal>, and that was written no
+            earlier than the version taken back, is removed with it,
+            its own history included.</para>
+        </listitem>
+      </itemizedlist>
+      <para>The request is a POST; a GET of the address answers 405.</para>
+    </section>
+
+    <section xml:id="user-databases-undelete">
+      <title>Bringing Deleted Resources Back</title>
+      <para><indexterm significance="preferred"><primary>undelete</primary></indexterm>A
+        deleted resource is brought back as a new version whose content
+        is what it was when it was deleted. With <literal>p2</literal>
+        and <literal>p3</literal> deleted:</para>
+      <programlisting language="sh">curl -s -X POST 'http://localhost:5080/fire/Patient/p2/$undelete'</programlisting>
+      <screen>{"resourceType":"Patient","id":"p2","name":[{"family":"Windsor","given":["Mary"]}],"meta":{"versionId":"2","lastUpdated":"&lt;time&gt;"}}
+current|p1|1|
+history|p2|1|DELETE
+current|p2|2|
+history|p3|1|DELETE</screen>
+      <para>The deletion stays in the history: the history of
+        <literal>p2</literal> lists its first version, the deletion and
+        the new version.
+        A resource that is there, and one that never was, are answered
+        with 404 and <computeroutput>Patient/p2 not found or not
+        deleted</computeroutput>.</para>
+      <para>For all deleted resources of a type at once:</para>
+      <programlisting language="sh">curl -s http://localhost:5080/admin/undelete/Patient</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"1 Patient resource(s) restored"}]}
+current|p1|1|
+history|p2|1|DELETE
+current|p2|2|
+history|p3|1|DELETE
+current|p3|2|</screen>
+      <para>That request brings back every id that has rows in the
+        history and none in the resource table, whenever it was deleted;
+        it has no way to choose among them, and a row removed by hand
+        counts as deleted here. A type the server does not
+        store is refused with 400,
+        <computeroutput>Unknown resource type Nonsense</computeroutput>.</para>
+    </section>
+
+    <section xml:id="user-databases-purge">
+      <title>Purging Deleted Resources</title>
+      <para><indexterm significance="preferred"><primary>purge</primary></indexterm><indexterm><primary><uri>/purgeschema</uri></primary></indexterm>A
+        delete keeps every version in the history, so a database never
+        gets smaller by deleting. The purge removes, for one type, all
+        rows of the history of every resource that is deleted now --
+        and on PostgreSQL the bytes of such a Binary. With
+        <literal>p3</literal> deleted again:</para>
+      <programlisting language="sh">curl -s http://localhost:5080/purgeschema/Patient</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Purge completed for Patient: 1 resource(s) removed"}]}
+current|p1|1|
+history|p2|1|DELETE
+current|p2|2|</screen>
+      <para>Afterwards <literal>p3</literal> never was: a read answers
+        404, and it cannot be brought back. The history of a resource
+        that is there is not touched, its earlier deletions included
+        (<literal>p2</literal>).</para>
+      <para><indexterm><primary><literal>before</literal> (parameter of the purge)</primary></indexterm>The
+        parameter <literal>before</literal> keeps what was deleted
+        lately: only resources whose last deletion is older than the
+        instant are purged. A date alone is its first moment, an instant
+        without a zone is universal time; what is no instant is refused
+        with 400. On a database where everything was deleted after noon
+        of that day:</para>
+      <programlisting language="sh">curl -s 'http://localhost:5080/purgeschema/Patient?before=2026-12-29T12:00:00Z'</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Purge completed for Patient: 0 resource(s) deleted before 2026-12-29T12:00:00.0000000Z removed"}]}</screen>
+      <para>A type the server does not store is answered with 404 and no
+        body.</para>
+    </section>
+
+    <section xml:id="user-databases-indexes">
+      <title>Dropping and Making the Indexes</title>
+      <para><indexterm significance="preferred"><primary>indexes</primary><secondary>dropped and made</secondary></indexterm>The
+        schema has an index for what a search asks: on the value
+        columns of every search table, on the search columns and the
+        time of a resource table, on the history. They cost at every
+        write. The two requests drop them all at once and make them
+        again; the count is that of the indexes the schema made by a
+        statement of its own, in the SQLite file:</para>
+      <programlisting language="sh">sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
+curl -s http://localhost:5080/admin/indexes/drop
+sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
+curl -s http://localhost:5080/admin/indexes/create
+sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"</programlisting>
+      <screen>2552
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Indexes dropped"}]}
+17
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Indexes created"}]}
+2552</screen>
+      <para>The keys of the tables stay, and so do seventeen indexes:
+        those of the search tables of number and quantity parameters
+        are in neither of the two scripts. Without the indexes the
+        server answers as before -- a search reads whole tables --, so
+        this is for a load into a database nobody searches meanwhile;
+        what it saved in a small trial is in
+        <xref linkend="user-loading"/>. Both requests take the names of
+        the indexes from the schema the server carries: an index made by
+        hand is not theirs.</para>
+    </section>
+
+    <section xml:id="user-databases-searchtables">
+      <title>Dropping and Making a Search Table</title>
+      <para><indexterm><primary>search table</primary><secondary>dropped and made</secondary></indexterm><indexterm><primary><uri>/admin/createsearch</uri></primary></indexterm><indexterm><primary><uri>/admin/dropsearch</uri></primary></indexterm><literal>createsearch</literal>
+        makes the table of one search parameter with its indexes and
+        fills it from every resource of the type that is stored;
+        <literal>dropsearch</literal> drops it. The parameter is named
+        as a search names it (<literal>address-city</literal>). The use
+        is a table that is missing or whose rows are in doubt: drop it,
+        make it anew.</para>
+      <programlisting language="sh">curl -s http://localhost:5080/admin/dropsearch/Patient/family
+curl -s http://localhost:5080/admin/createsearch/Patient/family
+sqlite3 fire.db "SELECT * FROM Patient_search_family"</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Search table \u0027family\u0027 dropped for Patient"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Search table \u0027family\u0027 created for Patient"}]}
+0|p1|Chalmers
+0|p2|Windsor</screen>
+      <para>Between the two requests the server is not whole, and it
+        does not hide that. While the table is gone,</para>
+      <itemizedlist>
+        <listitem>
+          <para>a search by that parameter answers 503, <computeroutput>The
+            data store is currently unavailable. Please retry
+            later.</computeroutput>;</para>
+        </listitem>
+        <listitem>
+          <para>so does every update of a resource of the type, and
+            every create of one that has a value for the parameter;
+            nothing of such a request is stored;</para>
+        </listitem>
+        <listitem>
+          <para>reads, deletes, and searches by other parameters go
+            on.</para>
+        </listitem>
+      </itemizedlist>
+      <para>And the answers of the two requests themselves:</para>
+      <itemizedlist>
+        <listitem>
+          <para><literal>createsearch</literal> for a table that is
+            there and has rows answers 409, <computeroutput>Search table
+            'family' exists already for Patient</computeroutput>, and
+            leaves it as it is. Drop it first. A table without rows is
+            filled.</para>
+        </listitem>
+        <listitem>
+          <para>For a parameter that is a column of the resource table
+            (<literal>gender</literal>),
+            <literal>createsearch</literal> fills the column anew from
+            the contents and says <quote>created</quote>;
+            <literal>dropsearch</literal> answers 400,
+            <computeroutput>Search parameter 'gender' has no search
+            table</computeroutput>.</para>
+        </listitem>
+        <listitem>
+          <para>A parameter the type does not have answers 400,
+            <computeroutput>Unknown search parameter:
+            nonsense</computeroutput>; a type the server does not store
+            404 without a body.</para>
+        </listitem>
+      </itemizedlist>
+      <para>The table is filled resource by resource, each row a
+        statement of its own, with the whole type read into memory
+        first; on a large type that takes its time.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-databases-backup">
+    <title>A Backup</title>
+    <para><indexterm significance="preferred"><primary>backup</primary></indexterm>A
+      backup of the server is a backup of its database: resources,
+      versions, deletions and search rows are all there, and the server
+      keeps nothing else. What is not in the database and belongs to an
+      installation is the program, the web root, the seed directory if
+      there is one, and the environment the server is started with.</para>
+    <variablelist>
+      <varlistentry>
+        <term>SQLite</term>
+        <listitem>
+          <para><indexterm><primary>SQLite</primary><secondary>backup</secondary></indexterm>The
+            database is the one file the connection string names;
+            while a write runs, SQLite keeps a second file beside it
+            whose name ends in <filename role="made">-journal</filename>.
+            A copy of the file taken while the server is stopped is a
+            complete backup. While the server runs, let SQLite make the
+            copy -- here it was taken while a load was running --:</para>
+          <programlisting language="sh">sqlite3 fire.db ".backup 'backup.db'"
+sqlite3 backup.db "PRAGMA integrity_check"</programlisting>
+          <screen>ok</screen>
+          <para>A server started with such a copy as its database goes
+            on with it.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>PostgreSQL</term>
+        <listitem>
+          <para><indexterm><primary>PostgreSQL</primary><secondary>backup</secondary></indexterm><indexterm><primary><command>pg_dump</command></primary></indexterm>Everything
+            is in the one database of the connection string, in the
+            schema <literal>public</literal>, a schema for every type
+            and <literal>fire_meta</literal>; a dump of the whole
+            database has it all, and a dump of single schemas does not.
+            Tried here with the tools of PostgreSQL 18 and their
+            defaults:</para>
+          <programlisting language="sh">pg_dump -U postgres -d Fire > fire.sql
+createdb -U postgres Restored
+psql -U postgres -d Restored -q -v ON_ERROR_STOP=1 &lt; fire.sql</programlisting>
+          <para>A server started on <literal>Restored</literal> found
+            the schema and its version, made nothing, and read, searched
+            and wrote what the first had. The dump of a database with
+            hardly a resource in it was 2.5 MB: that is the schema, more
+            than eighteen hundred tables.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SQL Server</term>
+        <listitem>
+          <para>Not tried. As on PostgreSQL, everything is in the one
+            database the connection string names.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>A backup taken from a running server is a moment of the
+      database, and each write of the server is one transaction: a
+      resource is in it with its history and its search rows, or not at
+      all.</para>
+  </section>
+</chapter>

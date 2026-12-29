@@ -729,10 +729,11 @@ procedure provenance_since(mutable c: ref[DbConn], type: Slice[u8], id: Slice[u8
 ; Undo the current version `version_id` of `id`, as upstream's
 ; RollbackAsync: the current row goes, and the last row of the history
 ; comes back in its place -- unless that row is a deletion (the resource
-; stays deleted) or there is none (the resource is gone). The Provenance
-; written for the undone version goes with it, without a trace. What the
-; resource is afterwards -- or was last -- is appended to content;
-; NOT_FOUND when the current version is not the one named.
+; stays deleted). The Provenance written for the undone version goes with
+; it, without a trace. What the resource is afterwards -- or was last --
+; is appended to content; NOT_FOUND when the current version is not the
+; one named, CONFLICT when it is the only one: nothing is undone then,
+; for nothing would be left that says the resource was ever there.
 procedure sql_rollback(scope: u64, type: Slice[u8], id: Slice[u8], version_id: i64, mutable content: ref[Array[u8]]) returns StoreResult mutable pg_pool, sqlite_thread, tds_pool
 {
     var held connection(scope)
@@ -759,9 +760,30 @@ procedure sql_rollback(scope: u64, type: Slice[u8], id: Slice[u8], version_id: i
     if ok and known_type("Provenance")
         ok := provenance_since(c, type, id, &provenances)
 
+    ; the last row of the history: its version and what wrote it
     var sql Array[u8]()
+    var previous: i64 0
+    var was_delete false
     if ok
     {
+        put_bytes(&sql, "SELECT version_id, history_operation FROM ")
+        put_table(&sql, type)
+        put_bytes(&sql, ".resource_history WHERE id = $1 ORDER BY version_id DESC LIMIT 1")
+        ok := run_for(c, type, "last", sql.as_slice(), id, 0)
+        if ok and c.next_row()
+        {
+            previous := c.column_int(0)
+            was_delete := c.column(1).equals("DELETE")
+        }
+    }
+    if ok and previous = 0
+    {
+        end_transaction(c, scope, false)
+        return StoreResult(CONFLICT, 0, 0)
+    }
+    if ok
+    {
+        sql.length := 0
         put_bytes(&sql, "DELETE FROM ")
         put_table(&sql, type)
         put_bytes(&sql, " WHERE id = $1")
@@ -776,24 +798,6 @@ procedure sql_rollback(scope: u64, type: Slice[u8], id: Slice[u8], version_id: i
         ok := run_for(c, type, "undo-data", sql.as_slice(), id, version_id)
     }
 
-    ; the last row of the history: its version and what wrote it
-    var previous: i64 0
-    var was_delete false
-    if ok
-    {
-        sql.length := 0
-        put_bytes(&sql, "SELECT version_id, history_operation FROM ")
-        put_table(&sql, type)
-        put_bytes(&sql, ".resource_history WHERE id = $1 ORDER BY version_id DESC LIMIT 1")
-        ok := run_for(c, type, "last", sql.as_slice(), id, 0)
-        if ok and c.next_row()
-        {
-            previous := c.column_int(0)
-            was_delete := c.column(1).equals("DELETE")
-        }
-    }
-    if ok and previous = 0
-        content.add(undone.as_slice())
     if ok and previous > 0 and was_delete
     {
         result := select_row(c, type, "history", true, id, previous, content)
@@ -974,8 +978,8 @@ procedure put_search_index(mutable sql: ref[Array[u8]], type: Slice[u8], table: 
 ; A search parameter's table made and filled from every stored resource --
 ; for one that is a column of the resource, the column filled --, as
 ; upstream's CreateSearchAsync. REFUSED for a parameter the type has none
-; of; FAILED also where the table holds rows already (upstream fails on the
-; key, too).
+; of, CONFLICT where the table holds rows already: it is the search's, and
+; filling it again would only break off at the first key.
 procedure sql_create_search(scope: u64, type: Slice[u8], parameter: Slice[u8]) returns int mutable pg_pool, sqlite_thread, tds_pool
 {
     let line search_line(type, parameter)
@@ -991,6 +995,26 @@ procedure sql_create_search(scope: u64, type: Slice[u8], parameter: Slice[u8]) r
         var ddl Array[u8]()
         put_search_table(&ddl, type, line)
         ok := c.execute(ddl.as_slice())
+        if ok
+        {
+            var filled Array[u8]()
+            put_bytes(&filled, "SELECT CASE WHEN EXISTS (SELECT 1 FROM ")
+            put_table(&filled, type)
+            put_bytes(&filled, ".")
+            put_bytes(&filled, entry(line, 32, 1))
+            put_bytes(&filled, ") THEN 1 ELSE 0 END")
+            ok := c.prepare_unnamed(filled.as_slice())
+            if ok
+            {
+                c.start("")
+                ok := c.run() and c.next_row()
+                if ok and c.column_int(0) = 1
+                {
+                    give_back(c, scope)
+                    return CONFLICT
+                }
+            }
+        }
     }
     ; every resource first, then the writes: one statement at a time
     var read Array[u8]()
@@ -1061,12 +1085,15 @@ procedure sql_create_search(scope: u64, type: Slice[u8], parameter: Slice[u8]) r
 }
 
 ; A search parameter's table dropped, as upstream's DropSearchAsync.
-; REFUSED for a parameter the type has no table of.
+; REFUSED for a parameter the type has none of, NOT_FOUND for one that is a
+; column of the resource and has no table.
 procedure sql_drop_search(type: Slice[u8], parameter: Slice[u8]) returns int mutable pg_pool, sqlite_thread, tds_pool
 {
     let line search_line(type, parameter)
-    if line.length = 0 or line[0] = 105
+    if line.length = 0
         return REFUSED
+    if line[0] = 105
+        return NOT_FOUND
     var sql Array[u8]()
     put_bytes(&sql, "DROP TABLE IF EXISTS ")
     put_table(&sql, type)

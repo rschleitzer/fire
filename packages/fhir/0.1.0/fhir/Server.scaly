@@ -2,10 +2,149 @@
 ; set, and then it listens until a signal asks it to end. `model` is the
 ; text the generated program wrote (fhir/Tables.scaly) and must outlive the
 ; call.
-; 0 when it ended in order; 2 an unsupported database, 3 a database that
-; cannot be reached or prepared, 4 a port that cannot be listened on.
+; 0 when it ended in order; 2 settings it cannot take (settings_taken), 3
+; a database that cannot be reached or prepared, 4 a port that cannot be
+; listened on.
 
 use http.Router.Router
+use http.Request.Request
+use http.Request.parse_request
+use http.Request.head_end
+use http.Server.serve_connection
+use http.Text.equals_lower
+
+; The runtime's sweep of the bounds on silent connections (Io.idle); here
+; for what it does beside: it reads the clock the bounds are counted from.
+procedure scaly_eio_tcp_sweep() returns i32 extern
+; shutdown(2); 1 ends the sending alone, on every system.
+procedure shutdown(fd: i32, how: i32) returns i32 extern
+
+; The router of every connection, as an address: stored before a thread
+; serves (a global is a thread's own otherwise).
+shared atomic served_router: u64 0
+
+; How long the rest of a refused request is read and dropped, in seconds.
+define LINGER: i64 5
+
+; One connection as the http package's loop reads and writes it: a TCP
+; stream that also does what the loop leaves to its stream.
+;
+; - The interim answer. A client that says `Expect: 100-continue` waits for
+;   the server's word before it sends the body (curl does with a body over
+;   a megabyte, for a second). The loop reads AGAIN when a request is not
+;   whole and nothing of it was refused: the word is given there. A body the
+;   server will not take is refused by its head, before that.
+; - An end the client can read. A refusal may leave while the client still
+;   sends; closing then, with bytes unread, resets the connection, and the
+;   answer is lost on the way. So the sending ends first, and what still
+;   comes is dropped until the client has ended too, or LINGER is over.
+define Connection
+(
+    var tcp: TcpStream
+    ; what came since the last answer, until its head has been looked at
+    var head: Array[u8]
+    var looked: bool
+    var refused: bool
+)
+{
+    init(stream: TcpStream)
+    {
+        tcp := stream
+        head := Array[u8]^this()
+        looked := false
+        refused := false
+    }
+
+    function descriptor(this) returns i32
+        tcp.descriptor()
+
+    procedure read(mutable this, mutable buf: Slice[u8]) returns int
+    {
+        if looked = false and head.length > 0
+            this.look()
+        let got tcp.read(buf)
+        this.keep(buf, got)
+        got
+    }
+
+    ; Answers, and then the next request's first bytes.
+    procedure exchange(mutable this, data: Slice[u8], mutable buf: Slice[u8]) returns int
+    {
+        head.clear()
+        looked := false
+        let got tcp.exchange(data, buf)
+        this.keep(buf, got)
+        got
+    }
+
+    ; The last answer before the connection ends (or changes its protocol).
+    procedure write(mutable this, data: Slice[u8]) returns bool
+    {
+        looked := true
+        ; HTTP/1.1 4xx or 5xx
+        refused := data.length > 9 and data[0] = 72 and (data[9] = 52 or data[9] = 53)
+        tcp.write(data)
+    }
+
+    procedure close(mutable this)
+    {
+        if refused and tcp.is_open()
+            this.linger()
+        tcp.close()
+    }
+
+    procedure keep(mutable this, buf: Slice[u8], got: int)
+    {
+        if got > 0 and looked = false
+            head.append(buf.slice_to(got as size_t))
+    }
+
+    ; The head of a request that is not whole yet: once it is there, the
+    ; interim answer when it asks for one and nothing of the body has come.
+    procedure look(mutable this)
+    {
+        let end head_end(head.as_slice())
+        if end = 0
+            return
+        looked := true
+        if end < head.length
+            return
+        var req Request.empty()
+        if parse_request(head.as_slice(), &req) <> 0 or req.minor = 0
+            return
+        if equals_lower(req.header("expect"), "100-continue")
+            tcp.write("HTTP/1.1 100 Continue\r\n\r\n")
+    }
+
+    procedure linger(mutable this)
+    {
+        shutdown(tcp.descriptor(), 1)
+        Io.idle(tcp.descriptor(), LINGER)
+        var chunk u8[8192]
+        repeat
+        {
+            if tcp.read(Slice[u8](8192, &chunk[0])) <= 0
+                break
+        }
+    }
+}
+
+; Every connection: the http package's loop over a Connection.
+procedure fhir_connection()
+{
+    ; The runtime of the toolchain this is built with (Scaly 0.2.38) reads
+    ; a thread's clock for its bounds only while the thread has some. The
+    ; first bound after a time without any is counted from the clock as it
+    ; was then: after a minute's quiet it had run out when it was set, and
+    ; the connection was ended within a second, whatever the client was
+    ; about to send. A sweep reads the clock; with a runtime that reads it
+    ; when it sets a bound, this call does nothing that is needed.
+    scaly_eio_tcp_sweep()
+    var c Connection(TcpStream.of_task())
+    c.tcp.set_nodelay(true)
+    let router (scaly_atomic_load_u64(&served_router) as size_t) as ref[Router]
+    serve_connection[Connection](&c, router)
+}
 
 procedure serve_model(model: Slice[u8]) returns int mutable pg_pool, sqlite_thread, tds_pool
 {
@@ -17,10 +156,12 @@ procedure serve_model(model: Slice[u8]) returns int mutable pg_pool, sqlite_thre
     let connection_string setting_or("ConnectionString", "Host=localhost;Database=Fire;Username=postgres")
     let port port_of(setting("Kestrel__Endpoints__MyHttpEndpoint__Url"), 5080)
 
-    if supported_database(database_type) = false
-    {
-        Console.println("Unsupported database type: `String(database_type.data as pointer[const_char], database_type.length)`")
+    if settings_taken(database_type, connection_string) = false
         return 2
+    if port_is_free(port) = false
+    {
+        Console.println("Cannot listen on port `port`")
+        return 4
     }
     let db make_provider(page, database_type, connection_string)
     if initialize(db) = false
@@ -61,7 +202,8 @@ procedure serve_model(model: Slice[u8]) returns int mutable pg_pool, sqlite_thre
         return 4
     }
     Console.println("Now listening on: http://localhost:`port`")
-    let server start(app, l)
+    scaly_atomic_store_u64(&served_router, app as u64)
+    let server l.start(&fhir_connection)
     ; SIGINT or SIGTERM: no new connections, the requests in flight are
     ; answered, the connections that only wait are ended
     Io.wait_termination()

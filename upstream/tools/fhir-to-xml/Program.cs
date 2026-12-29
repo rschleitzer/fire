@@ -519,7 +519,7 @@ class Program
     }
 
     // ========================================================================
-    // Helper predicates (matching Rust exactly)
+    // Helper predicates
     // ========================================================================
 
     static readonly HashSet<string> ResourceNames = new()
@@ -1619,7 +1619,7 @@ class Program
     }
 
     // ========================================================================
-    // WriteXmlOutput — custom writer matching Rust quick_xml format exactly
+    // WriteXmlOutput — custom writer: every space and line break of the file is written here
     // ========================================================================
 
     static void WriteXmlOutput(FhirModel model, string basePath)

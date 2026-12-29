@@ -68,6 +68,17 @@ procedure put_html(mutable out: ref[Array[u8]], content: Slice[u8])
     let parsed JsonValue.parse(content)
     if parsed.ok() and parsed.value.get("resourceType").is_text()
         type := parsed.value.get("resourceType").text()
+    var letter: size_t 0
+    while letter < type.length
+    {
+        let lower (type[letter] as int) | 32
+        if lower < 97 or lower > 122
+        {
+            type := "Resource"
+            break
+        }
+        letter := letter + 1
+    }
     let bundle type.equals("Bundle")
     put_line(out, "<!DOCTYPE html>")
     put_line(out, "<html>")
@@ -93,17 +104,15 @@ procedure put_html(mutable out: ref[Array[u8]], content: Slice[u8])
     else
         put_line(out, "  <body id='body'>")
     put_bytes(out, "    <div id='json'><!--")
-    ; (the comment may not end inside the JSON)
+    ; (outside a string JSON has no ">", and inside one it may be written as
+    ; an escape: so nothing in the content can end the comment it stands in)
     var i: size_t 0
     while i < content.length
     {
-        if content.slice_from(i).starts_with("-->")
-        {
-            put_bytes(out, "-/->")
-            i := i + 3
-            continue
-        }
-        out.add(content[i])
+        if content[i] = 62 as u8
+            put_bytes(out, "\\u003E")
+        else
+            out.add(content[i])
         i := i + 1
     }
     put_line(out, "--></div>")
@@ -113,6 +122,15 @@ procedure put_html(mutable out: ref[Array[u8]], content: Slice[u8])
         put_line(out, "    <script>buildResource();</script>")
     put_line(out, "  </body>")
     put_bytes(out, "</html>")
+}
+
+; The fields of an answer that a browser may show as a document and that holds
+; what a client stored: it is shown in an origin of its own, without scripts,
+; and as the type it says.
+procedure sandbox_fields(mutable res: ref[Response])
+{
+    res.header("Content-Security-Policy", "sandbox")
+    res.header("X-Content-Type-Options", "nosniff")
 }
 
 ; content as the body in the form the request asks for, with the fields
@@ -126,6 +144,8 @@ procedure send_resource(req: ref[Request], mutable res: ref[Response], content: 
     var out Array[u8]()
     if format = FORMAT_XML
     {
+        ; (a narrative is markup in it, and may hold a script)
+        sandbox_fields(res)
         put_xml(&out, content)
         return res.send("application/fhir+xml", out.as_slice())
     }

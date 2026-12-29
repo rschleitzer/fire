@@ -1,0 +1,13 @@
+== a batch whose third entry fails
+HTTP/1.1 200 OK
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 1039
+
+{"resourceType":"Bundle","type":"batch-response","entry":[{"response":{"status":"201","location":"http://localhost:<port>/fire/Patient/ben/_history/1"},"resource":{"resourceType":"Patient","name":[{"family":"Green","given":["Ben"]}],"id":"ben","meta":{"versionId":"1","lastUpdated":"<time>"}}},{"response":{"status":"200","location":"http://localhost:<port>/fire/Patient/anna/_history/2"},"resource":{"resourceType":"Patient","name":[{"family":"Brown-Green","given":["Anna"]}],"id":"anna","meta":{"versionId":"2","lastUpdated":"<time>"}}},{"response":{"status":"400"},"resource":{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"structure","diagnostics":"Invalid code \u0027unknowable\u0027 for Patient.gender."}]}},{"response":{"status":"201","location":"http://localhost:<port>/fire/Patient/carl/_history/1"},"resource":{"resourceType":"Patient","name":[{"family":"White"}],"id":"carl","meta":{"versionId":"1","lastUpdated":"<time>"}}}]}
+== what else an entry may ask
+{"resourceType":"Bundle","type":"batch-response","entry":[{"response":{"status":"404"},"resource":{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Patient/nobody not found"}]}},{"response":{"status":"409"},"resource":{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Version conflict"}]}},{"response":{"status":"200"},"resource":{"resourceType":"Patient","name":[{"family":"White"}],"id":"carl","meta":{"versionId":"1","lastUpdated":"<time>"}}},{"response":{"status":"204"}},{"response":{"status":"200"},"resource":{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient?family=Green"}],"total":1,"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/ben","resource":{"resourceType":"Patient","name":[{"family":"Green","given":["Ben"]}],"id":"ben","meta":{"versionId":"1","lastUpdated":"<time>"}},"search":{"mode":"match"}}]}},{"response":{"status":"400"},"resource":{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Unsupported method: PATCH"}]}}]}
+== a searchset posted back
+204
+{"resourceType":"Bundle","type":"batch-response","entry":[{"response":{"status":"201","location":"http://localhost:<port>/fire/Patient/ben/_history/2"},"resource":{"resourceType":"Patient","name":[{"family":"Green","given":["Ben"]}],"id":"ben","meta":{"versionId":"2","lastUpdated":"<time>"}}}]}

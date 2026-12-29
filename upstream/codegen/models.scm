@@ -167,8 +167,8 @@
                    (else (let ((keys (cast-path-keys (car ps))))
                              (loop (cdr ps) (if (member keys seen) seen (cons keys seen)))))))))
 
-; A date search through a LIST (Conversation.message.timestamp,
-; Practitioner.qualification.period): every item that has one is indexed,
+; A date search through a LIST
+; (Practitioner.qualification.period): every item that has one is indexed,
 ; a row each. (Only the first was; the repository asks this too.)
 (define (search-is-date-list? search)
     (and (string=? "date" (% "type" search))
@@ -1174,8 +1174,8 @@ namespace " (project-name) ".Search;
 "))
 
 ; --- Date extraction (backbone, e.g. qualification.period) ---
-; The first path part may be a collection (e.g. conversation.message, iterated
-; with AsArray) or a single element (e.g. therapeuticconcept.period, accessed
+; The first path part may be a collection (e.g. qualification, iterated
+; with AsArray) or a single element (accessed
 ; directly). The last part may itself be a Period element (index its start) or a
 ; plain date/dateTime field. All four combinations are handled below.
 (define (model-date-backbone-extract rn sn method-name search)
@@ -1295,7 +1295,7 @@ namespace " (project-name) ".Search;
 
 "))
 
-; --- Backbone reference 3-part (e.g. plannedWeek.exercise.medium) ---
+; --- Backbone reference 3-part (first.second.third) ---
 (define (model-backbone-ref-extract-3 rn sn method-name first-field second-field third-field)
     ($
 "    public static List<""(string? type, string? id, string? version)> "method-name"(JsonNode content)

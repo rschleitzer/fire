@@ -1,0 +1,902 @@
+<appendix xml:id="user-not-here">
+  <title>Was nicht enthalten ist</title>
+  <para><indexterm significance="preferred"><primary>Grenzen</primary></indexterm><indexterm><primary>nicht enthalten</primary><see>Grenzen</see></indexterm>Dieser Anhang sammelt, was jemand, der FHIR kennt, vom Server
+    erwarten kann und nicht findet, und wo der Server anders antwortet,
+    als die Spezifikation es sagt. Jeder Eintrag besteht aus wenigen
+    Sätzen; das Kapitel, das dabei genannt ist, behandelt die Sache
+    ausführlich. Jeder Eintrag wurde an einem Server beobachtet, der aus
+    diesem Repository gebaut war, mit SQLite als Datenbank, es sei denn,
+    der Eintrag sagt, dass er aus dem Code gelesen ist.</para>
+  <para>Hinter vielen Einträgen steht eine einzige Regel. Der
+    Scaly-Server beantwortet dieselben Anfragen mit denselben Bytes wie
+    der C#-Server und speichert dieselben Zeilen. Deshalb gilt, wie
+    <filename>README.md</filename> sagt: Wo der C#-Server etwas tut, was
+    er nicht soll, tut der Scaly-Server dasselbe, solange sonst eine
+    Antwort oder eine gespeicherte Zeile anders wäre. Was sich im
+    Folgenden wie ein Versehen des einen Servers liest, begegnet einem
+    Programm also in der Regel bei beiden; einige Suchen, die beide
+    verschieden beantworten, sind unter
+    <xref linkend="user-not-here-search"/> genannt.</para>
+
+  <section xml:id="user-not-here-front">
+    <title>Vor dem Server</title>
+    <para><indexterm><primary>Grenzen</primary><secondary>vor dem Server</secondary></indexterm>Die Einstellungen, die hier genannt sind, behandelt
+      <xref linkend="install-configuring"/>.</para>
+    <itemizedlist>
+      <listitem>
+        <para>Der Server spricht HTTP ohne TLS. Es gibt keine Einstellung
+          für ein Zertifikat, und eine Adresse mit
+          <literal>https</literal> in
+          <envar>Kestrel__Endpoints__MyHttpEndpoint__Url</envar> bricht
+          den Start mit Status 2 ab.</para>
+      </listitem>
+      <listitem>
+        <para>Er lauscht auf der Loopback-Adresse, 127.0.0.1, und
+          nirgends sonst: Von der Adresse in
+          <envar>Kestrel__Endpoints__MyHttpEndpoint__Url</envar> wird nur
+          der Port verwendet, und wenn sie einen anderen Host nennt, wird
+          das beim Start gemeldet. Ein anderer Rechner erreicht den
+          Server über etwas, das auf dem Rechner des Servers für diesen
+          lauscht.</para>
+      </listitem>
+      <listitem>
+        <para>Er authentifiziert niemanden. Bei keiner Anfrage wird
+          gefragt, wer sie sendet, auch nicht bei den Wartungsrouten
+          unter <literal>/admin</literal> und
+          <literal>/purgeschema</literal>
+          (<xref linkend="user-databases"/>), von denen mehrere die
+          Datenbank schon auf ein einfaches GET hin ändern. Nur die Route
+          zum Neuladen der Anfangsdaten verlangt etwas, nämlich das
+          Geheimnis aus <envar>ReseedSecret</envar> in ihrem
+          Pfad.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Seite mit einem anderen Ursprung kann in einem Browser
+          nicht lesen, was die API antwortet: OPTIONS wird mit 405
+          beantwortet, und keine Antwort hat eine
+          <literal>Access-Control</literal>-Kopfzeile. Den Ursprung einer
+          Anfrage beachtet der Server allerdings nicht. Ein GET oder ein
+          POST, das seinen Rumpf als <literal>text/plain</literal>
+          bezeichnet, wird ausgeführt, gleich, woher es kommt, und ein
+          Browser sendet solche Anfragen für jede beliebige Seite, ohne
+          vorher den Server zu fragen.</para>
+      </listitem>
+      <listitem>
+        <para>Die Adressen, die der Server schreibt – die
+          <literal>Location</literal> eines Schreibvorgangs, die Links
+          und jede <literal>fullUrl</literal> eines Bundles –, bestehen
+          aus <literal>http://</literal> und der Kopfzeile
+          <literal>Host</literal> der Anfrage. Hinter einem Proxy, der
+          TLS spricht, steht darin immer noch <literal>http</literal>,
+          und den Proxy nennen sie nur, wenn er seinen eigenen
+          <literal>Host</literal> weiterreicht;
+          <literal>X-Forwarded-Proto</literal> wird nicht
+          gelesen.</para>
+      </listitem>
+      <listitem>
+        <para>Der Rumpf einer Anfrage darf höchstens 16 MiB groß sein; ein
+          größerer wird mit 413 und ohne Rumpf beantwortet, und die
+          Verbindung wird geschlossen.</para>
+      </listitem>
+      <listitem>
+        <para>Die Adresse einer Anfrage und ihre Kopfzeilen dürfen
+          zusammen 16 KB groß sein; mehr wird mit 431 und ohne Rumpf
+          beantwortet. Eine längere Suche wird per POST gesendet
+          (<xref linkend="user-search-post"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Die Statuszeile einer Antwort mit 409, 410 oder 412 hat den
+          Begründungstext <literal>Unknown</literal> (unbekannt). Die
+          Zahl stimmt, und ein Client, der die Zahl liest, ist davon
+          nicht betroffen.</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="user-not-here-rest">
+    <title>Die REST-Schnittstelle</title>
+    <para><indexterm><primary>Grenzen</primary><secondary>der REST-Schnittstelle</secondary></indexterm>Die Interaktionen sind das Thema von
+      <xref linkend="user-rest"/>, das CapabilityStatement und die
+      Kopfzeilen das von <xref linkend="user-overview"/>.</para>
+    <itemizedlist>
+      <listitem>
+        <para>Von den Operationen, die FHIR definiert, gibt es keine:
+          <literal>$validate</literal>,
+          <literal>$everything</literal>, <literal>$meta</literal>,
+          <literal>$expand</literal> und die übrigen werden mit 404 oder
+          405 beantwortet. Es gibt keine Compartments
+          (<literal>Patient/p1/Observation</literal> ergibt 404) und
+          keine Terminologiedienste, und eine Subscription wird wie jede
+          Ressource gespeichert und benachrichtigt niemanden.</para>
+      </listitem>
+      <listitem>
+        <para>Sieben Ressourcentypen von FHIR werden nicht gespeichert:
+          Bundle, CapabilityStatement, CompartmentDefinition, ConceptMap,
+          OperationDefinition, OperationOutcome und SearchParameter.
+          Keiner davon lässt sich anlegen oder mit einer ID lesen. Der
+          Server antwortet unter <literal>/fire/metadata</literal> mit
+          seinem eigenen CapabilityStatement und unter
+          <literal>/fire/SearchParameter?base=<replaceable>Typ</replaceable></literal>
+          mit einer Liste der Suchparameter eines Typs.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Typ, den der Server nicht speichert, ein Typ in anderer
+          Groß- und Kleinschreibung
+          (<literal>/fire/patient/p1</literal>), ein Pfad, den er nicht
+          hat, und ein Schrägstrich am Ende einer Adresse werden mit 404
+          und einem leeren Rumpf beantwortet, nicht mit einem
+          OperationOutcome.</para>
+      </listitem>
+      <listitem>
+        <para>Die Validierung prüft eine Ressource am Modell und nicht
+          weiter: Ein Member, den das Modell nicht kennt, wird
+          gespeichert, wie er kam, ebenso einer, der zweimal dasteht;
+          einem Narrativ darf sein <literal>div</literal> fehlen; und
+          einer Referenz wird nicht gefolgt, sodass auch eine gespeichert
+          wird, die auf eine nicht vorhandene Ressource verweist. Ein
+          Wert von der falschen JSON-Art wird mit einem Wortlaut
+          abgelehnt, der einen Typ von .NET nennt, und genannt wird nur
+          der erste solche Wert.</para>
+      </listitem>
+      <listitem>
+        <para>Eine <literal>id</literal> im Rumpf beim Anlegen sowie
+          <literal>meta.versionId</literal> und
+          <literal>meta.lastUpdated</literal> bei jedem Schreibvorgang
+          werden stillschweigend ersetzt.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Patch ist ein JSON Patch und nichts anderes: kein
+          FHIRPath Patch, kein Merge Patch. Was ein Patch hinterlässt,
+          wird bis auf den <literal>resourceType</literal> nicht
+          validiert; ein Patch kann also einen Code speichern, den eine
+          Aktualisierung ablehnt. Auch ein Patch, der nichts ändert,
+          schreibt eine Version.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Patch liest <literal>If-Match</literal> nur in der Form
+          <literal>W/"3"</literal> und übergeht jede andere; eine
+          Löschung liest es nicht, ebenso wenig eine bedingte
+          Aktualisierung, die nichts findet und anlegt. Eine
+          Aktualisierung übergeht <literal>If-Match: *</literal>; damit
+          wird also auch unter einer ID, die es nicht gibt, eine Ressource
+          angelegt. Eine Version, die nicht die aktuelle ist, wird mit 409
+          beantwortet, während die Spezifikation 412 vorsieht.
+          <literal>If-None-Match</literal> wird
+          beim Lesen beachtet, beim Lesen einer Version nicht;
+          <literal>If-Modified-Since</literal> wird überhaupt nicht
+          gelesen.</para>
+      </listitem>
+      <listitem>
+        <para><literal>Prefer</literal> wird als Ganzes verglichen:
+          genau <literal>return=minimal</literal> und genau
+          <literal>return=OperationOutcome</literal>. Steht irgendetwas
+          anderes daneben, wird mit der Ressource geantwortet.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>bedingtes Löschen</primary><secondary>was es löscht</secondary></indexterm>Ein bedingtes Löschen lässt sich nicht auf eine Ressource
+          beschränken: Es löscht alle Treffer, gleich, wie viele es sind,
+          und <literal>_count=1</literal> neben den Kriterien ändert
+          daran nichts. Die Antwort ist 204 ohne eine Anzahl, auch wenn
+          nichts gefunden wurde; eine Suche mit denselben Kriterien und
+          <literal>_summary=count</literal> nennt die Anzahl vorher,
+          nicht aber neben einem <literal>_has</literal>, bei dem eine
+          Suche mehr finden kann
+          (<xref linkend="user-rest-criteria"/>).</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>bedingte Interaktionen</primary><secondary>Formen von FHIR, die abgelehnt werden</secondary></indexterm>Bedingtes Anlegen, Aktualisieren und Löschen lehnen mit 400
+          jedes Kriterium ab, das sie nicht so anwenden können, wie FHIR es
+          meint (<xref linkend="user-rest-criteria"/>), und darunter sind
+          Formen, die FHIR hat: <literal>subject:Patient=p1</literal>
+          (<literal>subject=Patient/p1</literal> wird angenommen); die
+          Modifikatoren <literal>:identifier</literal>,
+          <literal>:of-type</literal>, <literal>:text</literal> und
+          <literal>:in</literal>; <literal>:exact</literal>,
+          <literal>:contains</literal>, <literal>:below</literal> und
+          <literal>:above</literal> bei einer Art von Parameter, für die
+          der Server sie nicht hat, zum Beispiel
+          <literal>family:below</literal>,
+          <literal>gender:exact</literal> und
+          <literal>_id:contains</literal>; ein Code ohne System,
+          <literal>identifier=|v</literal>; das System vor einem Code,
+          den der Server als Spalte führt,
+          <literal>gender=http://hl7.org/fhir/administrative-gender|male</literal>;
+          mehrere Werte bei <literal>:not</literal> oder bei einem
+          zusammengesetzten Parameter; ein Wert, in dem
+          <literal>\,</literal> vorkommt; ein Wert mit einem Zeichen, das
+          niemand sieht, mit einem geschützten Leerzeichen oder mit einem
+          kombinierenden Zeichen, sodass ein Name, der einen Verbinder der
+          Breite null oder ein kombinierendes Zeichen braucht, kein
+          Kriterium sein kann; eine Zahl mit mehr als 15 signifikanten
+          Ziffern oder 28 Stellen; und,
+          weil keine Suche es hat,
+          <literal>_tag</literal>. Eine Kette über eine Referenz auf
+          mehrere Typen, hinter der <literal>:not</literal> oder
+          <literal>:missing</literal> steht, muss den Typ nennen, wenn
+          einer dieser Typen den Parameter nicht hat:
+          <literal>general-practitioner:Practitioner.family:not=Brown</literal>
+          wird angenommen,
+          <literal>general-practitioner.family:not=Brown</literal>
+          nicht.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>bedingtes Löschen</primary><secondary>was es löscht</secondary></indexterm>Wo eine Suche hier etwas anderes findet, als FHIR meint,
+          wirkt eine bedingte Interaktion auf das, was gefunden wird
+          (die Ursachen stehen in
+          <xref linkend="user-not-here-search"/>). Ein Kriterium mit einer
+          Referenz und eine Kette über eine Referenz entscheiden nach dem
+          Typ und der ID, die in der Referenz stehen, und nicht nach dem
+          Server, den sie nennt. Verweisen Ressourcen auch auf andere
+          Server, so sehen Sie sich vor einem bedingten Löschen an, was
+          die Suche mit seinen Kriterien findet.</para>
+      </listitem>
+      <listitem>
+        <para>Eine bedingte Interaktion wird mit 400 abgelehnt, wenn auf
+          eine Kette, ein <literal>_has</literal> oder einen
+          zusammengesetzten Parameter unter ihren Kriterien mehr als
+          zehntausend Ressourcen passen
+          (<xref linkend="user-rest-criteria"/>). Eine Suche arbeitet mit
+          zehntausend davon weiter
+          (<xref linkend="user-not-here-search"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Ein bedingtes Löschen mit <literal>:not</literal> wird mit
+          400 abgelehnt, wenn keine Ressource des Typs den Wert hat, der
+          ausgeschlossen wird, auch wenn es so gemeint ist: Die Tasks,
+          die nicht abgeschlossen sind, lassen sich auf diesem Weg erst
+          löschen, wenn einer abgeschlossen ist
+          (<xref linkend="user-rest-criteria"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Über das hinaus, was hier abgelehnt wird, lehnt der
+          C#-Server in einer bedingten Interaktion jeden Wert ab, der
+          nicht in der Normalform C von Unicode vorliegt (aus dem Quelltext
+          gelesen). Der Scaly-Server kennt die kombinierenden Zeichen
+          U+0300 bis U+036F und nimmt einen Wert an, der auf andere Weise
+          von dieser Form abweicht.</para>
+      </listitem>
+      <listitem>
+        <para>Ein bedingtes Löschen ist eine Suche und danach eine
+          Löschung nach der anderen, nicht eine einzige Transaktion (aus
+          dem Quelltext gelesen). Scheitert eine Löschung mittendrin, ist
+          die Antwort 503, und was vorher gelöscht wurde, bleibt
+          gelöscht.</para>
+      </listitem>
+      <listitem>
+        <para>Ein bedingtes Aktualisieren, das nichts findet und dessen
+          Rumpf die ID einer vorhandenen Ressource nennt, wird mit 503
+          beantwortet und mit der Meldung, der Datenspeicher sei nicht
+          verfügbar. Geschrieben wird nichts, und ein neuer Versuch hilft
+          nicht.</para>
+      </listitem>
+      <listitem>
+        <para><literal>_summary</literal>,
+          <literal>_elements</literal> und
+          <literal>_pretty</literal> bewirken beim Lesen nichts:
+          Geantwortet wird mit der ganzen Ressource, in einer einzigen
+          Zeile.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Historie beachtet <literal>_since</literal> und
+          <literal>_at</literal> nicht. Zu jeder Version darin stehen die
+          Anfrage <literal>PUT</literal> und der Status 200, auch zu
+          der, die beim Anlegen entstand; der Eintrag einer Löschung
+          trägt die Zeit der Version, die durch die Löschung endete, und
+          eine Löschung bekommt keine eigene Versionsnummer.</para>
+      </listitem>
+      <listitem>
+        <para>Die Gesamthistorie, <literal>/fire/_history</literal>, hat
+          von jedem Typ höchstens zehntausend Versionen, und ihre
+          Gesamtzahl zählt nur diese: Bei 10&#160;052 Versionen von
+          Organizations und zwei von Patienten war sie 10&#160;002. Die
+          Historie eines Typs enthält sie alle.</para>
+      </listitem>
+      <listitem>
+        <para>Das CapabilityStatement ist kurz: Es enthält kein Datum,
+          keine Software und keine Implementierung, und es nennt keine
+          Operation.</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="user-not-here-search">
+    <title>Suche</title>
+    <para><indexterm><primary>Grenzen</primary><secondary>der Suche</secondary></indexterm>All das ist das Thema von <xref linkend="user-search"/>. Die
+      meisten Einträge sagen, was eine Suche übergeht: Die Antwort ist
+      dann größer als das, was verlangt war, und es ist ihr nicht
+      anzusehen. Eine bedingte Interaktion lehnt ein solches Kriterium
+      mit 400 ab (<xref linkend="user-rest-criteria"/>).</para>
+    <itemizedlist>
+      <listitem>
+        <para>Es gibt keine Suche über alle Typen: Ein GET der
+          Basisadresse ergibt 405, ein POST an
+          <literal>/fire/_search</literal> 404.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Parameter, den der Typ nicht hat, wird mit 400
+          abgelehnt und nicht übergangen, und
+          <literal>Prefer: handling=lenient</literal> ändert daran
+          nichts. Namen gelten so, wie sie geschrieben sind:
+          <literal>Name=</literal> ist nicht <literal>name=</literal>.
+          Übergangen wird ein unbekannter Name, wenn sein Wert leer ist
+          oder wenn <literal>:missing</literal> oder
+          <literal>:not</literal> dahintersteht.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Parameter ohne Wert, <literal>family=</literal>, ist
+          keine Bedingung. Die Ausnahme ist
+          <literal>_id=</literal>: Damit wird nichts gefunden.</para>
+      </listitem>
+      <listitem>
+        <para>Mit 400 abgelehnt, weil sie nicht implementiert
+          sind, werden <literal>_text</literal>,
+          <literal>_content</literal>, <literal>_filter</literal>,
+          <literal>_tag</literal>, <literal>_profile</literal>,
+          <literal>_security</literal>, <literal>_source</literal>,
+          <literal>_list</literal>, <literal>_type</literal>,
+          <literal>_language</literal> und <literal>_query</literal>; die
+          beiden Parameter vom Typ special, <literal>near</literal> von
+          Location und <literal>section-text</literal> von Composition;
+          und die zusammengesetzten Parameter bis auf vier von
+          Observation (<literal>code-value-quantity</literal> wird
+          beantwortet, <literal>combo-code-value-quantity</literal>
+          nicht). <literal>code-value-concept</literal> von Device, das
+          im CapabilityStatement genannt ist, wird angenommen und findet
+          nichts.</para>
+      </listitem>
+      <listitem>
+        <para><literal>_sort</literal> nimmt nur an, wofür das Modell
+          eine Sortierung hat: Ein ganzer Name
+          (<literal>name</literal>) und <literal>_id</literal> werden
+          abgelehnt, ebenso <literal>_sort:desc</literal>; absteigend
+          sortiert das Minuszeichen.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Modifikator, den der Server nicht kennt oder für diese
+          Art von Parameter nicht hat, wird übergangen, und gesucht wird,
+          als stünde er nicht da:
+          <literal>name:nonsense=brown</literal> und
+          <literal>name:below=brown</literal> sind
+          <literal>name=brown</literal>. Das gilt für Modifikatoren von
+          FHIR, die nicht implementiert sind, zum Beispiel
+          <literal>:text</literal>, und kehrt
+          <literal>gender:not-in=male</literal> in sein Gegenteil um; und
+          es gilt für den Typ hinter einem Referenzparameter:
+          <literal>subject:Practitioner=p1</literal> findet, was auf
+          <literal>Patient/p1</literal> verweist.</para>
+      </listitem>
+      <listitem>
+        <para><literal>:not</literal> wirkt bei String- und
+          Token-Parametern. Bei einem Datum, einer Referenz, einer
+          Quantity, einer URI und <literal>_id</literal> ist es überhaupt
+          keine Bedingung: <literal>birthdate:not=1990</literal> wird mit
+          allem beantwortet. Es nimmt einen einzigen Wert, samt dem
+          Komma: <literal>gender:not=male,female</literal> fragt nach
+          dem, was nicht <quote>male,female</quote> ist, und findet
+          deshalb auch die männlichen Patienten.</para>
+      </listitem>
+      <listitem>
+        <para><literal>:missing</literal> hält jeden Wert außer
+          <literal>true</literal> für <literal>false</literal>:
+          <literal>organization:missing=maybe</literal> findet die
+          Patienten, die eine Organization haben.</para>
+      </listitem>
+      <listitem>
+        <para>Bei einem Datumsparameter ist das Präfix
+          <literal>ap</literal> keine Bedingung und ein Wert, der kein
+          Datum ist, auch nicht: <literal>birthdate=nonsense</literal>
+          wird mit allen Patienten beantwortet, die ein Geburtsdatum
+          haben. <literal>_lastUpdated</literal> lehnt einen solchen Wert
+          mit 400 ab, und dort sind die Präfixe <literal>ap</literal>,
+          <literal>ne</literal>, <literal>sa</literal> und
+          <literal>eb</literal> keine Bedingung.</para>
+      </listitem>
+      <listitem>
+        <para>Datumsangaben werden als Zeitspannen verglichen, und gleich
+          heißt, dass die Zeitspanne der Ressource innerhalb der Zeitspanne
+          des Werts liegt: Ein Patient mit dem Geburtsdatum
+          <literal>2001-07</literal> wird mit
+          <literal>birthdate=2001-07-15</literal> nicht gefunden.</para>
+      </listitem>
+      <listitem>
+        <para>Tokens werden mit Unterscheidung von Groß- und
+          Kleinschreibung verglichen. Ein Code, den der Server als Spalte
+          der Ressource führt – <literal>gender</literal> ist einer –,
+          wird mit dem ganzen Wert verglichen. Deshalb finden
+          <literal>gender=http://hl7.org/fhir/administrative-gender|female</literal>
+          und <literal>gender=|female</literal> nichts, während
+          <literal>gender=female</literal> etwas findet, und
+          <literal>gender:not=</literal> mit einem solchen Wert findet
+          alle.</para>
+      </listitem>
+      <listitem>
+        <para>Bei SQLite wird eine Quantity oder eine Zahl mit etwa 15
+          signifikanten Ziffern verglichen, und eine längere gilt als die
+          Zahl, der sie am nächsten liegt:
+          <literal>value-quantity=120.0000000000000000000000000000000001</literal>
+          findet die Observation mit dem Wert 120. PostgreSQL vergleicht
+          alle Ziffern.</para>
+      </listitem>
+      <listitem>
+        <para>Ein senkrechter Strich vor einem Code bedeutet nicht, dass
+          ein Code ohne System verlangt ist:
+          <literal>identifier=|v</literal> findet den Identifier
+          <literal>v</literal> aus jedem System.</para>
+      </listitem>
+      <listitem>
+        <para>Der Parameter <literal>probability</literal> von
+          RiskAssessment findet nichts: Der Server liest den Wert dafür
+          nicht, und so findet
+          <literal>probability:missing=true</literal> auch die
+          RiskAssessments, die eine Wahrscheinlichkeit haben.</para>
+      </listitem>
+      <listitem>
+        <para><literal>phonetic</literal> sucht nicht nach dem Klang. Es
+          wird wie <literal>name</literal> beantwortet.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Komma trennt immer Alternativen. Ein
+          <literal>\,</literal> gibt es nicht, deshalb lässt sich nach
+          einem Wert mit einem Komma nicht suchen. Im Wert eines
+          zusammengesetzten Parameters trennt ein Komma nichts:
+          <literal>code-value-quantity=8867-4$60,8867-4$72</literal>
+          findet nichts.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Referenz wird nach ihrem Typ und ihrer ID verglichen.
+          Die Basis einer absoluten Adresse wird nicht beachtet:
+          <literal>http://example.org/fhir/Patient/p2</literal> in einer
+          Ressource wird mit <literal>subject=Patient/p2</literal>
+          gefunden, und eine Kette oder ein
+          <literal>_has</literal> behandelt sie so, als führte sie zum
+          Patienten dieses Servers. Nur das <literal>_has</literal> einer
+          bedingten Interaktion lässt eine solche Adresse weg.</para>
+      </listitem>
+      <listitem>
+        <para>Eine ID ohne Typ wird nur mit der ID verglichen, auch dort,
+          wo FHIR dem Parameter einen einzigen Typ gibt:
+          <literal>patient=p3</literal> findet die Observation zu
+          <literal>Group/p3</literal>,
+          <literal>patient=Patient/p3</literal> findet sie nicht.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Kette über einen Namen, der kein Referenzparameter
+          ist, wird nicht abgelehnt; sie findet nichts.</para>
+      </listitem>
+      <listitem>
+        <para>Ein <literal>_has</literal>, das einen Typ oder einen
+          Referenzparameter nennt, den der Server nicht hat, oder das mit
+          einer Kette, einem zusammengesetzten Parameter oder einem
+          weiteren <literal>_has</literal> endet, ist keine Bedingung und
+          wird mit allem beantwortet. Ist es eine Bedingung, nimmt es die
+          IDs von Referenzen auf beliebige Typen: Eine Observation zu
+          <literal>Group/p3</literal> zählt also für
+          <literal>Patient/p3</literal>. Außerdem bewirkt es, dass das
+          eigene <literal>_id</literal> der Anfrage übergangen
+          wird.</para>
+      </listitem>
+      <listitem>
+        <para>Der Wert eines zusammengesetzten Parameters ohne sein
+          <literal>$</literal> ist keine Bedingung:
+          <literal>code-value-quantity=8867-4</literal> wird mit allen
+          Observations beantwortet.</para>
+      </listitem>
+      <listitem>
+        <para><literal>_include=*</literal> und
+          <literal>_revinclude=*</literal> werden übergangen. Der
+          Platzhalter ist
+          <literal>_include=<replaceable>Typ</replaceable>:*</literal>
+          mit dem gesuchten Typ; <literal>_revinclude</literal> hat
+          keinen, und <literal>_revinclude=Observation:*</literal> wird
+          mit 400 abgelehnt, wenn die Suche einen Treffer hat.</para>
+      </listitem>
+      <listitem>
+        <para><literal>_summary=true</literal> kürzt nichts: Geantwortet
+          wird mit der ganzen Ressource, als Teilmenge gekennzeichnet.
+          <literal>_elements</literal> kennt nur die Namen der eigenen
+          Member einer Ressource; <literal>name.family</literal> lässt
+          nur ID und Meta übrig.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Ergebnis hat die Links <literal>self</literal>,
+          <literal>next</literal> und <literal>previous</literal>, keinen
+          zur ersten und keinen zur letzten Seite. Die Gesamtzahl wird
+          immer gezählt, es sei denn, <literal>_total=none</literal>
+          verzichtet darauf; dann hat die Antwort auch keinen Link
+          <literal>next</literal>, sodass ein Client, der den Links
+          folgt, nur die erste Seite sieht. Eine Seite hat höchstens 1000
+          Einträge, gleich, was <literal>_count</literal> sagt.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Kette, ein <literal>_has</literal> und ein
+          zusammengesetzter Parameter sehen höchstens zehntausend
+          Ressourcen an, und zwar die zuletzt geänderten, und nichts weist
+          darauf hin, dass es mehr gab. Bei 10&#160;050 Organizations mit
+          dem Namen Chain fand
+          <literal>organization.name=Chain</literal> den Patienten der
+          ältesten nicht.</para>
+      </listitem>
+      <listitem>
+        <para>Mit SQLite wird eine Suche per POST mit mehr als etwa
+          zwanzigtausend Alternativen eines Parameters mit 503 beantwortet
+          und mit der Meldung, der Datenspeicher sei nicht verfügbar: In
+          einem Lauf für dieses Buch wurden 22&#160;000 beantwortet,
+          23&#160;000 nicht. Die Grenze von PostgreSQL liegt höher
+          (<xref linkend="user-search-databases"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Steht ein Parameter mit <literal>:not</literal> oder
+          <literal>:missing</literal> zweimal da, liest der C#-Server ihn
+          als einen einzigen:
+          <literal>gender:not=male&amp;gender:not=female</literal> lässt
+          hier beide weg und findet dort alle. Auch ein einfaches
+          Kriterium neben einer Kette über denselben Parameter wird dort
+          nicht beachtet. Das zeigte sich, als dieselben Suchen an beide
+          Server gesendet wurden.</para>
+      </listitem>
+      <listitem>
+        <para>Mit SQLite vergleicht die Suche nach einer Zeichenkette nur
+          die Buchstaben von ASCII ohne Unterscheidung von Groß- und
+          Kleinschreibung; jeder andere Buchstabe wird verglichen, wie er
+          geschrieben ist. <literal>name=Özdemir</literal> und
+          <literal>name=ÖZDEMIR</literal> finden Özdemir,
+          <literal>name=özdemir</literal> findet niemanden.</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="user-not-here-bundles">
+    <title>Bundles</title>
+    <para><indexterm><primary>Grenzen</primary><secondary>der Bundles und der erweiterten API</secondary></indexterm>Batches, Transaktionen und die erweiterte API sind das Thema
+      von <xref linkend="user-bundles"/>.</para>
+    <itemizedlist>
+      <listitem>
+        <para>Die Basisadresse nimmt einen Batch, eine Transaktion und ein
+          Searchset an, dessen Ressourcen sie speichert. Ein Dokument, eine
+          Sammlung und Ähnliches werden mit 400 abgelehnt, und weil
+          Bundle kein gespeicherter Typ ist, lassen sie sich nirgends
+          aufbewahren.</para>
+      </listitem>
+      <listitem>
+        <para>Referenzen zwischen den Einträgen werden nicht aufgelöst:
+          Eine Referenz auf die <literal>urn:uuid:</literal>-Adresse eines
+          Eintrags wird gespeichert, wie sie gesendet wurde.</para>
+      </listitem>
+      <listitem>
+        <para>Die Einträge werden in der Reihenfolge ausgeführt, in der
+          sie dastehen, nicht in der, die die Spezifikation für die
+          Methoden festlegt. Steht das Lesen einer Ressource vor dem
+          Schreibvorgang, der sie anlegt, findet es nichts.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Transaktion endet beim ersten Eintrag, der mit einem
+          Fehler beantwortet wird; auch das Lesen von etwas, das es nicht
+          gibt, zählt dazu. Von der Transaktion wird nichts gespeichert,
+          und die Antwort ist 400 mit einem einzigen OperationOutcome, das
+          den gescheiterten Eintrag als Text enthält. Ein Batch läuft weiter
+          und beantwortet jeden Eintrag.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Eintrag kann anlegen, mit einer ID aktualisieren, mit
+          einer ID löschen, lesen oder per GET suchen. Ein Patch wird
+          abgelehnt, ebenso bedingtes Aktualisieren, bedingtes Löschen,
+          eine Historie und das Lesen einer Version. Von den bedingten
+          Interaktionen gibt es nur das Anlegen, mit
+          <literal>ifNoneExist</literal>.</para>
+      </listitem>
+      <listitem>
+        <para>Auch eine Suche per POST ist als Eintrag nicht möglich: Hat
+          ein Eintrag <literal>POST</literal>
+          <literal>Patient/_search?family=Brown</literal> eine Ressource
+          neben sich, legt er diese Ressource an.</para>
+      </listitem>
+      <listitem>
+        <para><literal>ifMatch</literal> eines Eintrags wird nicht
+          beachtet, wenn es die Ressource nicht gibt: Sie wird angelegt,
+          während eine für sich allein gesendete Aktualisierung mit 412
+          beantwortet wird. <literal>ifNoneMatch</literal> wird nicht
+          gelesen.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Suche in einem Eintrag wird mit den ersten zehn
+          Treffern beantwortet, gleich, was <literal>_count</literal>,
+          <literal>_offset</literal> und <literal>_summary</literal>
+          sagen, und liefert nichts mit. Der Link
+          <literal>next</literal> ihrer Antwort führt zum elften
+          Treffer.</para>
+      </listitem>
+      <listitem>
+        <para>Die Einträge der Antwort haben einen Status, bei einem
+          Schreibvorgang eine Adresse, und die Ressource; keine
+          <literal>fullUrl</literal>, kein <literal>etag</literal>, kein
+          <literal>lastModified</literal>.</para>
+      </listitem>
+      <listitem>
+        <para><literal>Prefer</literal> und
+          <literal>X-Provenance</literal> bewirken an der Basisadresse
+          nichts.</para>
+      </listitem>
+      <listitem>
+        <para>Die Autovervollständigung nimmt eine einzige Bedingung: Von
+          mehreren zählt die erste, und die anderen werden übergangen.
+          Für einen Parameter, den der Server als Spalte der Ressource
+          führt, etwa <literal>gender</literal>, und für einen, den der
+          Typ nicht hat, antwortet sie mit einer leeren Liste. Ihre
+          Antwort ist immer JSON.</para>
+      </listitem>
+      <listitem>
+        <para>Das Importieren, ein PUT an
+          <literal><replaceable>Typ</replaceable>/_history/<replaceable>ID</replaceable></literal>,
+          beachtet Typ und ID einer Ressource, nicht aber ihren Inhalt:
+          Ein Code, den eine Aktualisierung ablehnt, wird gespeichert.
+          Version und Zeit, die die Ressource mitbringt, bleiben nicht
+          erhalten; sie bekommt die nächste Version dieses
+          Servers.</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="user-not-here-formats">
+    <title>Formate</title>
+    <para><indexterm><primary>Grenzen</primary><secondary>der Formate</secondary></indexterm>Wie ein Format verlangt wird, steht in
+      <xref linkend="user-overview"/>.</para>
+    <itemizedlist>
+      <listitem>
+        <para>Eine Ressource wird nur in JSON angenommen, ein Bundle
+          ebenso. Der <literal>Content-Type</literal> einer Anfrage wird
+          nicht beachtet: XML wird als ungültiges JSON abgelehnt, und
+          JSON, das als <literal>text/plain</literal> gesendet wurde, wird
+          gespeichert.</para>
+      </listitem>
+      <listitem>
+        <para>Eine 64-Bit-Ganzzahl, etwa die <literal>size</literal> eines
+          Attachments, wird nur als JSON-Zahl angenommen. FHIR schreibt
+          sie als Zeichenkette, <literal>"size":"5"</literal>, und das
+          wird mit 400 abgelehnt.</para>
+      </listitem>
+      <listitem>
+        <para>Das XML, mit dem der Server antwortet, ist nicht das XML der
+          Spezifikation. Eine Ressource in einem Bundle hat kein Element,
+          das ihren Typ nennt, und die <literal>url</literal> einer
+          Extension und die <literal>id</literal> eines Elements sind
+          Kindelemente, keine Attribute. Daten werden in JSON
+          ausgetauscht.</para>
+      </listitem>
+      <listitem>
+        <para>Die Kopfzeile <literal>Accept</literal> wird nach den Namen
+          der Formate durchsucht und nicht gewichtet: Ein
+          <literal>q</literal>-Wert ändert nichts,
+          <literal>application/xml</literal> ist nicht XML, und was der
+          Server nicht kennt, wird in JSON beantwortet, nie mit
+          406.</para>
+      </listitem>
+      <listitem>
+        <para>In einem Medientyp in <literal>_format</literal> muss das
+          Pluszeichen kodiert sein
+          (<literal>application/fhir%2Bxml</literal>), und ein
+          <literal>_format</literal>, das der Server nicht kennt, ergibt
+          JSON, keinen Fehler.</para>
+      </listitem>
+      <listitem>
+        <para>Das JSON, das der Server schreibt, enthält mehr
+          Escape-Sequenzen, als JSON verlangt: Das Pluszeichen einer
+          Zeitzone ist <literal>\u002B</literal>, ein Et-Zeichen
+          <literal>\u0026</literal>, ein Apostroph
+          <literal>\u0027</literal>, und auch ein Buchstabe außerhalb von
+          ASCII steht als seine Nummer da. Ein Parser liest das alles; ein
+          Vergleich des Texts findet nicht, was er sucht.</para>
+      </listitem>
+      <listitem>
+        <para>Die Bytes eines Binarys lassen sich nicht als solche senden:
+          Ein Binary wird als Ressource angelegt, mit seinen Daten in
+          base64. Beim Lesen wird mit den Bytes geantwortet, es sei denn,
+          in der Kopfzeile <literal>Accept</literal> kommt
+          <literal>fhir</literal> vor oder <literal>_format</literal>
+          verlangt JSON oder XML; <literal>Accept:
+          application/json</literal> bekommt also die Bytes.</para>
+      </listitem>
+      <listitem>
+        <para>Das JSON, das XML und die Seite einer Ressource haben ein und
+          dasselbe <literal>ETag</literal>. Hat ein Browser die Seite
+          geöffnet, kann ein Skript, das danach unter derselben Adresse
+          JSON verlangt, die Seite aus dem Cache des Browsers bekommen
+          (<xref linkend="user-pages-html"/>).</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="user-not-here-pages">
+    <title>Die Seiten</title>
+    <para><indexterm><primary>Seiten</primary><secondary>was sie nicht tun</secondary></indexterm>Die Seiten, die der Server neben der API ausliefert, sind das
+      Thema von <xref linkend="user-pages"/>. Was hier steht, wurde
+      beobachtet, indem die Skripte der Seiten außerhalb eines Browsers
+      ausgeführt wurden und dem Server gesendet wurde, was eine
+      Schaltfläche sendet.</para>
+    <itemizedlist>
+      <listitem>
+        <para><guibutton>Delete all</guibutton> (alle löschen) auf der
+          Bundle-Seite löscht nicht nur die angezeigte Seite. Die Schaltfläche
+          sendet ein bedingtes Löschen mit der Adresse der Seite, und das
+          löscht alle Treffer auf allen Seiten des Ergebnisses, nicht nur
+          die angezeigten Zeilen
+          (<xref linkend="user-not-here-rest"/>). Das
+          <literal>total</literal> der Suche sagt, wie viele es sind. Auf
+          einer Seite ohne Kriterium, etwa der Liste eines Typs, lehnt der
+          Server das Löschen ab.</para>
+      </listitem>
+      <listitem>
+        <para><guibutton>Save</guibutton> (speichern) auf der
+          Ressourcenseite sendet das Formular, nicht die Ressource. Die
+          Extensions primitiver Werte (<literal>_birthDate</literal>) und
+          Member, die das Modell nicht kennt, fehlen in der Version, die
+          dabei geschrieben wird, und eine Dezimalzahl verliert die Nullen
+          am Ende: <literal>1.50</literal> wird als
+          <literal>1.5</literal> gespeichert. Bei einigen Typen geht eine
+          ganze Liste von Membern verloren: Eine Aktion im
+          <literal>setup</literal> eines TestScripts wird leer
+          gespeichert. Die Seite weist nicht darauf hin (die Typen nennt
+          <xref linkend="user-pages-editing"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Manche Ressourcen lassen sich von der Seite aus gar nicht
+          speichern: eine mit einem Attachment, das eine
+          <literal>size</literal> hat, ein CodeSystem, das eine
+          <literal>property</literal> definiert, ein Parameters und die
+          übrigen, die <xref linkend="user-pages-editing"/> aufzählt. Die
+          Seite einer StructureDefinition mit einem
+          <literal>differential</literal> ist leer.</para>
+      </listitem>
+      <listitem>
+        <para>Die Wartungsrouten, von denen die meisten die Datenbank schon
+          auf ein einfaches GET hin ändern, verlangen keine Anmeldung
+          (<xref linkend="user-not-here-front"/>). Jede Website, die in
+          einem Browser offen ist, der den Server erreicht, kann eine
+          solche Anfrage senden, und ebenso ein Link in einem Narrativ,
+          dem jemand folgt (<xref linkend="user-pages-care"/>).</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="user-not-here-databases">
+    <title>Die Datenbanken</title>
+    <para><indexterm><primary>Grenzen</primary><secondary>der Datenbanken</secondary></indexterm>Die Datenbanken und ihre Wartung sind das Thema von
+      <xref linkend="user-databases"/>; was eine Verbindungszeichenfolge
+      verlangen darf, steht in <xref linkend="install-databases"/>.</para>
+    <itemizedlist>
+      <listitem>
+        <para>Die Sitzung mit PostgreSQL ist nie verschlüsselt. Eine
+          Verbindungszeichenfolge, die das verlangt
+          (<literal>SSL Mode=Require</literal>), bricht den Start mit
+          Status 2 ab.</para>
+      </listitem>
+      <listitem>
+        <para>Das Zertifikat, das ein SQL Server vorzeigt, wird nie
+          überprüft, und eine Verbindungszeichenfolge, die das verlangt,
+          bricht den Start mit Status 2 ab. Es gibt keine Anmeldung mit
+          einem Windows-Konto und kein Lesen verschlüsselter Spalten. Für
+          dieses Buch wurde kein SQL Server betrieben.</para>
+      </listitem>
+      <listitem>
+        <para>Eine SQLite-Datenbank ist eine einfache Datei, in die der
+          Server schreiben kann: Ein Passwort,
+          <literal>Mode=ReadOnly</literal>,
+          <literal>Mode=Memory</literal> und
+          <literal>:memory:</literal> werden mit Status 2
+          abgelehnt.</para>
+      </listitem>
+      <listitem>
+        <para>Die drei Datenbanken beantworten nicht jede Anfrage gleich.
+          Was eine Suche findet und wie sie sortiert, hängt in vier
+          Punkten von der Datenbank ab; einer davon ist die Groß- und
+          Kleinschreibung eines Buchstabens außerhalb von ASCII
+          (<xref linkend="user-search-databases"/>). Und sind die Daten
+          eines Binarys kein base64, so speichert SQLite sie, wie sie
+          gesendet werden, während PostgreSQL sie mit 400
+          ablehnt.</para>
+      </listitem>
+      <listitem>
+        <para>Solange eine Suchtabelle entfernt ist
+          (<literal>/admin/dropsearch/Patient/family</literal>), werden
+          jede Aktualisierung des Typs, jedes Anlegen mit einem Wert für
+          den Parameter und jede Suche danach mit 503 beantwortet und mit
+          der Meldung, der Datenspeicher sei nicht verfügbar, bis die
+          Tabelle neu angelegt ist. Lesen und andere Suchen funktionieren
+          weiter.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Rollback nimmt die aktuelle Version zurück und keine
+          andere, und auch nicht die einzige, die eine Ressource hat; das
+          wird mit 409 abgelehnt. Er lässt sich nicht rückgängig machen,
+          und er entfernt außerdem, samt ihrer Historie, eine Provenance,
+          die die Ressource als ihr Ziel nennt und nicht früher
+          geschrieben wurde als die zurückgenommene Version.</para>
+      </listitem>
+      <listitem>
+        <para>Ein endgültiges Löschen lässt sich nicht zurücknehmen. Was es
+          entfernt hat, ergibt beim Lesen 404, als hätte es das nie
+          gegeben, und eine Wiederherstellung findet nichts.</para>
+      </listitem>
+      <listitem>
+        <para><literal>/admin/seed</literal> antwortet auch dann, die
+          Anfangsdaten seien geladen, wenn eine Ressource daraus abgelehnt
+          wurde; die Zählung steht in dem, was der Server ausgibt.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Datei mit Anfangsdaten, deren Name auf
+          <literal>.JSON</literal> statt auf <literal>.json</literal>
+          endet, und eine, die ein Batch oder eine Transaktion ist, werden
+          übergangen, ohne dass eine Zeile es meldet
+          (<xref linkend="user-loading-seed"/>). Eine Datei, die sich
+          nicht lesen lässt, wird genannt, aber in der Zählung am Ende
+          fehlt sie: <computeroutput>0 created, 0 updated, 0
+          failed</computeroutput> (0 angelegt, 0 aktualisiert, 0
+          gescheitert).</para>
+      </listitem>
+      <listitem>
+        <para>Die Wartungsrouten sind Anfragen, die jeder auf dem Rechner
+          senden kann (<xref linkend="user-not-here-front"/>), und einige
+          davon wirken auf alle Ressourcen eines Typs auf einmal.</para>
+      </listitem>
+      <listitem>
+        <para>Die Route zum Neuladen der Anfangsdaten entfernt alle
+          Ressourcen des Typs samt ihrer Historie, bevor sie die
+          Anfangsdaten lädt, auch wenn die Anfangsdaten nichts von diesem
+          Typ enthalten oder das, was sie enthalten, abgelehnt wird; eine
+          Wiederherstellung findet danach nichts.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Datenbank, deren Version älter ist als die des Modells,
+          wird ohne eine Meldung bedient, wenn das Modell keinen
+          Upgrade-Schritt für sie hat. Von den Schritten, die ein Modell
+          haben kann, brechen diejenigen, die ein Bundle anwenden oder eine
+          Datenmigration ausführen, den Start mit Status 3 ab (aus dem
+          Code gelesen; <xref
+          linkend="install-updating-steps"/>).</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="user-not-here-clients">
+    <title>Die Clients</title>
+    <para><indexterm><primary>Grenzen</primary><secondary>des Clients</secondary></indexterm>Der Client ist das Thema von
+      <xref linkend="user-clients"/>.</para>
+    <itemizedlist>
+      <listitem>
+        <para>Der Client des Repositorys ist für Programme, die in Scaly
+          geschrieben sind. Der Generator von upstream schreibt einen in
+          C#; der ist Sache von upstream
+          (<xref linkend="dev-upstream"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Der Client spricht HTTP ohne TLS und sendet keine
+          Zugangsdaten, hat eine einzige Verbindung und wiederholt keine
+          Anfrage, die der Server abgelehnt hat, auch keine, die mit 503
+          abgelehnt wurde.</para>
+      </listitem>
+      <listitem>
+        <para>Anlegen, Patch und Bundle werden nicht noch einmal gesendet,
+          wenn die Antwort ausgeblieben ist, und der Client kann nicht
+          wissen, ob die Anfrage ausgeführt wurde:
+          <methodname>FhirClient.may_have_arrived</methodname> sagt, dass
+          es so sein kann, und das Programm muss nachsehen
+          (<xref linkend="user-clients-unanswered"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Er hat keine Typen für Ressourcen: Eine Ressource ist
+          JSON-Text. Er verlangt nur JSON.</para>
+      </listitem>
+      <listitem>
+        <para>Er hat keinen Aufruf für bedingtes Aktualisieren oder
+          Löschen, für eine Suche per POST oder für eine Kopfzeile, die
+          das Programm selbst bestimmt; dafür bleibt
+          <methodname>FhirClient.send</methodname>
+          (<xref linkend="user-clients-not"/>). Ein verkettetes Kriterium
+          hat genau einen Schritt.</para>
+      </listitem>
+      <listitem>
+        <para>Die Zahlenparameter haben keine Funktion und werden mit ihrem
+          Namen hinzugefügt.</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+</appendix>

@@ -16,6 +16,12 @@ define SearchQuery
     var cells: Array[i64]
     var aliases: int
     var sort: Array[u8]
+    ; every parameter is a criterion that must narrow the search: the
+    ; criteria of a conditional interaction are read so (criteria_narrow)
+    var strict: bool
+    ; how many alternatives of a value were passed over (a date that is no
+    ; date, a prefix there is no case for, a token of a bar alone)
+    var skipped: int
 )
 {
     init()
@@ -27,6 +33,8 @@ define SearchQuery
         cells := Array[i64]^this()
         aliases := 0
         sort := Array[u8]^this()
+        strict := false
+        skipped := 0
     }
 }
 
@@ -208,23 +216,56 @@ function readable_number(s: Slice[u8]) returns bool
     at = s.length
 }
 
+; A value as the text of a LIKE pattern that stands for itself: %, _ and
+; (SQL Server) [ would match more than they are, so each has a backslash
+; before it, as the backslash itself has. It is NOT lowered here: the
+; database lowers it, in the statement, with the function that lowers the
+; column (LOWER(column) LIKE LOWER(pattern)). Two functions that lower --
+; this program's and the database's -- agree on the letters of ASCII and
+; differ somewhere beyond them, and where they differ a name is not found
+; by itself: its negation is then true of everybody.
+procedure put_like_text(mutable out: ref[Array[u8]], value: Slice[u8])
+{
+    var i: size_t 0
+    while i < value.length
+    {
+        let c value[i]
+        if c = 37 or c = 95 or c = 91 or c = 92
+            out.add(92 as u8)
+        out.add(c)
+        i := i + 1
+    }
+}
+
+; What stands behind a pattern so that its backslashes escape: nothing on
+; PostgreSQL, where they do unasked, ESCAPE '\' on the others.
+procedure put_like_escape(mutable sql: ref[Array[u8]])
+{
+    if database_in_use() = DATABASE_POSTGRESQL
+        return
+    put_bytes(sql, " ESCAPE '")
+    sql.add(92 as u8)
+    put_bytes(sql, "'")
+}
+
 ; The pattern a column in lower case is compared with: what begins with
-; the value, or (anywhere) what has it within. The value is lowered HERE and
-; handed in whole, as upstream does with .NET's ToLower -- a pattern the
-; database had to make of the parameter would be made anew for every row.
-; (SQLite's own LOWER knows the ASCII letters alone, so there a stored
-; upper-case letter beyond them is never matched.)
+; the value, or (anywhere) what has it within -- handed in as it is
+; written and lowered by the database (put_like_text). SQLite's LOWER
+; knows the letters of ASCII alone: there a letter beyond them is
+; compared as it is written, in the column and in the pattern alike.
 procedure put_like_pattern(mutable q: ref[SearchQuery], joined: bool, value: Slice[u8], anywhere: bool)
 {
     var pattern Array[u8]()
     var whole Array[u8]()
     if anywhere
         whole.add(37 as u8)
-    put_lower_case(&whole, value)
+    put_like_text(&whole, value)
     whole.add(37 as u8)
     cell(&q.text, &q.cells, whole.as_slice())
-    pattern.add(36 as u8)
+    put_bytes(&pattern, "LOWER($")
     put_decimal(&pattern, (q.cells.length / 2) as i64)
+    put_bytes(&pattern, ")")
+    put_like_escape(&pattern)
     if joined
         q.joins.append(pattern.as_slice())
     else
@@ -264,11 +305,29 @@ function comparison(prefix: Slice[u8]) returns Slice[u8]
     ""
 }
 
-; " OR " between the parts of a condition.
+; How many parts of a condition stand side by side before a new group of
+; them begins.
+define PARTS_A_GROUP: int 50
+
+; A condition's parts are alternatives. It opens with two parentheses;
+; " OR " stands between its parts, and after every PARTS_A_GROUP of them a
+; group closes and the next opens: ((a OR b ...) OR (c OR d ...)). A
+; database reads a row of ORs as a tree as deep as the row is long, and
+; SQLite refuses one deeper than a thousand -- or, parsing it on a small
+; stack, ends the process; in groups ten thousand alternatives are a tree
+; two hundred and fifty deep.
+procedure open_condition(mutable q: ref[SearchQuery])
+    put_bytes(&q.wheres, "((")
+
 procedure next_part(mutable q: ref[SearchQuery], mutable parts: ref[int])
 {
     if parts > 0
-        put_bytes(&q.wheres, " OR ")
+    {
+        if parts % PARTS_A_GROUP = 0
+            put_bytes(&q.wheres, ") OR (")
+        else
+            put_bytes(&q.wheres, " OR ")
+    }
     parts := parts + 1
 }
 
@@ -278,7 +337,7 @@ procedure end_condition(mutable q: ref[SearchQuery], parts: int, mark: size_t, b
 {
     if parts > 0
     {
-        q.wheres.add(41 as u8)
+        put_bytes(&q.wheres, "))")
         return
     }
     q.wheres.length := mark
@@ -362,6 +421,7 @@ procedure date_part(mutable q: ref[SearchQuery], alias: int, low: Slice[u8], hig
     ; a prefix upstream has no case for: no condition, and the two
     ; parameters must not stay
     q.cells.length := q.cells.length - 4
+    q.skipped := q.skipped + 1
     true
 }
 
@@ -433,7 +493,7 @@ procedure table_condition(mutable q: ref[SearchQuery], type: Slice[u8], kind: u8
     let mark q.wheres.length
     let before q.conditions
     begin_condition(q)
-    q.wheres.add(40 as u8)
+    open_condition(q)
     var parts 0
     var k: size_t 0
     while or_value(value, k).length > 0
@@ -540,7 +600,11 @@ procedure table_condition(mutable q: ref[SearchQuery], type: Slice[u8], kind: u8
                 }
             }
             case 100
-                date_part(q, alias, "value_low", "value_high", v, false, &parts)
+            {
+                ; (a value that is no date is passed over)
+                if date_part(q, alias, "value_low", "value_high", v, false, &parts) = false
+                    q.skipped := q.skipped + 1
+            }
             case 114
             {
                 next_part(q, &parts)
@@ -620,7 +684,14 @@ procedure token_part(mutable q: ref[SearchQuery], alias: int, value: Slice[u8], 
         system := value.slice_to(bar)
         code := value.slice_from(bar + 1)
         if system.length = 0 and code.length = 0
+        {
+            q.skipped := q.skipped + 1
             return
+        }
+        ; |code asks for a code WITHOUT a system; the condition written
+        ; for it takes a code of any system: more than was asked
+        if system.length = 0
+            q.skipped := q.skipped + 1
     }
     next_part(q, parts)
     put_bytes(&q.wheres, "(")
@@ -684,6 +755,9 @@ procedure quantity_part(mutable q: ref[SearchQuery], alias: int, value: Slice[u8
         system := value.subslice(first + 1, second)
         code := value.slice_from(second + 1)
     }
+    ; (a system without a code is not compared: passed over)
+    if system.length > 0 and code.length = 0
+        q.skipped := q.skipped + 1
     var prefix: Slice[u8] "eq"
     var number value.slice_to(value.length - system.length - code.length - (bars as size_t))
     if has_prefix(number, true)
@@ -769,7 +843,7 @@ procedure inline_condition(mutable q: ref[SearchQuery], alias: int, column: Slic
     let mark q.wheres.length
     let before q.conditions
     begin_condition(q)
-    q.wheres.add(40 as u8)
+    open_condition(q)
     var parts 0
     var k: size_t 0
     while or_value(value, k).length > 0
@@ -793,7 +867,14 @@ procedure inline_condition(mutable q: ref[SearchQuery], alias: int, column: Slic
             {
                 ; upstream's bool.Parse: true or false in any case, else it fails
                 if keyword_is(v, "true") = false and keyword_is(v, "false") = false
+                {
+                    put_bytes(problem, "Invalid value '")
+                    problem.add(v)
+                    put_bytes(problem, "' for boolean search parameter '")
+                    problem.add(name)
+                    put_bytes(problem, "'")
                     return false
+                }
                 next_part(q, &parts)
                 put_operand(&q.wheres, alias, column)
                 put_bytes(&q.wheres, " = ")
@@ -801,6 +882,10 @@ procedure inline_condition(mutable q: ref[SearchQuery], alias: int, column: Slic
             }
             case 116
             {
+                ; (a column keeps a code without its system: a value with
+                ; a bar is compared as it stands and matches nothing)
+                if has_byte(v, 124)
+                    q.skipped := q.skipped + 1
                 next_part(q, &parts)
                 if modifier.equals("contains")
                 {
@@ -856,14 +941,332 @@ procedure search_line(type: Slice[u8], key: Slice[u8]) returns Slice[u8]
     lines.slice_to(0)
 }
 
+; Does s hold the words?
+function holds_words(s: Slice[u8], words: Slice[u8]) returns bool
+{
+    var at: size_t 0
+    while at + words.length <= s.length
+    {
+        if s.subslice(at, at + words.length).equals(words)
+            return true
+        at := at + 1
+    }
+    false
+}
+
+; Does s hold the byte c?
+function has_byte(s: Slice[u8], c: u8) returns bool
+{
+    var i: size_t 0
+    while i < s.length
+    {
+        if s[i] = c
+            return true
+        i := i + 1
+    }
+    false
+}
+
+; Does s hold a control character (below the blank, or DEL)?
+function has_control(s: Slice[u8]) returns bool
+{
+    var i: size_t 0
+    while i < s.length
+    {
+        if s[i] < 32 or s[i] = 127
+            return true
+        i := i + 1
+    }
+    false
+}
+
+; The significant digits of a number or a quantity as a query writes it:
+; behind a prefix of two letters, before a bar or an exponent, from the
+; first digit that is not 0 to the last digit (120.000 has six, 0.00012
+; two).
+function significant_digits(s: Slice[u8]) returns int
+{
+    var i: size_t 0
+    if s.length > 2 and is_letter(s[0]) and is_letter(s[1])
+        i := 2
+    var count 0
+    while i < s.length and s[i] <> 124 and s[i] <> 101 and s[i] <> 69
+    {
+        if s[i] >= 48 and s[i] <= 57 and (count > 0 or s[i] <> 48)
+            count := count + 1
+        i := i + 1
+    }
+    count
+}
+
+; The places a number or a quantity needs when it is written out plainly,
+; on its text as a query writes it (behind a prefix of two letters,
+; before a bar): [sign] I [. F] [e [sign] X] -- the digits of I without
+; its leading zeros and X more, the digits of F and X fewer. An exponent
+; of more than four digits counts as a great many. Not every reader of
+; a number holds what needs more: 1e-30 is 0 to one that keeps 28 places
+; (the C# server's), 1e999 is without bound.
+function decimal_places(s: Slice[u8]) returns i64
+{
+    var i: size_t 0
+    if s.length > 2 and is_letter(s[0]) and is_letter(s[1])
+        i := 2
+    if i < s.length and (s[i] = 43 or s[i] = 45)
+        i := i + 1
+    var whole: i64 0
+    while i < s.length and s[i] >= 48 and s[i] <= 57
+    {
+        if whole > 0 or s[i] <> 48
+            whole := whole + 1
+        i := i + 1
+    }
+    var fraction: i64 0
+    if i < s.length and s[i] = 46
+    {
+        i := i + 1
+        while i < s.length and s[i] >= 48 and s[i] <= 57
+        {
+            fraction := fraction + 1
+            i := i + 1
+        }
+    }
+    var exponent: i64 0
+    if i < s.length and (s[i] = 101 or s[i] = 69)
+    {
+        i := i + 1
+        var negative false
+        if i < s.length and (s[i] = 43 or s[i] = 45)
+        {
+            negative := s[i] = 45
+            i := i + 1
+        }
+        var digits 0
+        while i < s.length and s[i] >= 48 and s[i] <= 57
+        {
+            exponent := exponent * 10 + ((s[i] - 48) as i64)
+            digits := digits + 1
+            if digits > 4
+                return 100000
+            i := i + 1
+        }
+        if negative
+            exponent := 0 - exponent
+    }
+    var places: i64 0
+    if whole + exponent > 0
+        places := whole + exponent
+    if fraction - exponent > 0
+        places := places + fraction - exponent
+    places
+}
+
+; Does a character nobody sees begin at i? The controls U+0080 to U+009F,
+; the soft hyphen, the combining grapheme joiner, the Arabic letter mark,
+; the Hangul and Khmer fillers, the Mongolian variation selectors, the
+; zero-width and the directional marks (U+200B-200F, U+202A-202E,
+; U+2060-206F), U+3164, the variation selectors U+FE00-FE0F, the byte
+; order mark, U+FFA0, U+FFF9-FFFB and the tags U+E0000-E0FFF.
+function unseen_at(s: Slice[u8], i: size_t) returns bool
+{
+    let b s[i]
+    if b < 194 or i + 1 >= s.length
+        return false
+    let c s[i + 1]
+    ; (with them the no-break spaces U+00A0 and U+202F, and the combining
+    ; marks U+0300 to U+036F: a letter and a mark look like the one letter
+    ; a name was stored with, and are not it)
+    if b = 194
+        return (c >= 128 and c <= 160) or c = 173
+    if b = 204
+        return c >= 128 and c <= 191
+    if b = 205
+        return c >= 128 and c <= 175
+    if b = 216
+        return c = 156
+    if b = 243
+        return c = 160
+    if i + 2 >= s.length
+        return false
+    let d s[i + 2]
+    if b = 225
+        return (c = 133 and (d = 159 or d = 160)) or (c = 158 and (d = 180 or d = 181)) or (c = 160 and d >= 139 and d <= 143)
+    if b = 226
+        return (c = 128 and ((d >= 139 and d <= 143) or (d >= 170 and d <= 175))) or (c = 129 and d >= 160 and d <= 175)
+    if b = 227
+        return c = 133 and d = 164
+    if b = 239
+        return (c = 184 and d >= 128 and d <= 143) or (c = 187 and d = 191) or (c = 190 and d = 160) or (c = 191 and d >= 185 and d <= 187)
+    false
+}
+
+function has_unseen(s: Slice[u8]) returns bool
+{
+    var i: size_t 0
+    while i < s.length
+    {
+        if unseen_at(s, i)
+            return true
+        i := i + 1
+    }
+    false
+}
+
+; The length of a blank beyond ASCII that begins at i -- a no-break space,
+; the spaces of U+2000 to U+200A, a line or paragraph separator, U+0085,
+; U+1680, U+202F, U+205F, U+3000 -- or 0. A value that is not something
+; with such a blank around it is true of everything, and nobody sees why.
+function blank_at(s: Slice[u8], i: size_t) returns size_t
+{
+    if i + 1 < s.length and s[i] = 194 and (s[i + 1] = 160 or s[i + 1] = 133)
+        return 2
+    if i + 2 >= s.length
+        return 0
+    if s[i] = 225 and s[i + 1] = 154 and s[i + 2] = 128
+        return 3
+    if s[i] = 226 and s[i + 1] = 128 and ((s[i + 2] >= 128 and s[i + 2] <= 138) or s[i + 2] = 168 or s[i + 2] = 169 or s[i + 2] = 175)
+        return 3
+    if s[i] = 226 and s[i + 1] = 129 and s[i + 2] = 159
+        return 3
+    if s[i] = 227 and s[i + 1] = 128 and s[i + 2] = 128
+        return 3
+    0
+}
+
+function blank_before_end(s: Slice[u8]) returns bool
+{
+    if s.length >= 2 and blank_at(s, s.length - 2) = 2
+        return true
+    s.length >= 3 and blank_at(s, s.length - 3) = 3
+}
+
+; Is the modifier one the builder has a case for?
+function known_modifier(modifier: Slice[u8]) returns bool
+    modifier.length = 0 or modifier.equals("missing") or modifier.equals("not") or modifier.equals("exact") or modifier.equals("contains") or modifier.equals("below") or modifier.equals("above")
+
+; "Criterion '<key>' cannot be applied": false.
+procedure refuse_criterion(key: Slice[u8], mutable problem: ref[Array[u8]]) returns bool
+{
+    put_bytes(problem, "Criterion '")
+    problem.add(key)
+    put_bytes(problem, "' cannot be applied")
+    false
+}
+
 ; One parameter of a search: key (with its modifier) and value. False,
-; with `problem`, when upstream refuses it; false with an empty problem
-; when upstream fails on it.
+; with `problem`, when it is refused; false with an empty problem when
+; upstream fails on it.
+;
+; A search passes over what it finds nothing to do with: an empty value is
+; a filter that was not set, a result parameter is not its business, a
+; chain is the handler's. Read STRICTLY (q.strict: the criteria of a
+; conditional interaction, which decide what is deleted or replaced)
+; NOTHING is passed over: every pair that comes here must leave a
+; condition, or it is refused -- a result parameter, a chain nobody
+; resolved, a modifier there is no case for, a value that is empty or
+; holds an alternative that cannot be read, a parameter that adds nothing.
+; So what comes here strictly is criteria alone: the caller has taken the
+; result parameters of the request away and resolved its chains
+; (Chains.conditional_matches, search_matches).
 procedure add_parameter(mutable q: ref[SearchQuery], type: Slice[u8], whole_key: Slice[u8], value: Slice[u8], mutable problem: ref[Array[u8]]) returns bool
 {
-    if whole_key.equals("_count") or whole_key.equals("_offset") or whole_key.equals("_total") or whole_key.equals("_include") or whole_key.equals("_revinclude") or whole_key.equals("_include:iterate") or whole_key.equals("_revinclude:iterate") or whole_key.equals("_summary") or whole_key.equals("_elements")
-        return true
-    ; chained, reverse chained and composite parameters are the handler's
+    if q.strict = false
+        return apply_parameter(q, type, whole_key, value, problem)
+    if result_parameter(whole_key) or left_to_handler(whole_key)
+        return refuse_criterion(whole_key, problem)
+    var colon: size_t 0
+    while colon < whole_key.length and whole_key[colon] <> 58
+        colon := colon + 1
+    var modifier whole_key.slice_to(0)
+    if colon < whole_key.length
+        modifier := whole_key.slice_from(colon + 1)
+    if known_modifier(modifier) = false
+        return refuse_criterion(whole_key, problem)
+    ; a modifier is taken where the search has a case for it: exact and
+    ; contains on a table of strings, contains on a token, below and
+    ; above on a uri. Anywhere else the search reads the parameter as if
+    ; the modifier were not there (family:below=A is family=A)
+    if modifier.length > 0 and modifier.equals("missing") = false and modifier.equals("not") = false
+    {
+        let key whole_key.slice_to(colon)
+        let line search_line(type, key)
+        if key.equals("_id") or key.equals("_lastUpdated")
+            return refuse_criterion(whole_key, problem)
+        if line.length > 0
+        {
+            var kind line[0]
+            if kind = 105
+                kind := entry(line, 32, 4)[0]
+            var taken false
+            if line[0] = 115
+                taken := modifier.equals("exact") or modifier.equals("contains")
+            if kind = 116
+                taken := modifier.equals("contains")
+            if line[0] = 117
+                taken := modifier.equals("below") or modifier.equals("above")
+            if taken = false
+                return refuse_criterion(whole_key, problem)
+        }
+    }
+    if or_value(value, 0).length = 0
+        return refuse_criterion(whole_key, problem)
+    ; a number of more digits than a column keeps is another number
+    ; there: with SQLite 120.0000000000000000000000000000000001 is 120
+    ; (PostgreSQL's column keeps them; the rule is one for all three)
+    let numbered search_line(type, whole_key.slice_to(colon))
+    if numbered.length > 0 and (numbered[0] = 110 or numbered[0] = 113)
+    {
+        var n: size_t 0
+        while or_value(value, n).length > 0
+        {
+            if significant_digits(or_value(value, n)) > 15 or decimal_places(or_value(value, n)) > 28
+                return refuse_criterion(whole_key, problem)
+            n := n + 1
+        }
+    }
+    ; what no condition reads as it is written: a control character
+    ; (SQLite's LIKE ends a pattern at a NUL), and a backslash -- FHIR's
+    ; escape of a comma, a bar, a dollar, which no reader here undoes
+    if has_control(whole_key) or has_control(value) or has_byte(value, 92)
+        return refuse_criterion(whole_key, problem)
+    ; and a character nobody sees: with it a value is another value than
+    ; the one that is read -- "not <something unseen>male" is true of all
+    if has_unseen(whole_key) or has_unseen(value)
+        return refuse_criterion(whole_key, problem)
+    ; :missing is asked with the word true or false and nothing around
+    ; it; :not takes ONE value, as it is written (its condition reads the
+    ; whole value, a comma and a blank in it too: "none of these" would
+    ; else be "not this one string", which is everything)
+    if modifier.equals("missing") and keyword_is(value, "true") = false and keyword_is(value, "false") = false
+        return refuse_criterion(whole_key, problem)
+    if modifier.equals("not") and (has_byte(value, 44) or trimmed(value).length <> value.length or blank_at(value, 0) > 0 or blank_before_end(value))
+        return refuse_criterion(whole_key, problem)
+    let conditions q.conditions
+    let joins q.joins.length
+    let skipped q.skipped
+    if apply_parameter(q, type, whole_key, value, problem) = false
+    {
+        ; (what fails without a word is refused in the criterion's name,
+        ; and so is a boolean that is neither true nor false: a search
+        ; says which value it could not read)
+        if problem.length = 0 or holds_words(problem.as_slice(), "' for boolean search parameter '")
+        {
+            problem.length := 0
+            refuse_criterion(whole_key, problem)
+        }
+        return false
+    }
+    if q.skipped > skipped
+        return refuse_criterion(whole_key, problem)
+    ; (:missing=false on a search table narrows by its join alone)
+    if q.conditions = conditions and (modifier.equals("missing") and q.joins.length > joins) = false
+        return refuse_criterion(whole_key, problem)
+    true
+}
+
+; Chained, reverse chained and composite parameters are the handler's: it
+; resolves them before the search is built (Chains.search_matches).
+function left_to_handler(whole_key: Slice[u8]) returns bool
+{
     var i: size_t 0
     while i < whole_key.length
     {
@@ -871,14 +1274,36 @@ procedure add_parameter(mutable q: ref[SearchQuery], type: Slice[u8], whole_key:
             return true
         i := i + 1
     }
-    if composite(whole_key) or (whole_key.length >= 5 and whole_key.slice_to(5).equals("_has:"))
-        return true
+    composite(whole_key) or (whole_key.length >= 5 and whole_key.slice_to(5).equals("_has:"))
+}
+
+; Would every criterion among the pairs narrow a search of the type? False
+; with `problem` for the first that would not, or that the search refuses.
+; Nothing is asked of the database: the search is built and thrown away.
+procedure criteria_narrow(type: Slice[u8], text: Slice[u8], cells: Slice[i64], mutable problem: ref[Array[u8]]) returns bool
+{
+    var q SearchQuery()
+    q.strict := true
+    var i: size_t 0
+    while i < pair_count(cells)
+    {
+        if add_parameter(&q, type, pair_key(text, cells, i), pair_value(text, cells, i), problem) = false
+            return false
+        i := i + 1
+    }
+    true
+}
+
+procedure apply_parameter(mutable q: ref[SearchQuery], type: Slice[u8], whole_key: Slice[u8], value: Slice[u8], mutable problem: ref[Array[u8]]) returns bool
+{
     if whole_key.equals("_sort")
     {
         q.sort.length := 0
         q.sort.add(value)
         return true
     }
+    if result_parameter(whole_key) or left_to_handler(whole_key)
+        return true
     var colon: size_t 0
     while colon < whole_key.length and whole_key[colon] <> 58
         colon := colon + 1
@@ -933,7 +1358,16 @@ procedure add_parameter(mutable q: ref[SearchQuery], type: Slice[u8], whole_key:
             if kind <> 98 and kind <> 116
                 return true
             if kind = 98 and keyword_is(trimmed(value), "true") = false and keyword_is(trimmed(value), "false") = false
+            {
+                put_bytes(problem, "Invalid value '")
+                problem.add(value)
+                put_bytes(problem, "' for boolean search parameter '")
+                problem.add(key)
+                put_bytes(problem, "'")
                 return false
+            }
+            if kind = 116 and has_byte(value, 124)
+                q.skipped := q.skipped + 1
             begin_condition(q)
             put_bytes(&q.wheres, "(")
             put_operand(&q.wheres, inline_alias, inline_column)
@@ -965,6 +1399,8 @@ procedure add_parameter(mutable q: ref[SearchQuery], type: Slice[u8], whole_key:
                 bar := bar + 1
             if bar < value.length
             {
+                if bar = 0
+                    q.skipped := q.skipped + 1
                 if bar > 0
                 {
                     put_bytes(&q.joins, " AND ")

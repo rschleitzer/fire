@@ -1,0 +1,757 @@
+<chapter xml:id="user-overview">
+  <title>What the Server Answers</title>
+  <para>This guide is for whoever sends requests to a running fire
+    server: with a program, with <command>curl</command>, with a
+    browser. It takes FHIR's idea for known -- resources, their types,
+    the RESTful interactions, search -- and says what <emphasis>this</emphasis>
+    server does with each: what it answers, in which form, and where it
+    answers something other than the specification leads one to expect.
+    Getting a server to run is the subject of the Installation book
+    (<xref linkend="install-starting"/>).</para>
+  <para>This first chapter is the map: the addresses, the forms of an
+    answer and how one is asked for, the fields of a request and of an
+    answer the server knows, how it says that something went wrong, and
+    what it says about itself. The chapters behind it go into the
+    interactions one by one.</para>
+
+  <section xml:id="user-overview-base">
+    <title>The Base Address</title>
+    <para><indexterm significance="preferred"><primary>base address</primary></indexterm><indexterm><primary><literal>/fire</literal></primary></indexterm>Everything of FHIR is under the path <literal>/fire</literal>.
+      A server that listens on port 5830 of the machine it runs on has
+      the base address</para>
+    <programlisting language="sh">BASE=http://localhost:5830/fire</programlisting>
+    <para>and the examples of this guide write it so. The server speaks
+      HTTP, not HTTPS, and asks nobody who they are: every request that
+      reaches it is carried out. What follows from that for a server
+      others can reach is said in <xref linkend="install-configuring"/>
+      and in <xref linkend="user-not-here"/>.</para>
+    <para><indexterm><primary>resource types</primary></indexterm>Behind the base address comes the name of a resource type,
+      written as FHIR writes it: <literal>Patient</literal>, not
+      <literal>patient</literal>. The server stores the 146 resource
+      types that are active in the model it was generated from; the
+      capability statement (<xref linkend="user-overview-metadata"/>)
+      names them. Bundle, CapabilityStatement, CompartmentDefinition,
+      ConceptMap, OperationDefinition, OperationOutcome and
+      SearchParameter are not among them: the server sends and takes
+      some of these, but it stores none.</para>
+    <para>A path the server does not have is answered with status 404
+      and nothing else -- no OperationOutcome, whatever the path looks
+      like: a type it does not store, the name of a type in other
+      letters, a slash at the end.</para>
+    <programlisting language="sh">curl -i $BASE/Nonsense/1</programlisting>
+    <screen>HTTP/1.1 404 Not Found
+Date: Tue, 29 Dec 2026 12:39:52 GMT
+Content-Length: 0</screen>
+    <para>That is different from an id that is not there, which is the
+      answer of a handler and has a body
+      (<xref linkend="user-overview-errors"/>). A path the server has,
+      asked with a method it does not take there, is status 405 with the
+      methods it takes in the field <literal>Allow</literal>;
+      <literal>OPTIONS</literal> is such a method everywhere:<indexterm><primary>methods of HTTP</primary><secondary><literal>OPTIONS</literal></secondary></indexterm></para>
+    <programlisting language="sh">curl -i $BASE
+curl -i -X OPTIONS $BASE/Patient/1</programlisting>
+    <screen>HTTP/1.1 405 Method Not Allowed
+Date: Tue, 29 Dec 2026 12:39:52 GMT
+Allow: POST
+Content-Length: 0
+
+HTTP/1.1 405 Method Not Allowed
+Date: Tue, 29 Dec 2026 12:39:52 GMT
+Allow: GET, PUT, DELETE, PATCH, POST, HEAD
+Content-Length: 0</screen>
+    <para><indexterm><primary>methods of HTTP</primary><secondary><literal>HEAD</literal></secondary></indexterm><literal>HEAD</literal> is answered wherever
+      <literal>GET</literal> is, with the same head and no body. The
+      requests of this section are
+      <filename>book/examples/user-overview/answers.sh</filename>.</para>
+  </section>
+
+  <section xml:id="user-overview-interactions">
+    <title>The Requests It Answers</title>
+    <para><indexterm significance="preferred"><primary>interactions</primary></indexterm>In the table <replaceable>Type</replaceable> stands for the
+      name of a resource type, <replaceable>id</replaceable> for the id
+      of a resource and <replaceable>n</replaceable> for the number of a
+      version; every path begins with <literal>/fire</literal>.</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="40*"/>
+        <colspec colwidth="38*"/>
+        <colspec colwidth="22*"/>
+        <thead>
+          <row>
+            <entry>Request</entry>
+            <entry>What it does</entry>
+            <entry>Said in</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>GET /metadata</literal></entry>
+            <entry>the capability statement</entry>
+            <entry><xref linkend="user-overview-metadata"/></entry>
+          </row>
+          <row>
+            <entry><literal>POST /<replaceable>Type</replaceable></literal></entry>
+            <entry>create; with <literal>If-None-Exist</literal> only when a search finds nothing</entry>
+            <entry><xref linkend="user-rest"/></entry>
+          </row>
+          <row>
+            <entry><literal>GET /<replaceable>Type</replaceable>/<replaceable>id</replaceable></literal></entry>
+            <entry>read</entry>
+            <entry><xref linkend="user-rest"/></entry>
+          </row>
+          <row>
+            <entry><literal>GET /<replaceable>Type</replaceable>/<replaceable>id</replaceable>/_history/<replaceable>n</replaceable></literal></entry>
+            <entry>read a version</entry>
+            <entry><xref linkend="user-rest"/></entry>
+          </row>
+          <row>
+            <entry><literal>PUT /<replaceable>Type</replaceable>/<replaceable>id</replaceable></literal></entry>
+            <entry>update, or create under that id</entry>
+            <entry><xref linkend="user-rest"/></entry>
+          </row>
+          <row>
+            <entry><literal>PATCH /<replaceable>Type</replaceable>/<replaceable>id</replaceable></literal></entry>
+            <entry>change by a JSON Patch</entry>
+            <entry><xref linkend="user-rest"/></entry>
+          </row>
+          <row>
+            <entry><literal>DELETE /<replaceable>Type</replaceable>/<replaceable>id</replaceable></literal></entry>
+            <entry>delete</entry>
+            <entry><xref linkend="user-rest"/></entry>
+          </row>
+          <row>
+            <entry><literal>PUT /<replaceable>Type</replaceable>?</literal>..., <literal>DELETE /<replaceable>Type</replaceable>?</literal>...</entry>
+            <entry>update and delete what a search finds</entry>
+            <entry><xref linkend="user-rest"/></entry>
+          </row>
+          <row>
+            <entry><literal>GET /<replaceable>Type</replaceable>/<replaceable>id</replaceable>/_history</literal>, <literal>GET /<replaceable>Type</replaceable>/_history</literal>, <literal>GET /_history</literal></entry>
+            <entry>the versions of a resource, of a type, of everything</entry>
+            <entry><xref linkend="user-rest"/></entry>
+          </row>
+          <row>
+            <entry><literal>GET /<replaceable>Type</replaceable>?</literal>..., <literal>POST /<replaceable>Type</replaceable>/_search</literal></entry>
+            <entry>search</entry>
+            <entry><xref linkend="user-search"/></entry>
+          </row>
+          <row>
+            <entry><literal>POST /</literal> (the base address itself)</entry>
+            <entry>a Bundle that is a batch or a transaction</entry>
+            <entry><xref linkend="user-bundles"/></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Beside these the server has requests FHIR does not define --
+      values to complete what somebody types, a deleted resource brought
+      back, a version undone, a version taken in as it comes, the search
+      parameters of a type -- which <xref linkend="user-bundles"/>
+      and <xref linkend="user-search"/> describe, and, outside
+      <literal>/fire</literal>, pages for a browser
+      (<xref linkend="user-pages"/>) and requests for whoever keeps the
+      database (<xref linkend="user-databases"/>).</para>
+    <para>The operations FHIR defines with a dollar sign --
+      <literal>$validate</literal>, <literal>$everything</literal> and
+      the like -- are not there, and there is no interaction on the
+      whole system but the batch, the transaction and the history of
+      everything: no search across types. <xref linkend="user-not-here"/>
+      gathers what is missing.</para>
+  </section>
+
+  <section xml:id="user-overview-formats">
+    <title>Formats</title>
+    <para><indexterm significance="preferred"><primary>forms of an answer</primary></indexterm><indexterm significance="preferred"><primary>JSON</primary></indexterm>The server <emphasis>reads</emphasis> JSON and nothing else. The
+      body of a request is taken as JSON whatever its
+      <literal>Content-Type</literal> says -- the field is not looked
+      at --, and a resource in XML is refused as
+      <literal>Invalid JSON</literal>.</para>
+    <para>It <emphasis>answers</emphasis> in one of three forms: JSON,
+      XML, or a page of HTML that shows the resource in a browser. JSON
+      is what it answers when nothing is asked for. The examples of this
+      section (<filename>book/examples/user-overview/formats.sh</filename>)
+      read a Patient with an extension, an id on its name and a contained
+      resource:</para>
+    <programlisting language="sh">curl -i $BASE/Patient/px</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: Tue, 29 Dec 2026 12:27:27 GMT
+ETag: W/"1"
+Last-Modified: Tue, 29 Dec 2026 12:27:27 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 321
+
+{"resourceType":"Patient","id":"px",
+"extension":[{"url":"http://example.org/ext","valueString":"a \u003C b"}],
+"name":[{"id":"n1","family":"Chalmers"}],"birthDate":"1974-12-25",
+"contained":[{"resourceType":"Organization","id":"o1","name":"Org"}],
+"meta":{"versionId":"1",
+"lastUpdated":"2026-12-29T12:27:27.186\u002B00:00"}}</screen>
+
+    <section xml:id="user-overview-json">
+      <title>JSON as the Server Writes It</title>
+      <para><indexterm><primary>escapes in JSON</primary></indexterm>The JSON has no white space between its parts: a resource is
+        one line (this guide breaks such a line for the page, after a
+        comma). And it is written in ASCII alone. Every character beyond
+        ASCII, and of ASCII the characters
+        <literal>&lt;</literal>, <literal>&gt;</literal>,
+        <literal>&amp;</literal>, <literal>+</literal>,
+        <literal>'</literal>, <literal>`</literal> and a quotation mark
+        inside a text, is written as an escape of JSON:
+        <literal>\u003C</literal> for the less-than sign above,
+        <literal>\u002B</literal> for the plus sign of the time zone in
+        every <literal>lastUpdated</literal>, <literal>M\u00FCller</literal>
+        for a name with an umlaut. This is valid JSON, and a JSON parser
+        gives back the characters that were sent. Whoever looks for a
+        text in an answer without parsing it -- <command>grep</command>
+        for a time, a link with an ampersand cut out by hand -- does not
+        find it as it was sent.</para>
+      <para>The members of a resource come back in the order they were
+        sent in; what the server adds is said in
+        <xref linkend="user-rest"/>.</para>
+    </section>
+
+    <section xml:id="user-overview-asking">
+      <title>Asking for a Form: <literal>_format</literal> and <literal>Accept</literal></title>
+      <para><indexterm significance="preferred"><primary><literal>_format</literal></primary></indexterm><indexterm significance="preferred"><primary><literal>Accept</literal></primary></indexterm>The form of an answer is decided by the parameter
+        <literal>_format</literal> of the address when there is one,
+        else by the field <literal>Accept</literal> of the request:</para>
+      <informaltable>
+        <tgroup cols="3">
+          <colspec colwidth="16*"/>
+          <colspec colwidth="42*"/>
+          <colspec colwidth="42*"/>
+          <thead>
+            <row>
+              <entry>Answer</entry>
+              <entry><literal>_format</literal> is</entry>
+              <entry>else <literal>Accept</literal> contains</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>XML</entry>
+              <entry><literal>xml</literal>, <literal>text/xml</literal>, <literal>application/xml</literal> or <literal>application/fhir+xml</literal></entry>
+              <entry><literal>application/fhir+xml</literal>, and neither of the two below</entry>
+            </row>
+            <row>
+              <entry>HTML</entry>
+              <entry><literal>html</literal> or <literal>text/html</literal></entry>
+              <entry><literal>html</literal>, and none of the three media types of this column</entry>
+            </row>
+            <row>
+              <entry>JSON</entry>
+              <entry>anything else</entry>
+              <entry><literal>application/fhir+json</literal> or <literal>application/json</literal>; or none of all these</entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </informaltable>
+      <programlisting language="sh">curl -i -H 'Accept: application/fhir+xml' $BASE/Patient/px</programlisting>
+      <screen>HTTP/1.1 200 OK
+Date: Tue, 29 Dec 2026 12:27:27 GMT
+ETag: W/"1"
+Last-Modified: Tue, 29 Dec 2026 12:27:27 GMT
+Vary: Accept
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: application/fhir+xml
+Content-Length: 539
+
+&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;Patient xmlns="http://hl7.org/fhir"&gt;
+  &lt;id value="px"/&gt;
+  &lt;extension&gt;
+    &lt;url value="http://example.org/ext"/&gt;
+    &lt;valueString value="a &amp;lt; b"/&gt;
+  &lt;/extension&gt;
+  &lt;name&gt;
+    &lt;id value="n1"/&gt;
+    &lt;family value="Chalmers"/&gt;
+  &lt;/name&gt;
+  &lt;birthDate value="1974-12-25"/&gt;
+  &lt;contained&gt;
+    &lt;Organization&gt;
+      &lt;id value="o1"/&gt;
+      &lt;name value="Org"/&gt;
+    &lt;/Organization&gt;
+  &lt;/contained&gt;
+  &lt;meta&gt;
+    &lt;versionId value="1"/&gt;
+    &lt;lastUpdated value="2026-12-29T12:27:27.186+00:00"/&gt;
+  &lt;/meta&gt;
+&lt;/Patient&gt;</screen>
+      <para>The rules are simple, and simpler than HTTP's:</para>
+      <itemizedlist>
+        <listitem>
+          <para><literal>_format</literal> wins over
+            <literal>Accept</literal>, also when it asks for JSON or
+            names nothing the server knows. Its value is compared
+            without regard to capitals. Two <literal>_format</literal>
+            in one address are JSON.</para>
+        </listitem>
+        <listitem>
+          <para>A plus sign in an address stands for a blank, so the
+            media type in <literal>_format</literal> is written
+            <literal>application/fhir%2Bxml</literal>. With a plus sign
+            it names nothing the server knows, and the answer is
+            JSON:</para>
+          <programlisting language="sh">curl -s -I "$BASE/Patient/px?_format=application/fhir%2Bxml" |
+  grep '^Content-Type'
+curl -s -I "$BASE/Patient/px?_format=application/fhir+xml" |
+  grep '^Content-Type'</programlisting>
+          <screen>Content-Type: application/fhir+xml
+Content-Type: application/fhir+json</screen>
+        </listitem>
+        <listitem>
+          <para><literal>Accept</literal> is searched for the names of
+            the table, in the order JSON, XML, HTML. Weights
+            (<literal>q=</literal>) are not read: a field that names
+            both XML and JSON is answered in JSON whichever it prefers.
+            <literal>application/xml</literal> and
+            <literal>text/xml</literal> in <literal>Accept</literal> are
+            not XML to the server; in <literal>_format</literal> they
+            are.</para>
+        </listitem>
+        <listitem>
+          <para>No request is refused for its form: there is no status
+            406. What the server cannot give is given in JSON.</para>
+        </listitem>
+        <listitem>
+          <para>A <emphasis>search</emphasis> takes
+            <literal>_format</literal> as every other request does, and
+            it is no criterion of the search: the resources found are the
+            same with it and without. It is looked for in the address
+            alone; in the body of a <literal>POST</literal> to
+            <literal>_search</literal> it has no effect.</para>
+        </listitem>
+      </itemizedlist>
+      <para>The form holds for every answer that is a resource: an
+        error as well as what was asked for, a Bundle as well as the
+        capability statement. One read answers something that is no
+        resource: a Binary, read without a wish for FHIR -- neither
+        <literal>json</literal> nor <literal>xml</literal> in
+        <literal>_format</literal>, nor <literal>fhir</literal> in
+        <literal>Accept</literal> --, is answered as its bytes under
+        their own content type
+        (<xref linkend="user-bundles"/>):</para>
+      <programlisting language="sh">curl -s -o /dev/null -X PUT -H 'Content-Type: application/fhir+json' -d \
+  '{"resourceType":"Binary","id":"note","contentType":"text/plain","data":"aGVsbG8="}' \
+  $BASE/Binary/note
+curl -i $BASE/Binary/note</programlisting>
+      <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+ETag: W/"1"
+Last-Modified: &lt;time&gt;
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: text/plain
+Content-Length: 5
+
+hello</screen>
+    </section>
+
+    <section xml:id="user-overview-xml">
+      <title>The XML Is Not FHIR's XML</title>
+      <para><indexterm significance="preferred"><primary>XML</primary></indexterm>The XML the server writes is the JSON turned into elements,
+        member by member in the JSON's order. It is close to the XML of
+        the FHIR specification, and for many resources the same, but it
+        is not that format, and a program that expects FHIR's XML cannot
+        rely on it:</para>
+      <itemizedlist>
+        <listitem>
+          <para>The elements stand in the order of the stored JSON, not
+            in the order the specification gives a type. A Patient
+            stored with its id behind its gender has it there in the
+            XML.</para>
+        </listitem>
+        <listitem>
+          <para>The <literal>url</literal> of an extension and the
+            <literal>id</literal> of an element are child elements
+            (<literal>&lt;url value="..."/&gt;</literal>,
+            <literal>&lt;id value="n1"/&gt;</literal> in the answer
+            above); FHIR's XML has them as attributes.</para>
+        </listitem>
+        <listitem>
+          <para>A resource inside a Bundle has no element that names its
+            type: its members stand directly in
+            <literal>&lt;resource&gt;</literal>. A contained resource
+            has one, as above.</para>
+        </listitem>
+      </itemizedlist>
+      <para>An entry of a search's answer in XML:</para>
+      <programlisting language="sh">curl -s "$BASE/Patient?_id=px&amp;_format=xml"</programlisting>
+      <screen>&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;Bundle xmlns="http://hl7.org/fhir"&gt;
+  &lt;type value="searchset"/&gt;
+  &lt;link&gt;
+    &lt;relation value="self"/&gt;
+    &lt;url value="http://localhost:5830/fire/Patient?_id=px&amp;amp;_format=xml"/&gt;
+  &lt;/link&gt;
+  &lt;total value="1"/&gt;
+  &lt;entry&gt;
+    &lt;fullUrl value="http://localhost:5830/fire/Patient/px"/&gt;
+    &lt;resource&gt;
+      &lt;id value="px"/&gt;
+      &lt;extension&gt;
+...
+    &lt;/resource&gt;
+    &lt;search&gt;
+      &lt;mode value="match"/&gt;
+    &lt;/search&gt;
+  &lt;/entry&gt;
+&lt;/Bundle&gt;</screen>
+      <para>XML is there to be read by people and by tools that take any
+        XML. To exchange resources with other FHIR software, use
+        JSON.</para>
+    </section>
+
+    <section xml:id="user-overview-html">
+      <title>A Page of HTML</title>
+      <para><indexterm significance="preferred"><primary>HTML</primary></indexterm>Asked for HTML -- a browser does, with its
+        <literal>Accept</literal> field --, the server answers a page
+        that carries the JSON in a comment and loads the scripts of the
+        web root that turn it into what is shown:</para>
+      <programlisting language="sh">curl -i -H 'Accept: text/html' $BASE/Patient/px</programlisting>
+      <screen>HTTP/1.1 200 OK
+Date: Tue, 29 Dec 2026 12:27:27 GMT
+ETag: W/"1"
+Last-Modified: Tue, 29 Dec 2026 12:27:27 GMT
+Vary: Accept
+Content-Type: text/html
+Content-Length: 1060
+
+&lt;!DOCTYPE html&gt;
+&lt;html&gt;
+  &lt;head&gt;
+    &lt;title&gt;Patient&lt;/title&gt;
+    &lt;meta http-equiv='Content-Type' content='text/html; charset=UTF-8'/&gt;
+    &lt;script src='/js/Elements.js'&gt;&lt;/script&gt;
+    &lt;script src='/js/Patient.js'&gt;&lt;/script&gt;
+...
+  &lt;/head&gt;
+  &lt;body id='body'&gt;
+    &lt;div id='json'&gt;&lt;!--{"resourceType":"Patient","id":"px",...}--&gt;&lt;/div&gt;
+    &lt;script&gt;buildResource();&lt;/script&gt;
+  &lt;/body&gt;
+&lt;/html&gt;</screen>
+      <para>What these pages show and what can be done in them is the
+        subject of <xref linkend="user-pages"/>. A program has no use
+        for this form; one that sends
+        <literal>Accept: text/html, application/fhir+json</literal> gets
+        JSON.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-overview-headers">
+    <title>The Fields of a Request and of an Answer</title>
+    <para><indexterm significance="preferred"><primary>header fields</primary></indexterm>These are the fields of a request that change what the server
+      does with it. Every other field, beyond what HTTP itself needs to
+      carry the request, is passed over without a word -- among them
+      <literal>Content-Type</literal>,
+      <literal>Authorization</literal>,
+      <literal>If-Modified-Since</literal>.</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="26*"/>
+        <colspec colwidth="74*"/>
+        <thead>
+          <row>
+            <entry>Field of a request</entry>
+            <entry>What the server does with it</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>Accept</literal></entry>
+            <entry>the form of the answer, unless <literal>_format</literal> says it (<xref linkend="user-overview-asking"/>)</entry>
+          </row>
+          <row>
+            <entry><literal>Host</literal><indexterm><primary><literal>Host</literal></primary></indexterm></entry>
+            <entry>the addresses the server writes -- <literal>Location</literal>, the links and every <literal>fullUrl</literal> of a Bundle -- are <literal>http://</literal>, this field, and the path</entry>
+          </row>
+          <row>
+            <entry><literal>If-Match</literal></entry>
+            <entry>an update or a patch is carried out only on the version named</entry>
+          </row>
+          <row>
+            <entry><literal>If-None-Match</literal></entry>
+            <entry>a read is answered with status 304 when the version named is the current one</entry>
+          </row>
+          <row>
+            <entry><literal>If-None-Exist</literal></entry>
+            <entry>a create is carried out only when the search it holds finds nothing</entry>
+          </row>
+          <row>
+            <entry><literal>Prefer</literal></entry>
+            <entry>what a write answers with: <literal>return=minimal</literal>, <literal>return=OperationOutcome</literal></entry>
+          </row>
+          <row>
+            <entry><literal>X-Provenance</literal></entry>
+            <entry>a Provenance stored with a write</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Each of the last five is shown at work in
+      <xref linkend="user-rest"/>. Because the addresses are made of the
+      <literal>Host</literal> field and always begin with
+      <literal>http://</literal>, a server behind a proxy writes the
+      addresses the proxy asked it with, not those the client used,
+      unless the proxy hands the client's <literal>Host</literal>
+      on; and they say <literal>http</literal> also where the client
+      came to the proxy by HTTPS.</para>
+    <para>And these are the fields of an answer:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="26*"/>
+        <colspec colwidth="74*"/>
+        <thead>
+          <row>
+            <entry>Field of an answer</entry>
+            <entry>When, and what it says</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>Content-Type</literal></entry>
+            <entry>with every body: <literal>application/fhir+json</literal>, <literal>application/fhir+xml</literal> or <literal>text/html</literal>, without a character set; with the bytes of a Binary the type it was stored with, or <literal>application/octet-stream</literal> where that is empty or holds a character that is not printable ASCII; with a list of values to complete (<xref linkend="user-bundles"/>), which is no resource, <literal>application/json; charset=utf-8</literal></entry>
+          </row>
+          <row>
+            <entry><literal>Content-Security-Policy</literal>, <literal>X-Content-Type-Options</literal><indexterm><primary><literal>Content-Security-Policy</literal></primary></indexterm><indexterm><primary><literal>X-Content-Type-Options</literal></primary></indexterm></entry>
+            <entry><literal>sandbox</literal> and <literal>nosniff</literal>, with every answer in XML and with the bytes of a Binary: a browser that shows them runs no script they hold and takes them for nothing but the type they say</entry>
+          </row>
+          <row>
+            <entry><literal>Vary</literal></entry>
+            <entry><literal>Accept</literal>, with every body in one of these forms</entry>
+          </row>
+          <row>
+            <entry><literal>ETag</literal><indexterm><primary><literal>ETag</literal></primary></indexterm></entry>
+            <entry>with a resource read or written: its version, as <literal>W/"3"</literal>, the same in all three forms</entry>
+          </row>
+          <row>
+            <entry><literal>Last-Modified</literal><indexterm><primary><literal>Last-Modified</literal></primary></indexterm></entry>
+            <entry>with the same answers: the time of that version, to the second</entry>
+          </row>
+          <row>
+            <entry><literal>Location</literal><indexterm><primary><literal>Location</literal></primary></indexterm></entry>
+            <entry>with status 201: the address of the version that was created; and with the 200 of a conditional create that finds a resource: the address of its version</entry>
+          </row>
+          <row>
+            <entry><literal>Allow</literal></entry>
+            <entry>with status 405 for a method a path does not take: the methods it takes</entry>
+          </row>
+          <row>
+            <entry><literal>Date</literal>, <literal>Content-Length</literal></entry>
+            <entry><literal>Date</literal> always, <literal>Content-Length</literal> with every status but 204; an answer without a body has neither a <literal>Content-Type</literal> nor a <literal>Vary</literal></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+  </section>
+
+  <section xml:id="user-overview-errors">
+    <title>Errors, and the OperationOutcome</title>
+    <para><indexterm significance="preferred"><primary>OperationOutcome</primary></indexterm><indexterm significance="preferred"><primary>errors</primary></indexterm>A request a handler refuses is answered with a status that
+      says so and an OperationOutcome in the body, in the form that was
+      asked for:</para>
+    <programlisting language="sh">curl -i $BASE/Patient/1</programlisting>
+    <screen>HTTP/1.1 404 Not Found
+Date: Tue, 29 Dec 2026 12:39:52 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 121
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"not-found","diagnostics":"Patient/1 not found"}]}</screen>
+    <programlisting language="sh">curl -i -H 'Accept: application/fhir+xml' $BASE/Patient/nobody</programlisting>
+    <screen>HTTP/1.1 404 Not Found
+Date: Tue, 29 Dec 2026 12:27:27 GMT
+Vary: Accept
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: application/fhir+xml
+Content-Length: 239
+
+&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;OperationOutcome xmlns="http://hl7.org/fhir"&gt;
+  &lt;issue&gt;
+    &lt;severity value="error"/&gt;
+    &lt;code value="not-found"/&gt;
+    &lt;diagnostics value="Patient/nobody not found"/&gt;
+  &lt;/issue&gt;
+&lt;/OperationOutcome&gt;</screen>
+    <para>An issue has three members: the <literal>severity</literal>,
+      a <literal>code</literal>, and <literal>diagnostics</literal>, a
+      sentence in English for a person. There is one issue, except where
+      a resource breaks several rules at once: then each is an issue
+      (<xref linkend="user-rest"/>). The codes are not always those of
+      FHIR's list of issue types -- <literal>deleted</literal> and
+      <literal>multiple-matches</literal> are among them --, so a
+      program decides by the status and shows the
+      <literal>diagnostics</literal>.</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="12*"/>
+        <colspec colwidth="26*"/>
+        <colspec colwidth="62*"/>
+        <thead>
+          <row>
+            <entry>Status</entry>
+            <entry>Code of the issue</entry>
+            <entry>When</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>200</entry>
+            <entry>--</entry>
+            <entry>a read, a search, a history, an update, a patch that went well; a batch or a transaction; a conditional create that found its resource there</entry>
+          </row>
+          <row>
+            <entry>201</entry>
+            <entry>--</entry>
+            <entry>a resource was created (by <literal>POST</literal>, or by <literal>PUT</literal> to an id that was not there)</entry>
+          </row>
+          <row>
+            <entry>204</entry>
+            <entry>--</entry>
+            <entry>a delete went well; no body</entry>
+          </row>
+          <row>
+            <entry>304</entry>
+            <entry>--</entry>
+            <entry>a read with <literal>If-None-Match</literal>: the client has the current version; no body</entry>
+          </row>
+          <row>
+            <entry>400<indexterm><primary>status</primary><secondary>400</secondary></indexterm></entry>
+            <entry><literal>invalid</literal>, <literal>structure</literal>, <literal>required</literal></entry>
+            <entry>the request cannot be carried out as it is: no JSON, another type or id than the address says, a resource that is not valid, a search the server does not understand, a conditional request with no criterion or with one that cannot be applied, a patch that cannot be applied. (<literal>required</literal>: a transaction with a resource that lacks a member it must have, and a request for values to complete that names no parameter -- <xref linkend="user-bundles"/>. Two more codes come with this status: <literal>not-supported</literal>, deleted resources of an unknown type to be brought back, and <literal>exception</literal>, a Binary whose data is no base64, with PostgreSQL.)</entry>
+          </row>
+          <row>
+            <entry>404<indexterm><primary>status</primary><secondary>404</secondary></indexterm></entry>
+            <entry><literal>not-found</literal></entry>
+            <entry>no resource of that id, or no such version. (Without a body: no such path.)</entry>
+          </row>
+          <row>
+            <entry>405</entry>
+            <entry><literal>invalid</literal></entry>
+            <entry>a <literal>POST</literal> to the address of a resource. (Without a body, with <literal>Allow</literal>: a method the path does not take.)</entry>
+          </row>
+          <row>
+            <entry>409<indexterm><primary>status</primary><secondary>409</secondary></indexterm></entry>
+            <entry><literal>conflict</literal></entry>
+            <entry>the version <literal>If-Match</literal> names is not the current one; or the only version of a resource is to be rolled back, or a search table made that is there and has rows (<xref linkend="user-databases"/>)</entry>
+          </row>
+          <row>
+            <entry>410<indexterm><primary>status</primary><secondary>410</secondary></indexterm></entry>
+            <entry><literal>deleted</literal></entry>
+            <entry>a read of a resource that was deleted. (Read by an entry of a Bundle, the entry has this status and the code <literal>invalid</literal>.)</entry>
+          </row>
+          <row>
+            <entry>412<indexterm><primary>status</primary><secondary>412</secondary></indexterm></entry>
+            <entry><literal>duplicate</literal>, <literal>multiple-matches</literal>, <literal>conflict</literal></entry>
+            <entry>a conditional create or update whose search finds more than one resource; <literal>conflict</literal>: an update with <literal>If-Match</literal> to an id that is not there</entry>
+          </row>
+          <row>
+            <entry>500<indexterm><primary>status</primary><secondary>500</secondary></indexterm></entry>
+            <entry><literal>exception</literal></entry>
+            <entry><literal>An unexpected internal error occurred.</literal> -- something went wrong inside the server that it has no better answer for</entry>
+          </row>
+          <row>
+            <entry>503<indexterm><primary>status</primary><secondary>503</secondary></indexterm></entry>
+            <entry><literal>transient</literal></entry>
+            <entry>the database did not answer, or refused what the server asked of it: <literal>The data store is currently unavailable. Please retry later.</literal></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>The first line of an answer with the status 409, 410 or 412
+      reads <literal>HTTP/1.1 409 Unknown</literal>: the server has no
+      words for these three numbers. The number is right.</para>
+    <para>Status 503 does not always mean that the database is in
+      trouble: it is also what the server answers to some requests that
+      are wrong in a way only the database notices. Here a patch puts a
+      text that is no date into the <literal>date</literal> of a
+      DocumentReference, a member the server keeps in a column of the
+      database as well; the database is there and well, nothing is
+      changed, and the answer is:</para>
+    <programlisting language="sh">curl -i -X PATCH -d '[{"op":"replace","path":"/date",
+"value":"nonsense"}]' $BASE/DocumentReference/d1</programlisting>
+    <screen>HTTP/1.1 503 Service Unavailable
+Date: Tue, 29 Dec 2026 12:39:52 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 162
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"transient",
+"diagnostics":"The data store is currently unavailable. Please retry later."}]}</screen>
+    <para>When a 503 comes back for a request that never worked, while
+      others are answered, look at the request first.</para>
+  </section>
+
+  <section xml:id="user-overview-metadata">
+    <title>The Capability Statement</title>
+    <para><indexterm significance="preferred"><primary>capability statement</primary></indexterm><indexterm significance="preferred"><primary><uri>/fire/metadata</uri></primary></indexterm><indexterm><primary>CapabilityStatement</primary></indexterm><literal>GET /fire/metadata</literal> answers a
+      CapabilityStatement: what the server says about itself. It is made
+      when the server is generated, out of the model, and is the same
+      text at every request -- about 124 kB of JSON on one line, more
+      than 300 kB as XML. The examples
+      (<filename>book/examples/user-overview/metadata.sh</filename>) cut
+      pieces out of it:</para>
+    <programlisting language="sh">curl -s -I $BASE/metadata
+curl -s $BASE/metadata &gt; statement
+cut -c1-157 statement</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: Tue, 29 Dec 2026 12:28:23 GMT
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 123917
+
+{"resourceType":"CapabilityStatement","status":"active","kind":"instance",
+"fhirVersion":"5.0.0","format":["json","xml"],"rest":[{"mode":"server",
+"resource":[</screen>
+    <para>It says that it describes a running server
+      (<literal>kind</literal>), the version of FHIR, the two formats,
+      and then, under <literal>rest</literal>, one entry for each
+      resource type the server stores:</para>
+    <programlisting language="sh">grep -o '{"type":"[A-Za-z]*","interaction"' statement | wc -l
+grep -o '{"type":"Patient","interaction".*' statement | cut -c1-401</programlisting>
+    <screen>146
+{"type":"Patient","interaction":[{"code":"read"},{"code":"vread"},
+{"code":"update"},{"code":"patch"},{"code":"delete"},{"code":"create"},
+{"code":"search-type"},{"code":"history-instance"},
+{"code":"history-type"}],"versioning":"versioned","conditionalCreate":true,
+"conditionalUpdate":true,"conditionalDelete":"multiple",
+"searchParam":[{"name":"_id","type":"token"},
+{"name":"_lastUpdated","type":"date"}</screen>
+    <para>Every type has the same nine interactions and the same four
+      members about versions and conditions. What differs from type to
+      type is the list <literal>searchParam</literal>: the search
+      parameters the type has, each with its name and its type -- 24 for
+      Patient. This list is the place to look up what can be searched
+      for (<xref linkend="user-search"/>). The statement ends with the
+      three interactions on the whole system:</para>
+    <screen>"interaction":[{"code":"transaction"},{"code":"batch"},
+{"code":"history-system"}]}]}</screen>
+    <para>The statement is short of what a CapabilityStatement can
+      say:</para>
+    <itemizedlist>
+      <listitem>
+        <para>It has no date, no name and nothing about the software or
+          the installation; no operations, no profiles, no
+          security.</para>
+      </listitem>
+      <listitem>
+        <para>Parameters of the request are not looked at: there is one
+          statement, whatever <literal>mode</literal> asks for. Only
+          the form can be chosen, with <literal>_format</literal> or
+          <literal>Accept</literal>.</para>
+      </listitem>
+    </itemizedlist>
+    <para>What it says of a conditional delete,
+      <literal>"conditionalDelete":"multiple"</literal>, is meant: every
+      resource that matches is deleted
+      (<xref linkend="user-rest"/>).</para>
+  </section>
+</chapter>

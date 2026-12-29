@@ -20,16 +20,17 @@ define SqlServerProvider
     ; From a connection string of the form upstream takes
     ; (Microsoft.Data.SqlClient's):
     ; Server=localhost,1433;Database=Fire;User Id=sa;Password=...
-    ; The keywords are read without regard to case (Data Source and
-    ; Initial Catalog say the same as Server and Database); the port stands
-    ; behind a comma and defaults to 1433; `tcp:` before the host is passed
-    ; over. Encrypt is SqlClient's: the session runs inside TLS unless it
-    ; says False, No or Optional (Strict, TDS 8.0, is not there: it is taken
-    ; for True). ★The server's certificate is never verified, whatever
-    ; TrustServerCertificate says -- where SqlClient would refuse a
-    ; certificate it cannot verify, this connects, and says so at the start.
-    procedure parse(page: ref[Page], text: Slice[u8]) returns SqlServerProvider
+    ; The keywords are read without regard to case and blanks (Data Source
+    ; and Initial Catalog say the same as Server and Database); the port
+    ; stands behind a comma and defaults to 1433; `tcp:` before the host is
+    ; passed over. Encrypt is SqlClient's: the session runs inside TLS unless
+    ; it says False, No or Optional.
+    procedure parse(page: ref[Page], connection_string: Slice[u8]) returns SqlServerProvider
     {
+        var buffer Array[u8]()
+        var cells Array[i64]()
+        connection_parts(connection_string, &buffer, &cells)
+        let text buffer.as_slice()
         var host text.slice_to(0)
         var user text.slice_to(0)
         var password text.slice_to(0)
@@ -37,53 +38,125 @@ define SqlServerProvider
         var port 1433
         var encrypt true
         var trusting false
-        var at: size_t 0
-        while at < text.length
+        var i: size_t 0
+        while i < pair_count(cells.as_slice())
         {
-            var end at
-            while end < text.length and text[end] <> 59
-                end := end + 1
-            let part text.subslice(at, end)
-            var eq: size_t 0
-            while eq < part.length and part[eq] <> 61
-                eq := eq + 1
-            if eq < part.length
+            let key pair_key(text, cells.as_slice(), i)
+            var value pair_value(text, cells.as_slice(), i)
+            i := i + 1
+            if SqlServerProvider.names_server(key)
             {
-                let key trimmed(part.slice_to(eq))
-                var value trimmed(part.slice_from(eq + 1))
-                if keyword_is(key, "server") or keyword_is(key, "data source") or keyword_is(key, "address")
-                {
-                    if value.length > 4 and keyword_is(value.slice_to(4), "tcp:")
-                        value := value.slice_from(4)
-                    var comma: size_t 0
-                    while comma < value.length and value[comma] <> 44
-                        comma := comma + 1
-                    host := value.slice_to(comma)
-                    if comma < value.length
-                        port := digits_of(value.slice_from(comma + 1))
-                }
-                if keyword_is(key, "database") or keyword_is(key, "initial catalog")
-                    database := value
-                if keyword_is(key, "user id") or keyword_is(key, "uid") or keyword_is(key, "user")
-                    user := value
-                if keyword_is(key, "password") or keyword_is(key, "pwd")
-                    password := value
-                if keyword_is(key, "encrypt")
-                    encrypt := (keyword_is(value, "false") or keyword_is(value, "no") or keyword_is(value, "optional")) = false
-                if keyword_is(key, "trustservercertificate") or keyword_is(key, "trust server certificate")
-                    trusting := keyword_is(value, "true") or keyword_is(value, "yes")
+                if value.length > 4 and keyword_is(value.slice_to(4), "tcp:")
+                    value := value.slice_from(4)
+                var comma: size_t 0
+                while comma < value.length and value[comma] <> 44
+                    comma := comma + 1
+                host := trimmed(value.slice_to(comma))
+                if comma < value.length
+                    port := port_number(trimmed(value.slice_from(comma + 1)))
             }
-            at := end + 1
+            if SqlServerProvider.names_database(key)
+                database := value
+            if SqlServerProvider.names_user(key)
+                user := value
+            if SqlServerProvider.names_password(key)
+                password := value
+            if connection_keyword(key, "encrypt")
+                encrypt := SqlServerProvider.says_no(value) = false
+            if connection_keyword(key, "trustservercertificate")
+                trusting := SqlServerProvider.says_yes(value)
         }
         SqlServerProvider(
-            String^page(host.data as pointer[const_char], host.length),
+            String^page(host),
             port,
-            String^page(user.data as pointer[const_char], user.length),
-            String^page(password.data as pointer[const_char], password.length),
-            String^page(database.data as pointer[const_char], database.length),
+            String^page(user),
+            String^page(password),
+            String^page(database),
             encrypt,
             trusting
         )
+    }
+
+    ; The names the driver has for one thing.
+    function names_server(key: Slice[u8]) returns bool
+        connection_keyword(key, "server") or connection_keyword(key, "datasource") or connection_keyword(key, "address") or connection_keyword(key, "addr") or connection_keyword(key, "networkaddress")
+
+    function names_database(key: Slice[u8]) returns bool
+        connection_keyword(key, "database") or connection_keyword(key, "initialcatalog")
+
+    function names_user(key: Slice[u8]) returns bool
+        connection_keyword(key, "userid") or connection_keyword(key, "uid") or connection_keyword(key, "user")
+
+    function names_password(key: Slice[u8]) returns bool
+        connection_keyword(key, "password") or connection_keyword(key, "pwd")
+
+    ; The values of Encrypt and TrustServerCertificate.
+    function says_no(value: Slice[u8]) returns bool
+        keyword_is(value, "false") or keyword_is(value, "no") or keyword_is(value, "optional")
+
+    function says_yes(value: Slice[u8]) returns bool
+        keyword_is(value, "true") or keyword_is(value, "yes") or keyword_is(value, "mandatory")
+
+    ; Can the server do what the connection string (its parts) asks? The
+    ; session runs inside TLS, but the certificate of the SQL Server is never
+    ; verified. A string that asks for that in so many words is refused:
+    ; TrustServerCertificate=False in an encrypted session, Encrypt=Strict
+    ; (TDS 8.0, which always verifies), a certificate or a name to verify
+    ; against; so is Column Encryption Setting=Enabled. One that says nothing
+    ; of the certificate is taken, with a line (initialize). A keyword that is
+    ; not read is named.
+    procedure taken(text: Slice[u8], cells: Slice[i64]) returns bool
+    {
+        var encrypted true
+        var trusted true
+        var i: size_t 0
+        while i < pair_count(cells)
+        {
+            let key pair_key(text, cells, i)
+            let value pair_value(text, cells, i)
+            i := i + 1
+            if connection_keyword(key, "encrypt")
+            {
+                encrypted := SqlServerProvider.says_no(value) = false
+                if encrypted = false or SqlServerProvider.says_yes(value)
+                    continue
+                Console.println("The connection string asks for Encrypt=`String(value)`, and this server has True (the session inside TLS, the certificate not verified) and False.")
+                return false
+            }
+            if connection_keyword(key, "trustservercertificate")
+            {
+                trusted := SqlServerProvider.says_yes(value)
+                continue
+            }
+            if (connection_keyword(key, "hostnameincertificate") or connection_keyword(key, "servercertificate")) and value.length > 0
+            {
+                Console.println("The connection string's `String(key)` asks for the SQL Server's certificate to be verified, and this server does not verify it. Leave it out, with TrustServerCertificate=True, to take the certificate as it is.")
+                return false
+            }
+            if connection_keyword(key, "columnencryptionsetting") and keyword_is(value, "enabled")
+            {
+                Console.println("The connection string asks for Column Encryption Setting=Enabled, and this server has no encrypted columns.")
+                return false
+            }
+            if SqlServerProvider.names_server(key)
+            {
+                var comma: size_t 0
+                while comma < value.length and value[comma] <> 44
+                    comma := comma + 1
+                if comma = value.length or port_number(trimmed(value.slice_from(comma + 1))) > 0
+                    continue
+                Console.println("The connection string's Server names no port number behind its comma: `String(value)`")
+                return false
+            }
+            if (SqlServerProvider.names_database(key) or SqlServerProvider.names_user(key) or SqlServerProvider.names_password(key)) = false
+                say_not_read(key)
+        }
+        if encrypted and trusted = false
+        {
+            Console.println("The connection string says TrustServerCertificate=False, and this server does not verify the SQL Server's certificate. TrustServerCertificate=True takes the certificate as it is.")
+            return false
+        }
+        true
     }
 
     ; The work at the server's start, as upstream's Database does it: the
@@ -96,6 +169,8 @@ define SqlServerProvider
         var reason Array[u8]()
         if encrypt and trusting = false
             Console.println("Warning: the SQL Server's certificate is not verified (this server never does; TrustServerCertificate=True says the same).")
+        if encrypt = false and on_loopback(host.as_slice()) = false
+            Console.println("The session with SQL Server at `host` is not encrypted (the connection string says so with Encrypt).")
         ; the database itself, asked of `master`
         var h String(host)
         let first TdsConn.open(h, port, user.as_slice(), password.as_slice(), "master", encrypt, &reason)
@@ -138,10 +213,7 @@ define SqlServerProvider
         var held DbConn(DATABASE_SQLSERVER, null, null, got)
         let ok prepare_schema(&held, software_version)
         if ok = false
-        {
-            let e c.error_message()
-            Console.println("SQL Server refused: `String(e.data as pointer[const_char], e.length)`")
-        }
+            say_refusal(&held, "SQL Server", software_version)
         c.close()
         if ok
             tds_configure(host.as_slice(), port, user.as_slice(), password.as_slice(), database.as_slice(), encrypt)

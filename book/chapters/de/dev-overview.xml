@@ -1,0 +1,777 @@
+<chapter xml:id="dev-overview">
+  <title>Woraus fire besteht</title>
+  <para><indexterm><primary>Quelltext von fire</primary><secondary>seine Teile</secondary></indexterm>Dieses Handbuch ist für alle, die fire ändern: das Modell, eine Regel
+    des Generators, einen Handler des Laufzeitsystems, ein Werkzeug, einen
+    Test. Es sagt, wie jeder Teil gebaut ist, warum er so gebaut ist und was
+    gelten muss, wenn er geändert wird – die Regeln, die in keiner einzelnen
+    Zeile des Codes stehen und die man bricht, wenn man das Naheliegende tut.
+    Dieses Kapitel ist der Einstieg. Es nennt die Teile und sagt, wo sie
+    liegen, folgt dem Weg von den Definitionen von HL7 zum laufenden Server
+    und dem Weg einer einzelnen Anfrage durch diesen Server und sagt, welches
+    Kapitel zu welcher Aufgabe gehört.</para>
+  <para>Das Handbuch beschreibt den Quelltext, wie er im Repository
+    <literal>github.com/rschleitzer/fire</literal> liegt. Was der Server von
+    außen gesehen tut, behandelt das Benutzerhandbuch; was die beiden Server
+    in einer Sekunde leisten und wie das gemessen wird, steht in der Datei
+    <filename>README.md</filename>. Die Kapitel hier verweisen auf beides und
+    wiederholen es nicht.</para>
+
+  <section xml:id="dev-overview-idea">
+    <title>Der Gedanke auf einer Seite</title>
+    <para><indexterm><primary>Entwurf von fire</primary></indexterm>fire ist ein FHIR-R5-Server, den niemand Ressource für Ressource
+      geschrieben hat. FHIR R5 hat rund hundertfünfzig Ressourcentypen, jeden
+      mit seinen Membern, seinen Codelisten und seinen Suchparametern; HL7
+      veröffentlicht sie als Definitionen, die ein Programm lesen kann. fire
+      macht aus diesen Definitionen ein einziges XML-Dokument, <emphasis>das
+      Modell</emphasis>, und aus dem Modell schreibt ein Generator den
+      Server.</para>
+    <para>Es gibt zwei Generatoren und zwei Server. Das Verzeichnis
+      <filename>upstream/</filename> enthält die C#-Seite: einen Generator,
+      der einen C#-Server schreibt, mit Code für jeden Ressourcentyp. Der Rest
+      des Repositorys ist die Scaly-Seite: ein Generator, der ein kleines
+      Scaly-Programm schreibt, und ein von Hand geschriebenes Paket,
+      <emphasis>das Laufzeitsystem</emphasis>, dem dieses Programm das Modell
+      übergibt. Beide Generatoren lesen dasselbe Modell: der Scaly-Generator
+      die Datei, die in <filename>model/</filename> festgehalten ist, der
+      C#-Generator die Datei, die sein eigener Konverter aus denselben
+      Definitionen schreibt (<xref linkend="dev-model"/>).</para>
+    <para>Der Scaly-Server ist dazu gemacht, an die Stelle des C#-Servers zu
+      treten: Er beantwortet dieselben Anfragen mit denselben Bytes und führt
+      dieselben Tabellen mit demselben Inhalt, in PostgreSQL, SQLite und SQL
+      Server, sodass jeder der beiden Server mit einer Datenbank
+      weiterarbeiten kann, die der andere geschrieben hat. Das ist eine
+      strenge Forderung, und sie ist die Methode des ganzen Projekts: Weil die
+      beiden Server Byte für Byte übereinstimmen müssen, lassen sie sich
+      Anfrage für Anfrage vergleichen, und jeder Teil des Scaly-Servers ist
+      durch einen Vergleich mit dem C#-Server gesichert und nicht durch eine
+      Meinung darüber, was FHIR verlangt
+      (<xref linkend="dev-testing"/>).</para>
+    <para>Daraus folgen drei Entscheidungen, und der Rest des Handbuchs
+      handelt von ihren Folgen.</para>
+    <itemizedlist>
+      <listitem>
+        <para><emphasis>Das Modell besteht aus Daten, auch im erzeugten
+          Programm.</emphasis> Der C#-Generator schreibt Code für jeden
+          Ressourcentyp. Der Scaly-Generator schreibt das Modell als einen
+          einzigen langen Text aus Datensätzen und für den Server keine Zeile
+          Code, die eine Ressource kennt
+          (<xref linkend="dev-overview-data-not-code"/>).</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Das Laufzeitsystem bedient jedes Modell, das man ihm
+          übergibt.</emphasis> Es hat einen einzigen Handler für „eine
+          Ressource anlegen“ und nicht einen für jeden Typ; der Typ ist ein
+          Wort im Pfad der Anfrage, und was der Handler über ihn wissen muss,
+          schlägt er im Modell nach
+          (<xref linkend="dev-overview-no-type"/>).</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Was beide Server gleich sagen müssen, steht einmal
+          da.</emphasis> Die Namen der Tabellen und Spalten, das SQL des
+          Schemas, die Skripte und Seiten des Web-Verzeichnisses werden
+          von Dateien des C#-Generators geschrieben, die der Scaly-Generator
+          einbindet und nicht kopiert (<xref linkend="dev-overview-shared"/>).</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="dev-overview-pieces">
+    <title>Die Teile</title>
+    <para><indexterm><primary>Teile des Quelltexts</primary></indexterm>Ein Repository, acht Teile. Einer davon und die Hälfte eines weiteren
+      sind nicht eingecheckt: Der Generator schreibt sie jedes Mal neu
+      (<xref linkend="dev-overview-not-committed"/>).</para>
+    <variablelist>
+      <varlistentry>
+        <term>Das Modell</term>
+        <listitem>
+          <para><indexterm><primary><filename>model/fhir.xml</filename></primary></indexterm><filename>model/fhir.xml</filename>: die Ressourcentypen von
+            FHIR R5 mit ihren Membern, die Datentypen, die Codelisten und die
+            Suchparameter als ein XML-Dokument, das nach
+            <filename>model/fire.dtd</filename> gültig ist. Sein Wurzelelement
+            <tag>fhir</tag> nennt den Namen und die Version; von seinen 154
+            <tag>resource</tag>-Elementen tragen 146
+            <tag class="attribute">active</tag><literal>="true"</literal> und
+            werden bedient, und acht tragen <literal>"model"</literal>: Typen,
+            die das Modell enthält und die der Server nicht speichert
+            (<literal>Resource</literal>, <literal>Bundle</literal>,
+            <literal>OperationOutcome</literal> und fünf weitere). Das Modell
+            wird vom Konverter aus den Definitionen von HL7 erzeugt und dann
+            <emphasis>festgehalten</emphasis>: Es ist eine Datei im
+            Repository, und ein Build braucht weder die Definitionen noch den
+            Konverter. <xref linkend="dev-model"/> beschreibt es.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Der Konverter</term>
+        <listitem>
+          <para><indexterm><primary>Konverter</primary><secondary>unter den Teilen von fire</secondary></indexterm><indexterm><primary><filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename></primary></indexterm><filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename>, ein
+            Scaly-Programm, das vier Dateien der Definitionen von HL7 liest
+            und das Modell schreibt. Es ist der Konverter von upstream
+            (<filename>upstream/tools/fhir-to-xml/Program.cs</filename>),
+            Routine für Routine portiert, und beide sollen dieselbe Datei
+            schreiben. <filename>tools/pin-model.sh</filename> führt ihn aus
+            (<xref linkend="dev-model"/>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Der Generator</term>
+        <listitem>
+          <para><indexterm><primary><filename>codegen/</filename></primary></indexterm><filename>codegen/</filename>: ein DSSSL-Stylesheet,
+            <filename>codegen/scaly.dsl</filename>, mit drei eigenen Dateien
+            in Scheme – <filename>codegen/model.scm</filename> (das Programm
+            und die Datensätze des Modells),
+            <filename>codegen/search.scm</filename> (die Datensätze der
+            Suchtabellen und der Referenzen) und
+            <filename>codegen/client.scm</filename> (die Suchparameter für den
+            Client) – und mit dreizehn Dateien aus
+            <filename>upstream/codegen/</filename>, die es einbindet.
+            Ausgeführt wird es von dazzle, einem DSSSL-Prozessor, mit dem
+            Backend, das Textdateien schreibt.
+            <xref linkend="dev-generator"/> beschreibt ihn.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Das Laufzeitsystem</term>
+        <listitem>
+          <para><indexterm><primary>Laufzeitsystem</primary><secondary>unter den Teilen von fire</secondary></indexterm><indexterm><primary><filename>packages/fhir/</filename></primary></indexterm><filename>packages/fhir/</filename>: das Scaly-Paket
+            <literal>fhir</literal>, von Hand geschrieben. Seine Wurzeldatei
+            <filename>packages/fhir/0.1.0/fhir.scaly</filename> nennt 32
+            Module: die Einstellungen, JSON und XML, das Modell zur Laufzeit,
+            die Validierung, die Handler, die Suche, Bundles, Patches, die
+            Datenbankschicht mit einem Provider für jede der drei Datenbanken,
+            die Upgrade-Schritte und den Server selbst. Es ist alles, was am
+            Server Code ist. <xref linkend="dev-runtime"/>,
+            <xref linkend="dev-interactions"/>,
+            <xref linkend="dev-storage"/> und
+            <xref linkend="dev-search"/> beschreiben es.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Das erzeugte Programm und das Web-Verzeichnis</term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary>erzeugtes Programm</primary></indexterm><indexterm><primary><filename role="made">server/</filename></primary></indexterm><filename role="made">server/</filename>, nicht im Repository. Das
+            Programm <filename role="made">server/fire.scaly</filename> hat
+            rund zwanzig Zeilen (<xref linkend="dev-overview-program"/>);
+            daneben liegen das Modell als Datensätze
+            (<filename role="made">server/fire/Model.scaly</filename>), das
+            SQL des Schemas für die drei Datenbanken
+            (<filename role="made">server/fire/sql/</filename> und noch einmal
+            als Datensätze in
+            <filename role="made">server/fire/Schema.scaly</filename>) und
+            <emphasis>das Web-Verzeichnis</emphasis>
+            <filename role="made">server/wwwroot/</filename>: die Seiten und
+            Skripte, die der Server neben der API ausliefert
+            (<xref linkend="user-pages"/>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Der Client</term>
+        <listitem>
+          <para><indexterm><primary>Client</primary></indexterm><indexterm><primary><filename>packages/fhirclient/</filename></primary></indexterm><filename>packages/fhirclient/</filename>, ein von Hand
+            geschriebenes Paket für Scaly-Programme, die mit dem Server
+            sprechen, und
+            <filename role="made">packages/fireclient/</filename>, das daneben
+            erzeugt wird und nicht im Repository liegt: eine Funktion für
+            jeden Suchparameter der Ressourcen des Modells.
+            <xref linkend="dev-client"/> beschreibt beide.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Die Werkzeuge</term>
+        <listitem>
+          <para><indexterm><primary><filename>tools/</filename></primary></indexterm><filename>tools/</filename>: die beiden Skripte zum Erzeugen
+            (<filename>tools/generate.sh</filename>,
+            <filename>tools/schema.sh</filename>), das Skript, das das Modell
+            neu erzeugt (<filename>tools/pin-model.sh</filename>), und die
+            Skripte, die die beiden Server vergleichen, mit den Anfragen,
+            Schritten und Testvorlagen, die sie verwenden:
+            <filename>tools/measure.sh</filename> mit
+            <filename>tools/turns/</filename>,
+            <filename>tools/variant-test.sh</filename> mit
+            <filename>tools/variants/</filename>,
+            <filename>tools/upgrade-test.sh</filename> mit
+            <filename>tools/upgrade/</filename>,
+            <filename>tools/throughput.sh</filename> mit
+            <filename>tools/throughput/</filename> und das Testprogramm des
+            Clients, <filename>tools/client-test/client-test.scaly</filename>;
+            dazu zwei, die die Scaly-Seite für sich allein sichern:
+            <filename>tools/checks/run.sh</filename> mit den Prüfungen in
+            <filename>tools/checks/</filename> und
+            <filename>tools/pages-test.sh</filename> für die Skripte des
+            Web-Verzeichnisses. <xref linkend="dev-building"/> beschreibt die
+            ersten drei, <xref linkend="dev-testing"/> die übrigen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Upstream</term>
+        <listitem>
+          <para><indexterm><primary>upstream</primary><secondary>unter den Teilen von fire</secondary></indexterm><filename>upstream/</filename>: die C#-Seite, vollständig und für
+            sich. Alles, was C# ist oder C# erzeugt, liegt hier und nirgends
+            sonst: der C#-Generator
+            (<filename>upstream/codegen/</filename>), sein Konverter, die
+            Dokumentation, die sein Server ausliefert, ein Testprojekt und das
+            Skript <filename>upstream/fire.sh</filename>, das all das
+            ausführt. Auch was es schreibt, liegt nicht im Repository
+            (<filename>upstream/.gitignore</filename>). Die C#-Seite hat eine
+            eigene Lizenzdatei, <filename>upstream/LICENSE</filename>.
+            <xref linkend="dev-upstream"/> beschreibt sie.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Daneben gibt es <filename>documentation/fire.xml</filename>, die
+      Dokumentation in DocBook, die der Scaly-Server unter seiner Wurzeladresse
+      ausliefert; <filename>tools/generate.sh</filename> erzeugt ihre Seiten
+      mit dem Stylesheet von upstream und legt sie in das Web-Verzeichnis.
+      Diese Bücher ersetzen sie nicht.</para>
+  </section>
+
+  <section xml:id="dev-overview-layout">
+    <title>Wo was liegt</title>
+    <para><indexterm><primary>Quelltext von fire</primary><secondary>seine Verzeichnisse</secondary></indexterm>Die Verzeichnisse des Repositorys, jeweils mit dem Kapitel, das ihren
+      Inhalt beschreibt. Was mit „erzeugt“ oder „gebaut“ gekennzeichnet ist,
+      schreibt ein Skript; es liegt nicht im Repository.</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="34*"/>
+        <colspec colwidth="44*"/>
+        <colspec colwidth="22*"/>
+        <thead>
+          <row>
+            <entry>Verzeichnis oder Datei</entry>
+            <entry>Was es enthält</entry>
+            <entry>Kapitel</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><filename>README.md</filename></entry>
+            <entry>wofür fire da ist, was die beiden Server in einer Sekunde leisten, wie es erzeugt, gebaut und gemessen wird, die Lizenzen</entry>
+            <entry><xref linkend="dev-change"/></entry>
+          </row>
+          <row>
+            <entry><filename>model/</filename></entry>
+            <entry><filename>model/fhir.xml</filename>, die DTD <filename>model/fire.dtd</filename> und was ein SGML-Parser braucht, um XML zu lesen: <filename>model/catalog</filename>, <filename>model/xml.dcl</filename></entry>
+            <entry><xref linkend="dev-model"/></entry>
+          </row>
+          <row>
+            <entry><filename>codegen/</filename></entry>
+            <entry>der Generator: <filename>codegen/scaly.dsl</filename>, <filename>codegen/model.scm</filename>, <filename>codegen/search.scm</filename>, <filename>codegen/client.scm</filename></entry>
+            <entry><xref linkend="dev-generator"/></entry>
+          </row>
+          <row>
+            <entry><filename>packages/fhir/0.1.0/fhir.scaly</filename></entry>
+            <entry>die Wurzeldatei des Laufzeitsystems: die Pakete, die es braucht, und seine Module</entry>
+            <entry><xref linkend="dev-runtime"/></entry>
+          </row>
+          <row>
+            <entry><filename>packages/fhir/0.1.0/fhir/</filename></entry>
+            <entry>die Module; die Operationen auf der Datenbank in <filename>packages/fhir/0.1.0/fhir/sql/</filename> und ein Verzeichnis für jeden der drei Provider</entry>
+            <entry><xref linkend="dev-runtime"/> bis <xref linkend="dev-search"/></entry>
+          </row>
+          <row>
+            <entry><filename>packages/fhirclient/</filename></entry>
+            <entry>das Client-Paket</entry>
+            <entry><xref linkend="dev-client"/></entry>
+          </row>
+          <row>
+            <entry><filename role="made">packages/fireclient/</filename></entry>
+            <entry>erzeugt: die Suchparameter für den Client</entry>
+            <entry><xref linkend="dev-client"/></entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/fire.scaly</filename></entry>
+            <entry>erzeugt: das Programm</entry>
+            <entry>dieses Kapitel</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/fire/</filename></entry>
+            <entry>erzeugt: <filename role="made">Model.scaly</filename>, <filename role="made">Schema.scaly</filename> und die Skripte in <filename role="made">sql/</filename></entry>
+            <entry><xref linkend="dev-generator"/></entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/wwwroot/</filename></entry>
+            <entry>erzeugt: das Web-Verzeichnis</entry>
+            <entry><xref linkend="dev-generator"/>, <xref linkend="user-pages"/></entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/build/</filename></entry>
+            <entry>gebaut: die ausführbaren Dateien</entry>
+            <entry><xref linkend="dev-building"/></entry>
+          </row>
+          <row>
+            <entry><filename>documentation/</filename></entry>
+            <entry>die Dokumentation, die der Server ausliefert, und ihr Katalog</entry>
+            <entry><xref linkend="dev-upstream"/></entry>
+          </row>
+          <row>
+            <entry><filename>tools/generate.sh</filename>, <filename>tools/schema.sh</filename>, <filename>tools/pin-model.sh</filename></entry>
+            <entry>erzeugen; das Modell neu erzeugen</entry>
+            <entry><xref linkend="dev-building"/>, <xref linkend="dev-model"/></entry>
+          </row>
+          <row>
+            <entry><filename>tools/fhir-to-xml/</filename></entry>
+            <entry>der Konverter</entry>
+            <entry><xref linkend="dev-model"/></entry>
+          </row>
+          <row>
+            <entry><filename>tools/measure.sh</filename>, <filename>tools/turns/</filename></entry>
+            <entry>die beiden Server nebeneinander: die Blackbox-Suite, der Wechsellauf auf einer gemeinsamen Datenbank, der Test des Clients</entry>
+            <entry><xref linkend="dev-testing"/></entry>
+          </row>
+          <row>
+            <entry><filename>tools/variant-test.sh</filename>, <filename>tools/variants/</filename>; <filename>tools/upgrade-test.sh</filename>, <filename>tools/upgrade/</filename></entry>
+            <entry>derselbe Vergleich für ein geändertes Modell und für eine Datenbank, die durch Upgrade-Schritte angehoben wurde</entry>
+            <entry><xref linkend="dev-testing"/></entry>
+          </row>
+          <row>
+            <entry><filename>tools/checks/</filename>; <filename>tools/pages-test.sh</filename>, <filename>tools/pages-test/</filename></entry>
+            <entry>was der Scaly-Server für sich allein einhalten muss, ein Skript je Thema; die Skripte des Web-Verzeichnisses, mit bösartigen Werten ausgeführt</entry>
+            <entry><xref linkend="dev-testing"/></entry>
+          </row>
+          <row>
+            <entry><filename>tools/throughput.sh</filename>, <filename>tools/throughput/</filename></entry>
+            <entry>beide Server unter Last: die Tabelle im README</entry>
+            <entry><xref linkend="user-measuring"/></entry>
+          </row>
+          <row>
+            <entry><filename>tools/client-test/</filename></entry>
+            <entry>das Testprogramm des Clients</entry>
+            <entry><xref linkend="dev-client"/></entry>
+          </row>
+          <row>
+            <entry><filename>upstream/</filename></entry>
+            <entry>die C#-Seite</entry>
+            <entry><xref linkend="dev-upstream"/></entry>
+          </row>
+          <row>
+            <entry><filename>book/</filename></entry>
+            <entry>diese Bücher</entry>
+            <entry><xref linkend="dev-books"/></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Außerhalb von <filename>upstream/</filename>, wo das Testprojekt des
+      C#-Servers liegt, gibt es auf der obersten Ebene des Quellbaums kein
+      Verzeichnis mit Tests. Gesichert ist fire durch den Vergleich der beiden
+      Server und daneben durch die Prüfungen dessen, was der Scaly-Server für
+      sich allein einhalten muss; die Skripte und Daten für beides liegen bei
+      den Werkzeugen.</para>
+  </section>
+
+  <section xml:id="dev-overview-way">
+    <title>Von den Definitionen von HL7 zum laufenden Server</title>
+    <para><indexterm><primary>Erzeugen</primary><secondary>der Weg von den Definitionen zum Server</secondary></indexterm>Fünf Schritte. Der erste ist selten nötig, nur wenn sich das Modell
+      ändern soll; die anderen gehören zu jedem Build.</para>
+    <orderedlist>
+      <listitem>
+        <para><emphasis>Aus den Definitionen wird das Modell.</emphasis>
+          <filename>tools/pin-model.sh</filename> lässt die Definitionen von
+          HL7 holen, baut den Konverter und lässt ihn
+          <filename>model/fhir.xml</filename> schreiben. Das Ergebnis kommt in
+          einen Commit. Von hier an liest nichts mehr die Definitionen.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Der Generator liest das Modell.</emphasis>
+          <filename>tools/generate.sh</filename> lässt dazzle das Modell mit
+          <filename>codegen/scaly.dsl</filename> verarbeiten. Die Regel
+          für das Wurzelelement des Modells legt die Verzeichnisse an und
+          schreibt die Dateien: die Parameter des Clients, das Programm,
+          <filename role="made">Model.scaly</filename>, die neun SQL-Skripte,
+          die Skripte des Web-Verzeichnisses und eine Seite für jede aktive
+          Ressource.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Dokumentation und Schema folgen.</emphasis> Dasselbe
+          Skript lässt dazzle ein zweites Mal laufen, um
+          <filename>documentation/fire.xml</filename> mit dem Stylesheet von
+          upstream zu verarbeiten, kopiert die Stilvorlagen und Bilder von
+          upstream in das Web-Verzeichnis und ruft
+          <filename>tools/schema.sh</filename> auf, das die SQL-Skripte
+          in Datensätze verpackt:
+          <filename role="made">Schema.scaly</filename>.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Das Programm wird gebaut.</emphasis>
+          <command>scaly build</command> kompiliert
+          <filename role="made">server/fire.scaly</filename> mit seinen beiden
+          Modulen, linkt es mit dem Paket <literal>fhir</literal> und den
+          Paketen der Scaly-Installation und schreibt eine einzige ausführbare
+          Datei (<xref linkend="dev-building"/>).</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Der Server startet.</emphasis> Das Programm schreibt
+          den Text des Modells in ein Array und übergibt es an
+          <function>serve_model</function>
+          (<filename>packages/fhir/0.1.0/fhir/Server.scaly</filename>). Diese
+          Prozedur erfasst, wo im Text was liegt
+          (<function>model_install</function>), liest die Einstellungen aus
+          der Umgebung und lehnt ab, was sie nicht annehmen kann
+          (<function>settings_taken</function>), fragt, ob der Port frei ist,
+          erzeugt den Provider der genannten Datenbank, lässt ihn die
+          Verbindung zur Datenbank aufnehmen und das Schema anlegen, wenn es
+          noch keins gibt (<function>initialize</function>), führt die
+          Upgrade-Schritte aus, die der Datenbank noch fehlen
+          (<function>upgrade_database</function>), lädt Anfangsdaten
+          in eine Datenbank, die sie gerade angelegt hat
+          (<function>seed_load</function>), legt die Routen an und lauscht.
+          Bekommt das Programm SIGINT oder SIGTERM, so beendet es sich
+          geordnet.</para>
+      </listitem>
+    </orderedlist>
+    <para>Bei einem ersten Start mit einer leeren SQLite-Datei, hier mit Port
+      5880, gibt der Server drei Zeilen aus und beantwortet dann Anfragen; die
+      vierte ist seine Antwort auf SIGTERM:</para>
+    <screen>Creating database schema...
+Database initialized at version 5.0.0.
+Now listening on: http://localhost:5880
+Application is shutting down...</screen>
+    <para>Die Version ist die des Modells: das Attribut
+      <tag class="attribute">version</tag> seines Wurzelelements. Die ersten
+      beiden Zeilen sind Wort für Wort die, die der Generator von upstream den
+      C#-Server in denselben Augenblicken ausgeben lässt
+      (<filename>upstream/codegen/boilerplate.scm</filename>).</para>
+  </section>
+
+  <section xml:id="dev-overview-program">
+    <title>Das erzeugte Programm</title>
+    <para><indexterm><primary><filename role="made">server/fire.scaly</filename></primary></indexterm><indexterm><primary><function>serve_model</function></primary></indexterm>Das ist die ganze Datei
+      <filename role="made">server/fire.scaly</filename> bis auf den Kommentar
+      an ihrem Kopf:</para>
+    <programlisting language="scaly">package scaly 0.2.0
+package pg 0.2.0
+package fhir 0.1.0
+
+define fire
+{
+    module Model
+    module Schema
+}
+
+procedure main(argc: int, argv: pointer[pointer[const_char]]) returns int mutable pg_pool, sqlite_thread, tds_pool
+{
+    var text Array[u8]()
+    model_write(&amp;text)
+    schema_write(&amp;text)
+    serve_model(text.as_slice())
+}</programlisting>
+    <para>Die drei Zeilen mit <literal>package</literal> nennen, was das
+      Programm verwendet: die Standardbibliothek, das Paket für die Verbindung
+      zu PostgreSQL und das Laufzeitsystem. Die beiden Module sind die beiden
+      erzeugten Dateien in <filename role="made">server/fire/</filename>.
+      <function>model_write</function> und <function>schema_write</function>
+      sind ihre Prozeduren, eine in jedem Modul, und beide bestehen nur aus
+      einer Folge von Aufrufen <literal>record(out, "...")</literal>, die
+      jeweils ein Stück Text anhängen. Der Name <literal>fire</literal> – der Datei,
+      des Verzeichnisses, der Route <literal>/fire</literal>, mit der jede
+      Adresse der API beginnt – kommt aus dem Modell: Er ist das Attribut
+      <tag class="attribute">name</tag> seines Wurzelelements, in
+      Kleinbuchstaben.</para>
+    <para><indexterm significance="preferred"><primary>Datensätze des Modells</primary></indexterm>Ein <emphasis>Datensatz</emphasis> beginnt mit einer Zeile
+      <literal>@@</literal><replaceable>Art</replaceable><literal>:</literal><replaceable>Schlüssel</replaceable>
+      und enthält die Zeilen bis zur nächsten Zeile dieser Form. Die Art ist
+      ein einzelnes Zeichen, darunter <literal>T</literal> für die Member
+      eines Typs, <literal>C</literal> für die Werte einer Codeliste,
+      <literal>S</literal> für die Suchtabellen eines Ressourcentyps und
+      <literal>=</literal> für das, was es nur einmal gibt – die Liste der
+      Typen, die der Server speichert, die Route, die Version, das
+      CapabilityStatement, wie es in der Antwort steht, und jedes Skript des
+      Schemas unter einem Schlüssel wie
+      <literal>postgresql.schema</literal>. Der Kopf von
+      <filename role="made">Model.scaly</filename> führt alle Arten auf und
+      sagt, was ein Datensatz jeder Art enthält; was eine Zeile davon enthält,
+      sagen die Kommentare in <filename>codegen/model.scm</filename> und
+      <filename>codegen/search.scm</filename>. Sind im Modell alle Ressourcen
+      aktiv, so ergeben die Datensätze des Modells eine Datei von zwei
+      Megabyte und die des Schemas eine von vier.</para>
+    <para><indexterm><primary><function>model_install</function></primary></indexterm><indexterm><primary><function>model_value</function></primary></indexterm>Beim Start durchläuft <function>model_install</function>
+      (<filename>packages/fhir/0.1.0/fhir/Tables.scaly</filename>) den Text
+      und merkt sich für jeden Datensatz, wo sein Schlüssel und sein Wert
+      liegen. Von da an fragt das Laufzeitsystem nach Art und Schlüssel: mit
+      <function>model_value</function> und mit den Prozeduren, die nach dem
+      benannt sind, wonach sie fragen (<function>model_types</function>,
+      <function>model_type</function>, <function>model_codes</function>,
+      <function>model_searches</function>,
+      <function>model_route</function>). Der Text wird nicht kopiert; die
+      Threads, die Anfragen beantworten, lesen alle dieselben Bytes.</para>
+  </section>
+
+  <section xml:id="dev-overview-request">
+    <title>Der Weg einer Anfrage</title>
+    <para><indexterm><primary>Anfrage, ihr Weg durch das Laufzeitsystem</primary></indexterm>Ein Client sendet <literal>POST /fire/Patient</literal> mit einem
+      Patienten in JSON. Was dann geschieht, Teil für Teil; jeder Teil hat
+      sein Kapitel.</para>
+    <orderedlist>
+      <listitem>
+        <para><emphasis>Zuerst kommt die Datei.</emphasis> Wenn das
+          Web-Verzeichnis beim Start da war, geht jede Anfrage vor den Routen
+          durch <function>web_file</function>
+          (<filename>packages/fhir/0.1.0/fhir/Files.scaly</filename>). Diese
+          Prozedur beantwortet GET und HEAD, wenn es die verlangte Datei
+          gibt, und lässt alles andere weitergehen – sofort alles, was weder
+          GET noch HEAD ist, und alles, was mit der Route des Modells
+          beginnt.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Die Route wurde aus dem Modell gebildet.</emphasis>
+          Beim Start ist <function>add_resource_routes</function>
+          (<filename>packages/fhir/0.1.0/fhir/Handlers.scaly</filename>) die
+          Typen durchgegangen, die das Modell nennt, und hat für jeden
+          dieselben Handler unter Mustern eingetragen, die
+          <function>pattern</function> baut:
+          <literal>/fire/Patient</literal>,
+          <literal>/fire/Patient/{id}</literal>,
+          <literal>/fire/Patient/{id}/_history/{vid}</literal> und so weiter.
+          Der Handler dieser Anfrage ist <function>resource_post</function> –
+          dieselbe Prozedur für jeden Typ.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Der Handler liest den Typ aus dem Pfad.</emphasis>
+          <function>type_of</function> schneidet das Wort hinter der Route aus
+          dem Pfad heraus. Der Rumpf wird als JSON geparst; ein
+          <literal>resourceType</literal>, der nicht mit dem Typ im Pfad
+          übereinstimmt, wird abgelehnt.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Das Modell sagt, ob die Ressource annehmbar
+          ist.</emphasis> <function>acceptable</function>
+          (<filename>packages/fhir/0.1.0/fhir/Validator.scaly</filename>)
+          arbeitet nach dem Datensatz des Typs, der für jeden seiner Member
+          eine Zeile hat. Was die Prozedur ablehnt, meldet sie als
+          OperationOutcome (<xref linkend="dev-interactions"/>).</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Das Repository des Laufzeitsystems
+          schreibt.</emphasis> <function>resource_create</function>
+          (<filename>packages/fhir/0.1.0/fhir/Repository.scaly</filename>)
+          ruft <function>sql_create</function>
+          (<filename>packages/fhir/0.1.0/fhir/sql/ResourceRepository.scaly</filename>)
+          auf, das für die drei Datenbanken nur einmal geschrieben ist: Seine
+          Anweisungen entstehen aus dem Namen des Typs und den Spalten, die
+          das Modell dem Typ gibt, und die Verbindung, über die es spricht
+          (<filename>packages/fhir/0.1.0/fhir/Db.scaly</filename>), weiß,
+          welche Datenbank es ist. Ein Schreibvorgang ist eine einzige
+          Transaktion (<xref linkend="dev-storage"/>,
+          <xref linkend="dev-search"/>).</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Die Antwort besteht aus den gespeicherten
+          Bytes.</emphasis> Der Handler gibt den Status an und mit
+          <function>version_fields</function> die Kopfzeilen
+          <literal>Location</literal>, <literal>ETag</literal> und
+          <literal>Last-Modified</literal>; <function>send_stored</function>
+          sieht nach, welche Rückgabe die Anfrage bevorzugt, und
+          <function>send_resource</function>
+          (<filename>packages/fhir/0.1.0/fhir/FhirResult.scaly</filename>)
+          sendet die Ressource in der Form, die laut
+          <function>answer_format</function> verlangt ist: JSON, XML oder HTML
+          (<xref linkend="dev-runtime"/>).</para>
+      </listitem>
+    </orderedlist>
+    <para>Nichts auf diesem Weg wurde für <literal>Patient</literal> erzeugt.
+      Eine Suche geht denselben Weg mit anderen Namen
+      (<function>resource_search_get</function>, die Module aus
+      <xref linkend="dev-search"/>); ein Bundle, das an die Route selbst
+      gesendet wird, kommt bei <function>bundle_post</function> an.</para>
+  </section>
+
+  <section xml:id="dev-overview-where">
+    <title>Wohin mit einer Aufgabe</title>
+    <para><indexterm><primary>Quelltext von fire</primary><secondary>wo man mit einer Aufgabe anfängt</secondary></indexterm>Beginnen Sie mit <xref linkend="dev-building"/> und
+      <xref linkend="dev-testing"/>, dann <xref linkend="dev-change"/>; dort
+      steht für jede Art von Änderung, was erzeugt, gebaut und verglichen
+      wird. Danach:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="48*"/>
+        <colspec colwidth="52*"/>
+        <thead>
+          <row>
+            <entry>Die Aufgabe</entry>
+            <entry>Lesen Sie</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>Eine Ressource soll bedient werden oder nicht mehr; ein Typ soll keine Historie führen</entry>
+            <entry><xref linkend="dev-model"/></entry>
+          </row>
+          <row>
+            <entry>Das Modell soll anderen Definitionen folgen, oder der Konverter schreibt etwas Falsches</entry>
+            <entry><xref linkend="dev-model"/></entry>
+          </row>
+          <row>
+            <entry>Einem Datensatz des Modells fehlt etwas, das das Laufzeitsystem braucht, oder es wird eine neue Art von Datensatz gebraucht</entry>
+            <entry><xref linkend="dev-generator"/>, dann das Modul, das ihn liest</entry>
+          </row>
+          <row>
+            <entry>Eine Tabelle, eine Spalte, ein Index oder eine Seite des Web-Verzeichnisses soll sich ändern</entry>
+            <entry><xref linkend="dev-upstream"/> (es ist eine gemeinsame Datei), <xref linkend="dev-generator"/></entry>
+          </row>
+          <row>
+            <entry>Eine Antwort weicht von der des C#-Servers ab: ein Status, eine Kopfzeile, ein Byte des Rumpfs</entry>
+            <entry><xref linkend="dev-testing"/> für den Vergleich, der die Abweichung zeigt, <xref linkend="dev-runtime"/> für Formate und Kopfzeilen, <xref linkend="dev-interactions"/> für das, was abgelehnt wird</entry>
+          </row>
+          <row>
+            <entry>Eine Suche findet zu viel oder zu wenig oder sortiert anders</entry>
+            <entry><xref linkend="dev-search"/></entry>
+          </row>
+          <row>
+            <entry>Eine Zeile, die einer der beiden Server schreibt, weicht ab; eine Anweisung soll sich ändern; eine Datenbank verhält sich anders als die beiden anderen</entry>
+            <entry><xref linkend="dev-storage"/></entry>
+          </row>
+          <row>
+            <entry>Batch und Transaktion, Patch, Binary, die Historie des Systems, das Laden der Anfangsdaten, die Anfragen zur Wartung</entry>
+            <entry><xref linkend="dev-interactions"/></entry>
+          </row>
+          <row>
+            <entry>Eine Einstellung, eine Route, wie der Server startet und endet</entry>
+            <entry><xref linkend="dev-runtime"/></entry>
+          </row>
+          <row>
+            <entry>Der C#-Server tut etwas, was er nicht soll</entry>
+            <entry><xref linkend="dev-upstream"/></entry>
+          </row>
+          <row>
+            <entry>Dem Client fehlt eine Anfrage oder eine Art von Kriterium</entry>
+            <entry><xref linkend="dev-client"/></entry>
+          </row>
+          <row>
+            <entry>Ein Messwert in der Tabelle des README soll noch einmal gemessen werden</entry>
+            <entry><xref linkend="user-measuring"/></entry>
+          </row>
+          <row>
+            <entry>Ein Kapitel dieser Bücher ist falsch</entry>
+            <entry><xref linkend="dev-books"/></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+  </section>
+
+  <section xml:id="dev-overview-must">
+    <title>Was gelten muss</title>
+
+    <section xml:id="dev-overview-no-type">
+      <title>Das Laufzeitsystem kennt keinen Ressourcentyp des Modells</title>
+      <para><indexterm><primary>Laufzeitsystem</primary><secondary>kennt keinen Ressourcentyp</secondary></indexterm>Keine Datei in <filename>packages/fhir/</filename> hat eine
+        Prozedur, eine Anweisung oder einen Zweig für
+        <literal>Patient</literal>, <literal>Observation</literal> oder einen
+        anderen Typ, den ein Modell bedienen kann oder auch nicht. Ein Handler
+        entnimmt den Typ dem Pfad und fragt das Modell. Die Typen, die das
+        Laufzeitsystem doch nennt, sind die, denen das Protokoll selbst eine
+        Rolle gibt, gleich, was das Modell bedient: <literal>Bundle</literal>,
+        <literal>OperationOutcome</literal>, <literal>Binary</literal>
+        (dessen Daten getrennt von seinem Inhalt aufbewahrt werden),
+        <literal>Provenance</literal> (die ein Schreibvorgang mitbringen kann)
+        und <literal>SearchParameter</literal> (eine einzige Route, die mit
+        den Suchparametern des Modells antwortet).</para>
+      <para>Der Grund liegt in dem, was sonst folgt. Gäbe es für jeden Typ ein
+        eigenes Stück Code, so wären bei 146 Typen 146 Stücke zu kompilieren,
+        und ein Fehler in einem davon fiele erst bei einer Anfrage nach diesem
+        Typ auf. So aber wird das Laufzeitsystem einmal kompiliert, ein Modell mit
+        einer Ressource weniger läuft mit demselben Code, und ein Build nach
+        einer Änderung des Modells kompiliert nur das erzeugte Programm
+        (<xref linkend="dev-building"/>). Ein Zweig für einen einzelnen Typ,
+        eingebaut, um eine einzelne Antwort zu berichtigen, ist außerdem für
+        das nächste Modell falsch: Das Skript, das ein geändertes Modell
+        testet (<filename>tools/variant-test.sh</filename>), baut dasselbe
+        Laufzeitsystem mit einem anderen Modell.</para>
+      <para>Kein eigener Test sichert diese Regel. Was zu tun ist, wenn bei
+        einem einzelnen Typ etwas falsch ist, zeigt das Modell: Einem Datensatz
+        fehlt eine Angabe, und der Generator muss sie schreiben
+        (<xref linkend="dev-generator"/>).</para>
+    </section>
+
+    <section xml:id="dev-overview-data-not-code">
+      <title>Für den Server schreibt der Generator Daten, keinen Code, der eine Ressource kennt</title>
+      <para><indexterm><primary>Generator</primary><secondary>schreibt Daten, keinen Code</secondary></indexterm>Was <filename>codegen/</filename> in
+        <filename role="made">Model.scaly</filename> schreibt, ist Text
+        zwischen Anführungszeichen: Datensätze. Der einzige Code in den
+        erzeugten Dateien des Servers sind das oben gezeigte Programm, die
+        Prozedur <function>record</function> und die beiden Prozeduren, die
+        nur aus Aufrufen von ihr bestehen. Eine Regel des Generators, die
+        anfängt, für jede Ressource eine Bedingung oder eine Prozedur zu
+        schreiben, hat den Entwurf verlassen; der Ort für das Verhalten ist
+        das Laufzeitsystem, das einen Datensatz liest und sich nach ihm
+        richtet. Beim Web-Verzeichnis ist es anders: Seine Seiten und Skripte,
+        je eine Seite und ein Skript für jede aktive Ressource, werden von den
+        gemeinsamen Dateien von upstream geschrieben, werden an einen
+        Browser ausgeliefert, wie sie daliegen, und sind kein Teil des
+        Programms.</para>
+      <para>Die Parameter des Clients sind die einzige Stelle, an der der
+        Generator für jedes Ding des Modells eine Funktion schreibt
+        (<filename>codegen/client.scm</filename>): Dort geht es um einen
+        Namen, den der Compiler eines Client-Programms prüfen kann, und jede
+        Funktion ist eine einzige Zeile, die den Namen eines Parameters an das
+        Client-Paket übergibt (<xref linkend="dev-client"/>).</para>
+    </section>
+
+    <section xml:id="dev-overview-not-committed">
+      <title>Nichts Erzeugtes liegt im Repository</title>
+      <para><indexterm><primary>erzeugte Dateien</primary><secondary>kommen in keinen Commit</secondary></indexterm><indexterm><primary><filename>.gitignore</filename></primary></indexterm>Die Datei <filename>.gitignore</filename> nennt, was die
+        Scaly-Seite erzeugt und baut:
+        <filename role="made">server/build/</filename>, jede Scaly-Datei und
+        jedes Verzeichnis unmittelbar in
+        <filename role="made">server/</filename> sowie das Verzeichnis
+        <filename role="made">packages/fireclient/</filename>;
+        <filename>upstream/.gitignore</filename> tut dasselbe für das, was der
+        C#-Generator und sein Konverter schreiben. Eine erzeugte Datei im
+        Repository wäre eine zweite Stelle, an der das Modell steht: Sie
+        müsste mit jeder Änderung des Modells, des Generators und jeder
+        gemeinsamen Datei von upstream neu erzeugt werden, und ein Commit, bei
+        dem das vergessen wurde, enthielte einen Server, der nicht zum Modell
+        gehört. So ist die Geschichte des Repositorys die Geschichte
+        dessen, was von Hand geschrieben wurde, und wer den Server will, führt
+        <filename>tools/generate.sh</filename> aus
+        (<xref linkend="dev-building"/>).</para>
+      <para>Das Einzige, was ein Programm erzeugt und was trotzdem im
+        Repository liegt, ist das Modell, und das mit Absicht: Es ist die
+        Eingabe, es wird festgehalten, und
+        <filename>tools/pin-model.sh</filename> mit <option>--check</option>
+        ist dazu da, zu sagen, ob der Konverter es noch so schreibt.</para>
+    </section>
+
+    <section xml:id="dev-overview-shared">
+      <title>Was beide Server gleich sagen müssen, steht einmal da, in den Dateien von upstream</title>
+      <para><indexterm><primary>upstream</primary><secondary>Dateien, die beide Generatoren lesen</secondary></indexterm><filename>codegen/scaly.dsl</filename> deklariert dreizehn
+        Dateien aus <filename>upstream/codegen/</filename> als Entitäten und
+        liest sie dort, wo sie liegen – darunter
+        <filename>upstream/codegen/utilities.scm</filename> und
+        <filename>upstream/codegen/general.scm</filename>,
+        <filename>upstream/codegen/migration.scm</filename> und
+        <filename>upstream/codegen/dbupgrade.scm</filename> und die Dateien,
+        die das Web-Verzeichnis schreiben. Die SQL-Skripte in
+        <filename role="made">server/fire/sql/</filename> werden daher von den
+        Prozeduren von upstream selbst geschrieben, und die beiden Server
+        können nicht dadurch zu verschiedenen Tabellen kommen, dass zwei
+        Beschreibungen auseinanderlaufen.</para>
+      <para>Für eine Änderung folgt daraus, dass eine gemeinsame Datei zwei
+        Leser hat. Eine Prozedur, die dort um des Scaly-Generators willen
+        geändert wird, ändert auch den C#-Server, und umgekehrt
+        (<xref linkend="dev-change"/>, <xref linkend="dev-upstream"/>).</para>
+    </section>
+
+    <section xml:id="dev-overview-same-bytes">
+      <title>Der C#-Server entscheidet, was richtig ist</title>
+      <para><indexterm><primary>C#-Server</primary><secondary>Maßstab des Scaly-Servers</secondary></indexterm>Eine Antwort des Scaly-Servers ist richtig, wenn sie mit der
+        des C#-Servers übereinstimmt, und eine Zeile ist richtig, wenn der C#-Server sie so
+        geschrieben hätte. Wo der C#-Server etwas tut, was er nicht soll, tut
+        der Scaly-Server dasselbe, solange sonst eine Antwort oder eine
+        gespeicherte Zeile anders wäre; das README sagt es, und die
+        Dokumentation, die der Server ausliefert, führt auf, was ein Benutzer
+        davon sehen kann (<xref linkend="user-not-here"/>). Eine Änderung, die
+        nur den Scaly-Server richtiger macht, zerstört die Eigenschaft, für
+        die das Repository da ist: dass jeder der beiden Server mit der
+        Datenbank des anderen weiterarbeiten kann und dass sich die beiden
+        vergleichen lassen. Ein solcher Fehler wird auf beiden Seiten zugleich
+        behoben, oder er bleibt und wird aufgeführt. Die Vergleiche aus
+        <xref linkend="dev-testing"/> sichern das, Anfrage für Anfrage und
+        Zeile für Zeile. Was ein Server auf keinen Fall tun darf – löschen,
+        was kein Kriterium genannt hat, sich wegen einer Anfrage beenden –,
+        sichern daneben die Prüfungen in
+        <filename>tools/checks/</filename>, die nur den Scaly-Server
+        befragen.</para>
+    </section>
+  </section>
+</chapter>

@@ -11,53 +11,117 @@ define PostgreSqlProvider
     user: String
     password: String
     database: String
+    ; does the string ask for encryption where the server has it
+    ; (SSL Mode=Prefer or Allow)
+    would_encrypt: bool
 )
 {
     ; From a connection string of the form upstream takes (Npgsql's):
     ; Host=localhost;Port=5432;Database=Fire;Username=postgres;Password=...
-    ; The keywords are read without regard to case; the port defaults to
-    ; 5432, a part that is missing reads empty.
-    procedure parse(page: ref[Page], text: Slice[u8]) returns PostgreSqlProvider
+    ; The keywords are read without regard to case and blanks; the port
+    ; defaults to 5432, a part that is missing reads empty.
+    procedure parse(page: ref[Page], connection_string: Slice[u8]) returns PostgreSqlProvider
     {
+        var buffer Array[u8]()
+        var cells Array[i64]()
+        connection_parts(connection_string, &buffer, &cells)
+        let text buffer.as_slice()
         var host text.slice_to(0)
         var user text.slice_to(0)
         var password text.slice_to(0)
         var database text.slice_to(0)
         var port 5432
-        var at: size_t 0
-        while at < text.length
+        var would_encrypt false
+        var i: size_t 0
+        while i < pair_count(cells.as_slice())
         {
-            var end at
-            while end < text.length and text[end] <> 59
-                end := end + 1
-            let part text.subslice(at, end)
-            var eq: size_t 0
-            while eq < part.length and part[eq] <> 61
-                eq := eq + 1
-            if eq < part.length
-            {
-                let key trimmed(part.slice_to(eq))
-                let value trimmed(part.slice_from(eq + 1))
-                if keyword_is(key, "host") or keyword_is(key, "server")
-                    host := value
-                if keyword_is(key, "port")
-                    port := digits_of(value)
-                if keyword_is(key, "database")
-                    database := value
-                if keyword_is(key, "username") or keyword_is(key, "user id")
-                    user := value
-                if keyword_is(key, "password")
-                    password := value
-            }
-            at := end + 1
+            let key pair_key(text, cells.as_slice(), i)
+            let value pair_value(text, cells.as_slice(), i)
+            i := i + 1
+            if PostgreSqlProvider.names_host(key)
+                host := value
+            if connection_keyword(key, "port")
+                port := port_number(value)
+            if PostgreSqlProvider.names_database(key)
+                database := value
+            if PostgreSqlProvider.names_user(key)
+                user := value
+            if PostgreSqlProvider.names_password(key)
+                password := value
+            if connection_keyword(key, "sslmode")
+                would_encrypt := keyword_is(value, "prefer") or keyword_is(value, "allow")
         }
         PostgreSqlProvider(
-            String^page(host.data as pointer[const_char], host.length),
+            String^page(host),
             port,
-            String^page(user.data as pointer[const_char], user.length),
-            String^page(password.data as pointer[const_char], password.length),
-            String^page(database.data as pointer[const_char], database.length)
+            String^page(user),
+            String^page(password),
+            String^page(database),
+            would_encrypt
         )
+    }
+
+    ; The names the driver has for one thing.
+    function names_host(key: Slice[u8]) returns bool
+        connection_keyword(key, "host") or connection_keyword(key, "server")
+
+    function names_database(key: Slice[u8]) returns bool
+        connection_keyword(key, "database") or connection_keyword(key, "db")
+
+    function names_user(key: Slice[u8]) returns bool
+        connection_keyword(key, "username") or connection_keyword(key, "userid") or connection_keyword(key, "uid")
+
+    function names_password(key: Slice[u8]) returns bool
+        connection_keyword(key, "password") or connection_keyword(key, "pwd") or connection_keyword(key, "psw")
+
+    ; Can the server do what the connection string (its parts) asks? The
+    ; session with PostgreSQL is not encrypted -- the package pg has no TLS
+    ; --, so a string that asks for an encrypted or a guarded one is refused:
+    ; SSL Mode=Require, VerifyCA and VerifyFull, Channel Binding=Require,
+    ; GSS Encryption Mode=Require, Require Auth. Prefer and Allow leave it to
+    ; the server and are taken, with a line (initialize). A keyword that is
+    ; not read is named.
+    procedure taken(text: Slice[u8], cells: Slice[i64]) returns bool
+    {
+        var hosted false
+        var i: size_t 0
+        while i < pair_count(cells)
+        {
+            let key pair_key(text, cells, i)
+            let value pair_value(text, cells, i)
+            i := i + 1
+            if PostgreSqlProvider.names_host(key) and value.length > 0
+                hosted := true
+            if connection_keyword(key, "sslmode")
+            {
+                if keyword_is(value, "disable") or keyword_is(value, "allow") or keyword_is(value, "prefer")
+                    continue
+                Console.println("The connection string asks for SSL Mode=`String(value)`, and this server cannot encrypt its session with PostgreSQL. SSL Mode=Disable takes a session that is not encrypted (Prefer and Allow do, too).")
+                return false
+            }
+            if (connection_keyword(key, "channelbinding") or connection_keyword(key, "gssencryptionmode")) and keyword_is(value, "require") or (connection_keyword(key, "requireauth") and value.length > 0)
+            {
+                Console.println("The connection string asks for `String(key)`=`String(value)`, and this server cannot hold its session with PostgreSQL to that. Leave `String(key)` out to take one without.")
+                return false
+            }
+            if connection_keyword(key, "port")
+            {
+                if port_number(value) > 0
+                    continue
+                Console.println("The connection string's Port is no port number: `String(value)`")
+                return false
+            }
+            if (PostgreSqlProvider.names_host(key) or PostgreSqlProvider.names_database(key) or PostgreSqlProvider.names_user(key) or PostgreSqlProvider.names_password(key)) = false
+                say_not_read(key)
+        }
+        ; (a string without a host would be asked of whatever PostgreSQL
+        ; this machine has: upstream's driver refuses it, too)
+        if hosted = false
+        {
+            Console.println("The connection string names no Host: it is as in ConnectionString=\"Host=localhost;Port=5432;Database=...;Username=...;Password=...\".")
+            return false
+        }
+        true
     }
 
     ; The work at the server's start, as upstream's Database does it: the
@@ -68,6 +132,8 @@ define PostgreSqlProvider
     procedure initialize(mutable this, software_version: Slice[u8]) returns bool
     {
         var reason Array[u8]()
+        if would_encrypt or on_loopback(host.as_slice()) = false
+            Console.println("The session with PostgreSQL at `host` is not encrypted: this server has no TLS towards PostgreSQL.")
         ; the database itself, asked of `postgres`; what goes wrong here is
         ; a warning, as upstream's, and the connection below says the rest.
         ; Without a database in the connection string upstream looks for
@@ -115,10 +181,7 @@ define PostgreSqlProvider
         var held DbConn(DATABASE_POSTGRESQL, got, null, null)
         let ok prepare_schema(&held, software_version)
         if ok = false
-        {
-            let m c.error_message()
-            Console.println("PostgreSQL refused: `String(m.data as pointer[const_char], m.length)`")
-        }
+            say_refusal(&held, "PostgreSQL", software_version)
         c.close()
         if ok
             configure(host.as_slice(), port, user.as_slice(), password.as_slice(), database.as_slice())

@@ -1,0 +1,4 @@
+{"resourceType":"Practitioner","id":"gp2","active":true,
+ "identifier":[{"system":"urn:example:staff","value":"S-2"}],
+ "name":[{"family":"Johnson","given":["Bo"]}],
+ "gender":"male"}

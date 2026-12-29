@@ -203,6 +203,34 @@ procedure type_mismatch(req: ref[Request], mutable res: ref[Response], type: Sli
     send_error(req, res, "invalid", message.as_slice(), 400)
 }
 
+; Does the request have a header field of that name (given in lower
+; case), be it without a value? (Request.header answers empty for both.)
+function has_field(req: ref[Request], lname: Slice[u8]) returns bool
+{
+    let fields req.fields
+    var at: size_t 0
+    while at < fields.length
+    {
+        ; a line begins here: its name up to the colon
+        var k: size_t 0
+        while k < lname.length and at + k < fields.length
+        {
+            var c fields[at + k]
+            if c >= 65 and c <= 90
+                c := c + 32
+            if c <> lname[k]
+                break
+            k := k + 1
+        }
+        if k = lname.length and at + k < fields.length and fields[at + k] = 58
+            return true
+        while at < fields.length and fields[at] <> 10
+            at := at + 1
+        at := at + 1
+    }
+    false
+}
+
 ; POST /fire/<type>
 procedure resource_post(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
@@ -224,9 +252,14 @@ procedure resource_post(req: ref[Request], mutable res: ref[Response]) mutable p
         return send_resource(req, res, outcome.as_slice())
     }
 
-    ; conditional create: If-None-Exist names a search; one match is the
-    ; answer, more than one a refusal
+    ; conditional create: If-None-Exist names the criteria of a search
+    ; (Chains.conditional_matches); one match is the answer, more than one
+    ; a refusal
     let if_none_exist trim(req.header("if-none-exist"))
+    ; (the field without a value asks for a conditional create and gives
+    ; no criterion: it is not taken for a plain create)
+    if if_none_exist.length = 0 and has_field(req, "if-none-exist")
+        return send_error(req, res, "invalid", "Conditional create requires search parameters", 400)
     if if_none_exist.length > 0
     {
         var criteria if_none_exist
@@ -238,13 +271,26 @@ procedure resource_post(req: ref[Request], mutable res: ref[Response]) mutable p
         var found Array[u8]()
         var rows Array[i64]()
         var problem Array[u8]()
-        let matches resource_search(0, type, text.as_slice(), cells.as_slice(), 2, 0, &found, &rows, &problem)
+        let matches conditional_matches(0, type, text.as_slice(), cells.as_slice(), 2, "Conditional create", &found, &rows, &problem)
+        if matches.status = REFUSED
+            return send_error(req, res, "invalid", problem.as_slice(), 400)
         if matches.status = FAILED
             return send_unavailable(req, res)
         if matches.status <> STORED
             return send_error(req, res, "exception", "An unexpected internal error occurred.", 500)
         if matches.version_id = 1
-            return send_resource(req, res, found.as_slice().subslice(rows[2] as size_t, (rows[2] + rows[3]) as size_t))
+        {
+            let match_id found.as_slice().subslice(rows[0] as size_t, (rows[0] + rows[1]) as size_t)
+            var current Array[u8]()
+            let there resource_select(0, type, match_id, 0, &current)
+            if there.status = FAILED
+                return send_unavailable(req, res)
+            ; (one that went in between is answered as it was found)
+            if there.status <> STORED
+                return send_resource(req, res, found.as_slice().subslice(rows[2] as size_t, (rows[2] + rows[3]) as size_t))
+            version_fields(res, trim(req.header("host")), type, match_id, there.version_id, there.seconds)
+            return send_resource(req, res, current.as_slice())
+        }
         if matches.version_id > 1
             return send_error(req, res, "duplicate", "Multiple matches found for conditional create", 412)
     }
@@ -321,10 +367,10 @@ procedure resource_vread(req: ref[Request], mutable res: ref[Response]) mutable 
     send_resource(req, res, content.as_slice())
 }
 
-; Letters, digits, '-' and '.', at most 64 of them.
+; Letters, digits, '-' and '.', at least one and at most 64 of them.
 function valid_id(id: Slice[u8]) returns bool
 {
-    if id.length > 64
+    if id.length = 0 or id.length > 64
         return false
     var i: size_t 0
     while i < id.length
@@ -349,6 +395,8 @@ procedure resource_put(req: ref[Request], mutable res: ref[Response]) mutable pg
     if parsed.ok() = false or parsed.value.is_object() = false
         return send_error(req, res, "invalid", "Invalid JSON", 400)
     let root parsed.value
+    if root.get("resourceType").is_text() = false
+        return send_error(req, res, "invalid", "Missing required field: resourceType", 400)
     if root.get("resourceType").text().equals(type) = false
         return type_mismatch(req, res, type, root.get("resourceType").text())
     let body_id root.get("id")
@@ -380,6 +428,18 @@ procedure resource_put(req: ref[Request], mutable res: ref[Response]) mutable pg
         return send_error(req, res, "conflict", "Version conflict", 409)
     if stored.status = UNREADABLE
         return send_error(req, res, "invalid", "The input is not a valid Base-64 string as it contains a non-base 64 character, more than two padding characters, or an illegal character among the padding characters.", 400)
+    if stored.status = NOT_FOUND and if_match > 0
+    {
+        ; a version was asked for, and there is none to match
+        var message Array[u8]()
+        put_bytes(&message, "If-Match names version ")
+        put_decimal(&message, if_match)
+        put_bytes(&message, ", but there is no ")
+        message.add(type)
+        put_bytes(&message, "/")
+        message.add(id)
+        return send_error(req, res, "conflict", message.as_slice(), 412)
+    }
     if stored.status = NOT_FOUND
     {
         ; update as create: a PUT to an id that is not there creates it
@@ -398,10 +458,10 @@ procedure resource_put(req: ref[Request], mutable res: ref[Response]) mutable pg
 }
 
 ; PUT /fire/<type>?<criteria>: the conditional update -- the one resource the
-; criteria find is replaced, with none the resource is created, more than
-; one is refused. As upstream's ConditionalUpdate; what it lets fail
-; without an answer of its own (a search it refuses, data that is no
-; base64) is the unexpected error here too.
+; criteria find (Chains.conditional_matches) is replaced, with none the
+; resource is created, more than one is refused. As upstream's
+; ConditionalUpdate; what it lets fail without an answer of its own (data
+; that is no base64) is the unexpected error here too.
 procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
     let type type_of(req)
@@ -411,6 +471,8 @@ procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]
     if parsed.ok() = false or parsed.value.is_object() = false
         return send_error(req, res, "invalid", "Invalid JSON", 400)
     let root parsed.value
+    if root.get("resourceType").is_text() = false
+        return send_error(req, res, "invalid", "Missing required field: resourceType", 400)
     if root.get("resourceType").text().equals(type) = false
         return type_mismatch(req, res, type, root.get("resourceType").text())
     var outcome Array[u8]()
@@ -426,7 +488,9 @@ procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]
     var found Array[u8]()
     var rows Array[i64]()
     var problem Array[u8]()
-    let matches resource_search(0, type, text.as_slice(), cells.as_slice(), 2, 0, &found, &rows, &problem)
+    let matches conditional_matches(0, type, text.as_slice(), cells.as_slice(), 2, "Conditional update", &found, &rows, &problem)
+    if matches.status = REFUSED
+        return send_error(req, res, "invalid", problem.as_slice(), 400)
     if matches.status = FAILED
         return send_unavailable(req, res)
     if matches.status <> STORED
@@ -439,6 +503,17 @@ procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]
     {
         var existing Array[u8]()
         put_bytes(&existing, found.as_slice().subslice(rows[0] as size_t, (rows[0] + rows[1]) as size_t))
+        ; the resource says the id of the one that is found, or none
+        if root.get("id").is_text() and root.get("id").text().equals(existing.as_slice()) = false
+        {
+            var message Array[u8]()
+            put_bytes(&message, "Resource ID in body (")
+            put_bytes(&message, root.get("id").text())
+            put_bytes(&message, ") does not match the resource found (")
+            put_bytes(&message, existing.as_slice())
+            put_bytes(&message, ")")
+            return send_error(req, res, "invalid", message.as_slice(), 400)
+        }
         var if_match: i64 0
         if type_versioned(type)
             if_match := version_of(trim(req.header("if-match")))
@@ -461,6 +536,8 @@ procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]
     {
         id := root.get("id").text()
         named := true
+        if valid_id(id) = false
+            return send_error(req, res, "invalid", "Invalid resource ID format", 400)
     }
     else if new_uuid(id) = false
         return send_error(req, res, "exception", "An unexpected internal error occurred.", 500)
@@ -475,7 +552,9 @@ procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]
 }
 
 ; DELETE /fire/<type>?<criteria>: the conditional delete -- everything the
-; criteria find is deleted. As upstream's ConditionalDelete.
+; criteria find (Chains.conditional_matches) is deleted, be it several
+; resources: the capability statement says `multiple`. Without a criterion,
+; or with one the search cannot apply, nothing is deleted.
 procedure resource_remove_conditional(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
     let type type_of(req)
@@ -487,7 +566,9 @@ procedure resource_remove_conditional(req: ref[Request], mutable res: ref[Respon
     var found Array[u8]()
     var rows Array[i64]()
     var problem Array[u8]()
-    let matches resource_search(0, type, text.as_slice(), cells.as_slice(), 2147483647, 0, &found, &rows, &problem)
+    let matches conditional_matches(0, type, text.as_slice(), cells.as_slice(), 2147483647, "Conditional delete", &found, &rows, &problem)
+    if matches.status = REFUSED
+        return send_error(req, res, "invalid", problem.as_slice(), 400)
     if matches.status = FAILED
         return send_unavailable(req, res)
     if matches.status <> STORED
@@ -604,7 +685,11 @@ procedure resource_autocomplete_get(req: ref[Request], mutable res: ref[Response
             count := 0
     }
     if whole_number(first_value(text.as_slice(), cells.as_slice(), "_offset"))
+    {
         offset := whole_value(first_value(text.as_slice(), cells.as_slice(), "_offset"))
+        if offset < 0
+            offset := 0
+    }
     var param: Slice[u8] ""
     var value: Slice[u8] ""
     var property: Slice[u8] ""
@@ -701,7 +786,7 @@ procedure undelete(type: Slice[u8], id: Slice[u8], mutable content: ref[Array[u8
 }
 
 ; POST /fire/<type>/{id}/_rollback/{vid}: the current version undone, when it
-; is the one named. As upstream's Rollback.
+; is the one named and not the only one.
 procedure resource_rollback_post(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
     let type type_of(req)
@@ -713,6 +798,17 @@ procedure resource_rollback_post(req: ref[Request], mutable res: ref[Response]) 
     let result resource_rollback(0, type, id, whole_value(vid), &content)
     if result.status = FAILED
         return send_unavailable(req, res)
+    if result.status = CONFLICT
+    {
+        ; the only version: undoing it would leave nothing, not even a
+        ; trace that the resource was there
+        var message Array[u8]()
+        message.add(type)
+        put_bytes(&message, "/")
+        message.add(id)
+        put_bytes(&message, " has no earlier version to roll back to")
+        return send_error(req, res, "conflict", message.as_slice(), 409)
+    }
     if result.status <> STORED
     {
         var message Array[u8]()
@@ -726,16 +822,37 @@ procedure resource_rollback_post(req: ref[Request], mutable res: ref[Response]) 
     send_resource(req, res, content.as_slice())
 }
 
-; PUT /fire/<type>/_history/{id}: a version taken in as it comes, as
-; upstream's ImportVersion -- created under the id when there is none, else
-; the next version. Nothing of it is checked; the answer is empty.
+; PUT /fire/<type>/_history/{id}: a version taken in as it comes --
+; created under the id when there is none, else the next version. It must
+; be the resource the address names: of that type, under an id of the
+; form a PUT takes, and with that id where it says one. Its content is
+; NOT validated (a version written under an older model is taken in); the
+; answer is empty.
 procedure resource_import(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
     let type type_of(req)
     let id req.param("id")
+    if valid_id(id) = false
+        return send_error(req, res, "invalid", "Invalid resource ID format", 400)
     let parsed JsonValue.parse(req.body)
     if parsed.ok() = false or parsed.value.is_object() = false
         return send_error(req, res, "invalid", "Invalid JSON", 400)
+    let resource_type parsed.value.get("resourceType")
+    if resource_type.is_text() = false
+        return send_error(req, res, "invalid", "Missing required field: resourceType", 400)
+    if resource_type.text().equals(type) = false
+        return type_mismatch(req, res, type, resource_type.text())
+    let body_id parsed.value.get("id")
+    if body_id.is_text() and body_id.text().equals(id) = false
+    {
+        var message Array[u8]()
+        put_bytes(&message, "Resource ID in body (")
+        message.add(body_id.text())
+        put_bytes(&message, ") does not match URL ID (")
+        message.add(id)
+        put_bytes(&message, ")")
+        return send_error(req, res, "invalid", message.as_slice(), 400)
+    }
     var current Array[u8]()
     let there resource_select(0, type, id, 0, &current)
     if there.status = FAILED
@@ -785,7 +902,8 @@ procedure bundle_link(mutable w: ref[JsonWriter], relation: Slice[u8], url: Slic
 
 ; The links of a bundle that is one page of `total`: itself (the address
 ; and the query as it came), the next page when there is one, the one
-; before when this is not the first.
+; before when this is not the first. A page of nothing (_count=0,
+; _summary=count) has neither.
 procedure page_links(mutable w: ref[JsonWriter], address: Slice[u8], asked: Slice[u8], text: Slice[u8], cells: Slice[i64], total: i64, count: i64, offset: i64)
 {
     var url Array[u8]()
@@ -797,7 +915,7 @@ procedure page_links(mutable w: ref[JsonWriter], address: Slice[u8], asked: Slic
     }
     w.begin_array()
     bundle_link(w, "self", url.as_slice())
-    if offset + count < total
+    if count > 0 and offset + count < total
     {
         var next Array[u8]()
         put_bytes(&next, address)
@@ -805,7 +923,7 @@ procedure page_links(mutable w: ref[JsonWriter], address: Slice[u8], asked: Slic
         put_page_query(&next, text, cells, offset + count, count)
         bundle_link(w, "next", next.as_slice())
     }
-    if offset > 0
+    if count > 0 and offset > 0
     {
         var previous Array[u8]()
         put_bytes(&previous, address)
@@ -838,14 +956,16 @@ procedure resource_history_get(req: ref[Request], mutable res: ref[Response]) mu
     }
     if whole_number(first_value(text.as_slice(), cells.as_slice(), "_offset"))
         offset := whole_value(first_value(text.as_slice(), cells.as_slice(), "_offset"))
-    if count < 0 or offset < 0
-        return send_error(req, res, "exception", "An unexpected internal error occurred.", 500)
+    if count < 0
+        count := 0
+    if offset < 0
+        offset := 0
     var found Array[u8]()
     var rows Array[i64]()
     let result resource_history(0, type, id, count, offset, &found, &rows)
     if result.status <> STORED
         return send_unavailable(req, res)
-    if id.length > 0 and rows.length = 0
+    if id.length > 0 and result.version_id = 0
         return not_found(req, res, type, id, "")
 
     var base Array[u8]()
@@ -929,8 +1049,9 @@ procedure resource_history_get(req: ref[Request], mutable res: ref[Response]) mu
 
 ; The search of a type by the pairs in text and cells, answered as a
 ; searchset Bundle the way upstream's handler builds it. `asked` is the
-; query string as it came.
-procedure search(req: ref[Request], mutable res: ref[Response], text: Slice[u8], cells: Slice[i64]) mutable pg_pool, sqlite_thread, tds_pool
+; query string its links name: the one that came, and with a form's
+; parameters where they came in one.
+procedure search(req: ref[Request], mutable res: ref[Response], text: Slice[u8], cells: Slice[i64], asked: Slice[u8]) mutable pg_pool, sqlite_thread, tds_pool
 {
     let type type_of(req)
     var count: i64 20
@@ -948,62 +1069,14 @@ procedure search(req: ref[Request], mutable res: ref[Response], text: Slice[u8],
     if first_value(text, cells, "_summary").equals("count")
         count := 0
 
-    ; the chains, forward and reverse, become plain parameters
-    var chained_text Array[u8]()
-    var chained_cells Array[i64]()
-    var chain_problem Array[u8]()
-    let chains resolve_chains(type, text, cells, &chained_text, &chained_cells, &chain_problem)
-    if chains = FAILED
-        return send_unavailable(req, res)
-    if chains = REFUSED
-        return send_error(req, res, "invalid", chain_problem.as_slice(), 400)
-    if chains <> STORED
-        return send_error(req, res, "exception", "An unexpected internal error occurred.", 500)
-    var plain_text Array[u8]()
-    var plain_cells Array[i64]()
-    let reverse resolve_reverse_chains(text, cells, chained_text.as_slice(), chained_cells.as_slice(), &plain_text, &plain_cells, &chain_problem)
-    if reverse = FAILED
-        return send_unavailable(req, res)
-    if reverse = REFUSED
-        return send_error(req, res, "invalid", chain_problem.as_slice(), 400)
-    if reverse <> STORED
-        return send_error(req, res, "exception", "An unexpected internal error occurred.", 500)
+    ; a page before the first begins at the first
+    if offset < 0
+        offset := 0
 
     var found Array[u8]()
     var rows Array[i64]()
     var problem Array[u8]()
-    var result StoreResult(FAILED, 0, 0)
-    if has_composites(text, cells)
-    {
-        ; the code parts are searched for, the answer is filtered here and
-        ; the page taken from what is left
-        var code_text Array[u8]()
-        var code_cells Array[i64]()
-        composite_pairs(text, cells, plain_text.as_slice(), plain_cells.as_slice(), &code_text, &code_cells)
-        var all Array[u8]()
-        var all_rows Array[i64]()
-        result := resource_search(0, type, code_text.as_slice(), code_cells.as_slice(), 10000, 0, &all, &all_rows, &problem)
-        var matching: i64 0
-        var r: size_t 0
-        while result.status = STORED and r * 4 < all_rows.length
-        {
-            let content all.as_slice().subslice(all_rows[r * 4 + 2] as size_t, (all_rows[r * 4 + 2] + all_rows[r * 4 + 3]) as size_t)
-            if matches_composites(content, text, cells)
-            {
-                if matching >= offset and matching < offset + count
-                {
-                    cell(&found, &rows, all.as_slice().subslice(all_rows[r * 4] as size_t, (all_rows[r * 4] + all_rows[r * 4 + 1]) as size_t))
-                    cell(&found, &rows, content)
-                }
-                matching := matching + 1
-            }
-            r := r + 1
-        }
-        if result.status = STORED
-            result := StoreResult(STORED, matching, 0)
-    }
-    else
-        result := resource_search(0, type, plain_text.as_slice(), plain_cells.as_slice(), count, offset, &found, &rows, &problem)
+    let result search_matches(0, type, text, cells, count, offset, false, &found, &rows, &problem)
     if result.status = REFUSED
         return send_error(req, res, "invalid", problem.as_slice(), 400)
     if result.status = BROKEN
@@ -1013,7 +1086,9 @@ procedure search(req: ref[Request], mutable res: ref[Response], text: Slice[u8],
     let total result.version_id
     var included Array[u8]()
     var included_cells Array[i64]()
-    let includes resolve_includes(type, text, cells, found.as_slice(), rows.as_slice(), &included, &included_cells)
+    let includes resolve_includes(type, text, cells, found.as_slice(), rows.as_slice(), &included, &included_cells, &problem)
+    if includes = REFUSED
+        return send_error(req, res, "invalid", problem.as_slice(), 400)
     if includes = FAILED
         return send_unavailable(req, res)
     if includes <> STORED
@@ -1034,16 +1109,15 @@ procedure search(req: ref[Request], mutable res: ref[Response], text: Slice[u8],
     w.text("Bundle")
     w.key("type")
     w.text("searchset")
-    ; the links are made of the query string alone, also when the
-    ; parameters came in a form; without a total there is no next page
+    ; without a total there is no next page
     var asked_text Array[u8]()
     var asked_cells Array[i64]()
-    parse_pairs(req.query, &asked_text, &asked_cells)
+    parse_pairs(asked, &asked_text, &asked_cells)
     var known total
     if first_value(text, cells, "_total").equals("none")
         known := -1
     w.key("link")
-    page_links(&w, base.as_slice(), req.query, asked_text.as_slice(), asked_cells.as_slice(), known, count, offset)
+    page_links(&w, base.as_slice(), asked, asked_text.as_slice(), asked_cells.as_slice(), known, count, offset)
     if first_value(text, cells, "_total").equals("none") = false
     {
         w.key("total")
@@ -1119,7 +1193,7 @@ procedure resource_search_get(req: ref[Request], mutable res: ref[Response]) mut
     var text Array[u8]()
     var cells Array[i64]()
     parse_pairs(req.query, &text, &cells)
-    search(req, res, text.as_slice(), cells.as_slice())
+    search(req, res, text.as_slice(), cells.as_slice(), req.query)
 }
 
 ; POST /fire/<type>/_search: the parameters of the form, then those of the
@@ -1129,6 +1203,43 @@ procedure resource_search_post(req: ref[Request], mutable res: ref[Response]) mu
     var text Array[u8]()
     var cells Array[i64]()
     parse_pairs(req.body, &text, &cells)
+    let given pair_count(cells.as_slice())
     parse_pairs(req.query, &text, &cells)
-    search(req, res, text.as_slice(), cells.as_slice())
+    if given = 0
+        return search(req, res, text.as_slice(), cells.as_slice(), req.query)
+    ; the links name what was searched for: every parameter where its name
+    ; comes first, with all the values it was given (as they come where
+    ; there are more than anybody writes: each is looked up in all)
+    var asked Array[u8]()
+    let count pair_count(cells.as_slice())
+    let gathered count <= 1024
+    var i: size_t 0
+    while i < count
+    {
+        let key pair_key(text.as_slice(), cells.as_slice(), i)
+        var before false
+        var k: size_t 0
+        while gathered and before = false and k < i
+        {
+            before := pair_key(text.as_slice(), cells.as_slice(), k).equals(key)
+            k := k + 1
+        }
+        k := i
+        while before = false and k < count
+        {
+            if pair_key(text.as_slice(), cells.as_slice(), k).equals(key)
+            {
+                if asked.length > 0
+                    asked.add(38 as u8)
+                put_encoded(&asked, key)
+                asked.add(61 as u8)
+                put_encoded(&asked, pair_value(text.as_slice(), cells.as_slice(), k))
+            }
+            k := k + 1
+            if gathered = false
+                break
+        }
+        i := i + 1
+    }
+    search(req, res, text.as_slice(), cells.as_slice(), asked.as_slice())
 }

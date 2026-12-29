@@ -426,7 +426,7 @@
     Task<"res"?> UndeleteAsync(string id);
     Task<""int> UndeleteAllAsync();
 "   )"")
-"    Task<(List<"res"> resources, int total)> SearchAsync(IQueryCollection queryParams, int count, int offset);
+"    Task<(List<"res"> resources, int total)> SearchAsync(IQueryCollection queryParams, int count, int offset, bool strict = false);
 "
     (if has-history ($
 "    Task<(List<"row"> rows, int total)> InstanceHistoryAsync(string id, int count, int offset);
@@ -580,7 +580,7 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
 "(if has-history "    protected abstract TRow MakeRow(string id, int versionId, DateTime lastUpdated, byte[]? content, string historyOperation);
 " "")"    protected abstract TResource ReadResource(ReaderType reader);
     protected abstract void InjectMeta(JsonNode content, string id, int versionId, DateTime lastUpdated);
-    // A filter a project adds to the search, and the order.
+    // A filter beyond the search parameters (none unless overridden), and the order.
     protected virtual bool AddOwnFilter(KeyValuePair<""string, Microsoft.Extensions.Primitives.StringValues> param, string key, List<""string> joins,
         List<""string> whereClauses, List<""ParamType> parameters, ref int paramIndex, ref int aliasIndex) => false;
     protected abstract string OrderBy(string sortParam);
@@ -602,9 +602,16 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
 
     // A search table made (ddl) and filled: index writes the rows of one resource, and is
     // called for every stored one.
-    protected async Task CreateSearchTableAsync(ConnType conn, TxType? tx, string ddl, Func<""string, JsonNode, Task> index)
+    protected async Task CreateSearchTableAsync(ConnType conn, TxType? tx, string ddl, string parameter, string table, Func<""string, JsonNode, Task> index)
     {
         await ExecuteAsync(conn, tx, ddl);
+        // a table that holds rows is the search's already: filling it again would only break
+        // off at the first key
+        await using (var rowsCmd = Cmd($\"SELECT CASE WHEN EXISTS (SELECT 1 FROM \\uE000\\\"\\uE003\\\".{table}\\uE001\\uE003_{table}\\uE001[\\uE003].{table}\\uE002) THEN 1 ELSE 0 END\", conn, tx))
+        {
+            if (Convert.ToInt32(await rowsCmd.ExecuteScalarAsync()) == 1)
+                throw new System.Data.DuplicateNameException($\"Search table '{parameter}' exists already for {Name}\");
+        }
         var resources = new List<""(string id, JsonNode content)>();
         await using (var readCmd = Cmd(\"SELECT id, content FROM \\uE000\\\"\\uE003\\\"\\uE001\\\"\\uE003\\\"\\uE001[\\uE003]\\uE002\", conn, tx))
         {
@@ -742,9 +749,9 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
 "
 ")))
 
-; A resource's part of a search: the conditions of its own parameters, and the filters a
-; project adds (existsfilter.scm writes them for the loop over the query: its `continue`
-; is this method's `true`).
+; A resource's part of a search: the conditions of its own parameters, and the filters of
+; existsfilter.scm (written for the loop over the query: their `continue` is this method's
+; `true`).
 (define (repo-search-own rn schema inline-list all-table-search-list db)
     (let ((own (repo-exists-filter-cases rn db)))
         ($
@@ -779,6 +786,100 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
     }
 
     protected static string NextAlias(ref int aliasIndex) => $\"s{aliasIndex++}\";
+
+    // The parameters of a strict search one value at a time. A null among the values is
+    // SearchHelper's, no request can write it: the value behind it is a list that was made from
+    // a chain, and is not judged; with none behind it the chain matched nothing (null).
+    protected static IEnumerable<(KeyValuePair<""string, Microsoft.Extensions.Primitives.StringValues> param, bool made)> EachValue(IQueryCollection query)
+    {
+        foreach (var (key, values) in query)
+        {
+            if (values.Count == 0) yield return (new(key, \"\"), false);
+            for (var i = 0; i < values.Count; i++)
+            {
+                var made = values[i] == null;
+                if (made && i + 1 < values.Count && values[i + 1] != null) i++;
+                yield return (new(key, new[] { values[i] }), made);
+            }
+        }
+    }
+
+    // Whether a parameter can be a criterion of a strict search: it has a value, a modifier
+    // there is a case for, and true or false where nothing else is read. (A result parameter,
+    // or a chain that nobody resolved, adds no condition: Narrowed.)
+    protected bool IsCriterion(string key, string value)
+    {
+        var parts = key.Split(':', 2);
+        var modifier = parts.Length > 1 ? parts[1] : \"\";
+        if (modifier is not (\"\" or \"missing\" or \"not\" or \"exact\" or \"contains\" or \"below\" or \"above\")) return false;
+        var values = value.Split(',').Where(v => !string.IsNullOrWhiteSpace(v)).ToList();
+        if (values.Count == 0) return false;
+        // what nobody sees -- :not=male with such a character is not male, but everybody --, and
+        // the backslash, FHIR's escape of a comma, a bar or a dollar, which no condition reads.
+        // A text that is not in normal form C looks like another one and is not it
+        if (SearchHelper.HasUnseen(key) || SearchHelper.HasUnseen(value) || value.Contains((char)92) || !value.IsNormalized()) return false;
+        // :missing is the word alone, and :not takes one value as it is written: \"none of
+        // these\" would be \"not this one string\", which is everything
+        if (modifier == \"missing\")
+            return value.Equals(\"true\", StringComparison.OrdinalIgnoreCase) || value.Equals(\"false\", StringComparison.OrdinalIgnoreCase);
+        if (modifier == \"not\" && (value.Contains(',') || value != value.Trim())) return false;
+        // a modifier the condition of the kind has no case for would be read as if it were not there
+        // (a parameter the resource does not have is refused by its name)
+        var kind = parts[0] switch { \"_lastUpdated\" or \"_id\" => '-', _ => Parameter(parts[0])?.Kind };
+        if (kind != null && modifier switch
+            {
+                \"exact\" => kind != 's',
+                \"contains\" => kind is not ('s' or 't' or 'C'),
+                \"below\" or \"above\" => kind != 'u',
+                _ => false
+            }) return false;
+        if (kind is 'n' or 'q' or 'N' or 'L' or 'M') return !values.Any(v => SearchHelper.IsTooPrecise(v.Trim()));
+        if (kind != 'B') return true;
+        return modifier == \"not\" ? bool.TryParse(value, out _) : values.All(v => bool.TryParse(v, out _));
+    }
+
+    // Whether a criterion of a strict search narrowed it, by the conditions and the joins it
+    // added (:missing=false narrows by a join alone), and none of its alternatives was passed
+    // over or read as more than it says: a date that is no date, a prefix there is no case for.
+    protected bool Narrowed(string key, string value, bool conditions, bool joins)
+    {
+        var parts = key.Split(':', 2);
+        var modifier = parts.Length > 1 ? parts[1] : \"\";
+        if (modifier == \"missing\") return conditions || joins;
+        var kind = parts[0] switch { \"_lastUpdated\" => 'I', \"_id\" => 'C', _ => Parameter(parts[0])?.Kind };
+        if (modifier == \"not\") return conditions && kind != 'I' && IsTokenCriterion(value, kind);
+        return conditions && value.Split(',').Select(v => v.Trim()).Where(v => v.Length > 0).All(v => kind switch
+        {
+            'd' or 'I' => IsDateCriterion(v, kind == 'I'),
+            'q' => !IsSystemAlone(v),
+            _ => IsTokenCriterion(v, kind)
+        });
+    }
+
+    // |code asks for a code without a system, and the condition takes a code of any; a column
+    // keeps the code without its system, and there is nothing to compare system|code with.
+    private static bool IsTokenCriterion(string value, char? kind) =>
+        kind == 't' ? !value.StartsWith('|') : kind != 'C' || !value.Contains('|');
+
+    // number|system|: the condition compares a system beside a code only.
+    private static bool IsSystemAlone(string quantity) =>
+        quantity.Split('|') is [_, { Length: > 0 }, \"\"];
+
+    private static bool IsDateCriterion(string value, bool instant)
+    {
+        if (value.Length >= 2 && char.IsLetter(value[0]) && char.IsLetter(value[1]))
+        {
+            if (value[..2] is not (\"eq\" or \"gt\" or \"lt\" or \"ge\" or \"le\") &&
+                (instant || value[..2] is not (\"ne\" or \"sa\" or \"eb\"))) return false;
+            value = value[2..];
+        }
+        // the shape first: the reading takes 1970-1-1, and passes over what stands behind the day
+        if (!System.Text.RegularExpressions.Regex.IsMatch(value,
+                \"^[0-9]{4}(-[0-9]{2}(-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?(Z|[+-][0-9]{2}(:[0-9]{2})?)?)?)?)?$\"))
+            return false;
+        try { FhirDateHelper.ParseFhirDateRange(value); return true; }
+        catch { return false; }
+    }
 
     protected Task InsertSearchIndexesAsync(ConnType conn, TxType tx, string resourceId, JsonNode content)
         => WritesAsync(conn, tx, () => IndexAsync(conn, tx, null, resourceId, content));
@@ -884,7 +985,7 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
                 if (orValues.Length == 1)
                 {
                     whereClauses.Add($\"{column} = {P(paramIndex)}\");
-                    parameters.Add(NewParam(paramIndex, bool.Parse(orValues[0])));
+                    parameters.Add(NewParam(paramIndex, Db.Bool(orValues[0], key)));
                     paramIndex++;
                 }
                 else
@@ -893,10 +994,10 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
                     foreach (var v in orValues)
                     {
                         orParts.Add($\"{column} = {P(paramIndex)}\");
-                        parameters.Add(NewParam(paramIndex, bool.Parse(v)));
+                        parameters.Add(NewParam(paramIndex, Db.Bool(v, key)));
                         paramIndex++;
                     }
-                    whereClauses.Add($\"({string.Join(\" OR \", orParts)})\");
+                    whereClauses.Add(Db.AnyOf(orParts, true));
                 }
                 break;
             case 'I':
@@ -919,11 +1020,11 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
                     var containsParts = new List<""string>();
                     foreach (var v in orValues)
                     {
-                        containsParts.Add($\"LOWER({column}) LIKE {P(paramIndex)}\");
-                        parameters.Add(NewParam(paramIndex, $\"%{v.ToLowerInvariant()}%\"));
+                        containsParts.Add($\"LOWER({column}) LIKE LOWER({P(paramIndex)}){Db.LikeEscape}\");
+                        parameters.Add(NewParam(paramIndex, $\"%{Db.LikeText(v)}%\"));
                         paramIndex++;
                     }
-                    whereClauses.Add(containsParts.Count == 1 ? containsParts[0] : $\"({string.Join(\" OR \", containsParts)})\");
+                    whereClauses.Add(Db.AnyOf(containsParts));
                 }
                 else if (orValues.Length == 1)
                 {
@@ -982,22 +1083,22 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
             var column = \"r.\" + Db.Col(p.Target);
             object parsed = value;
             if (p.Kind == 'B')
-                parsed = bool.Parse(value);
+                parsed = Db.Bool(value, key);
             else if (p.Kind == 'N')
             {
-                if (!int.TryParse(value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out int number))
+                if (!int.TryParse(value, SearchQueryBuilder.NumberStyle, System.Globalization.CultureInfo.InvariantCulture, out int number))
                     throw new ArgumentException($\"Invalid value '{value}' for number search parameter '{key}'\");
                 parsed = number;
             }
             else if (p.Kind == 'L')
             {
-                if (!long.TryParse(value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out long number))
+                if (!long.TryParse(value, SearchQueryBuilder.NumberStyle, System.Globalization.CultureInfo.InvariantCulture, out long number))
                     throw new ArgumentException($\"Invalid value '{value}' for number search parameter '{key}'\");
                 parsed = number;
             }
             else if (p.Kind == 'M')
             {
-                if (!decimal.TryParse(value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal number))
+                if (!decimal.TryParse(value, SearchQueryBuilder.NumberStyle, System.Globalization.CultureInfo.InvariantCulture, out decimal number))
                     throw new ArgumentException($\"Invalid value '{value}' for number search parameter '{key}'\");
                 parsed = number;
             }
@@ -1010,9 +1111,9 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
         {
             var stringTable = p.Target;
             var alias = NextAlias(ref aliasIndex);
-            joins.Add($\"LEFT JOIN " (tbl-interp schema "stringTable" db) " {alias} ON {alias}.resource_id = r.id AND LOWER({alias}.value) LIKE {P(paramIndex)}\");
+            joins.Add($\"LEFT JOIN " (tbl-interp schema "stringTable" db) " {alias} ON {alias}.resource_id = r.id AND LOWER({alias}.value) LIKE LOWER({P(paramIndex)}){Db.LikeEscape}\");
             wheres.Add($\"{alias}.resource_id IS NULL\");
-            parameters.Add(NewParam(paramIndex, $\"{value.ToLowerInvariant()}%\"));
+            parameters.Add(NewParam(paramIndex, $\"{Db.LikeText(value)}%\"));
             paramIndex++;
         }
         else if (p.Kind == 't')
@@ -1063,7 +1164,7 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
         if (Parameter(parameter) is not { } p) throw new ArgumentException($\"Unknown search parameter: {parameter}\");
         if (p.IsTable)
         {
-            await CreateSearchTableAsync(conn, tx, SearchTableDdl(p), (id, content) => IndexAsync(conn, tx!, parameter, id, content));
+            await CreateSearchTableAsync(conn, tx, SearchTableDdl(p), parameter, p.Target, (id, content) => IndexAsync(conn, tx!, parameter, id, content));
             return;
         }
         var position = Array.IndexOf(InlineColumns, p.Target);
@@ -1088,7 +1189,8 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
     public async Task DropSearchAsync(string parameter)
     {
 " (open-conn-scoped db) "
-        if (Parameter(parameter) is not { IsTable: true } p) throw new ArgumentException($\"Unknown search parameter: {parameter}\");
+        if (Parameter(parameter) is not { } p) throw new ArgumentException($\"Unknown search parameter: {parameter}\");
+        if (!p.IsTable) throw new ArgumentException($\"Search parameter '{parameter}' has no search table\");
         var table = p.Target;
         await ExecuteAsync(conn, tx, $\"DROP TABLE IF EXISTS " (tbl-interp schema "table" db) "\");
     }
@@ -1110,6 +1212,14 @@ public sealed record SearchParameter(string Name, char Kind, string Target)
 // over the target types that refuse it so (SearchHelper.ResolveForwardChainsAsync).
 public sealed class UnknownSearchParameterException(string key)
     : ArgumentException($\"Unknown search parameter: {key}\");
+
+// A criterion of a conditional interaction that would leave no condition. A refusal behind a
+// chain is said again with the key of the whole chain (SearchHelper). `why` stands behind it.
+public sealed class CriterionException(string key, string why = \"\")
+    : ArgumentException($\"Criterion '{key}' cannot be applied{why}\")
+{
+    public string Why => why;
+}
 ")
 
 ; The kind of a parameter in a resource's list (see SearchParameter).
@@ -1893,6 +2003,27 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
             return null;
         }
 
+        // Find the most recent history entry - the DELETE row included, because it is the
+        // version the resource stood in when it was deleted.
+        "(r-res rn)"? previous = null;
+        await using (var cmd = "(new-cmd db)"
+            \"SELECT "(repo-column-list inline-list #t db)" FROM "(tbl schema "resource_history" db)" \" +
+            \"WHERE id = "(pp 1 db)" ORDER BY version_id DESC "(db-limit-1 db)"\", conn, tx))
+        {
+"(add-param-line 1 "id" db)"
+            await using var reader = await cmd.ExecuteReaderAsync();
+            if (await reader.ReadAsync())
+                previous = "(r-read rn)"(reader);
+        }
+
+        // The only version is not undone: nothing would be left that says the resource was
+        // ever there.
+        if (previous == null)
+        {
+            if (txScope == null) await tx.RollbackAsync();
+            throw new NoEarlierVersionException();
+        }
+
         // Delete current from resource (CASCADE deletes search indexes)
         await using (var cmd = "(new-cmd db)"
             \"DELETE FROM "(tbl-public rn db)" WHERE id = "(pp 1 db)"\", conn, tx))
@@ -1914,28 +2045,6 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
         }
 ")) "")
 "
-        // Find the most recent history entry - the DELETE row included, because it is the
-        // version the resource stood in when it was deleted.
-        "(r-res rn)"? previous = null;
-        await using (var cmd = "(new-cmd db)"
-            \"SELECT "(repo-column-list inline-list #t db)" FROM "(tbl schema "resource_history" db)" \" +
-            \"WHERE id = "(pp 1 db)" ORDER BY version_id DESC "(db-limit-1 db)"\", conn, tx))
-        {
-"(add-param-line 1 "id" db)"
-            await using var reader = await cmd.ExecuteReaderAsync();
-            if (await reader.ReadAsync())
-                previous = "(r-read rn)"(reader);
-        }
-
-        if (previous == null)
-        {
-            // No prior history to restore: rollback effectively deleted the resource.
-            // Return the just-deleted state so the handler reports 200 (with last-known
-            // content) instead of 404 (which mis-reports a state change as failure).
-            if (txScope == null) await tx.CommitAsync();
-            return current;
-        }
-
         // Which operation wrote that version? A DELETE row means the resource was deleted at
         // that point, so this is where the rollback ends: the current row is already gone and
         // the delete row stays where it is. Undoing the version leaves exactly the state that
@@ -2137,7 +2246,7 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
 (define (repo-search rn schema inline-list all-table-search-list has-history db)
     ($
 "    public async Task<(List<"(r-res rn)"> resources, int total)> SearchAsync(
-        IQueryCollection queryParams, int count, int offset)
+        IQueryCollection queryParams, int count, int offset, bool strict = false)
     {
         var whereClauses = new List<""string>();
         var joins = new List<""string>();
@@ -2146,18 +2255,39 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
         var aliasIndex = 0;
         var sortParam = \"\";
 
-        foreach (var param in queryParams)
+        // Read strictly, the parameters are the criteria of a conditional interaction, which
+        // decide what is deleted or replaced: each one must leave a condition, and what the loop
+        // would pass over is refused. A parameter given twice is two criteria.
+        (string key, string value)? criterion = null;
+        int wheresBefore = 0, joinsBefore = 0;
+        void RequireNarrowed()
         {
+            if (criterion is { } c && !Narrowed(c.key, c.value, whereClauses.Count > wheresBefore, joins.Count > joinsBefore))
+                throw new CriterionException(c.key);
+        }
+
+        foreach (var (param, made) in strict ? EachValue(queryParams) : queryParams.Select(p => (p, false)))
+        {
+            if (strict)
+            {
+                RequireNarrowed();
+                criterion = made ? null : (param.Key, param.Value.ToString());
+                (wheresBefore, joinsBefore) = (whereClauses.Count, joins.Count);
+                if (!made && !IsCriterion(param.Key, param.Value.ToString()))
+                    throw new CriterionException(param.Key);
+            }
+
             var key = param.Key;
             if (key == \"_count\" || key == \"_offset\" || key == \"_total\" ||
                 key == \"_include\" || key == \"_revinclude\" ||
                 key == \"_include:iterate\" || key == \"_revinclude:iterate\" ||
-                key == \"_summary\" || key == \"_elements\")
+                key == \"_summary\" || key == \"_elements\" ||
+                key == \"_format\" || key == \"_pretty\")
                 continue;
 
             // Skip chained params, _has, and composite params (handled by handler;
             // its names, as handlers.scm has them)
-            if (key.Contains('.') || key.StartsWith(\"_has:\") ||
+            if (key.Contains('.') || key.StartsWith(\"_has:\", StringComparison.Ordinal) ||
                 key == \"code-value-quantity\" || key == \"code-value-concept\" ||
                 key == \"component-code-value-quantity\" || key == \"component-code-value-concept\")
                 continue;
@@ -2168,7 +2298,7 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
                 continue;
             }
 "
-        ; Reverse-existence filter cases (per-project; see existsfilter.scm)
+        ; Reverse-existence filter cases (see existsfilter.scm)
         (if (r-generic? rn)
 "            if (AddOwnFilter(param, key, joins, whereClauses, parameters, ref paramIndex, ref aliasIndex)) continue;
 "
@@ -2202,12 +2332,12 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
             // Within each entry, comma-separated values are OR.
             foreach (var singleValue in param.Value)
             {
-                if (singleValue == null) continue;
-                var orValues = singleValue.Split(',').Select(v => v.Trim()).Where(v => v.Length > 0).ToArray();
+                if (singleValue == null && key != \"_id\") continue;
+                var orValues = (singleValue ?? \"\").Split(',').Select(v => v.Trim()).Where(v => v.Length > 0).ToArray();
                 if (orValues.Length == 0)
                 {
                     // An _id without a usable value must not widen the search. Dropping it silently
-                    // turns a caller-bound query into everything the tenant filter still allows, so
+                    // turns a query for one resource into everything the other criteria allow, so
                     // the criterion matches nothing instead. Other parameters keep the old behaviour:
                     // an empty filter field there means the filter was not set.
                     if (key == \"_id\")
@@ -2252,6 +2382,8 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
                 }
             }
         }
+
+        RequireNarrowed();
 
         var whereClause = whereClauses.Count > 0 ? \"WHERE \" + string.Join(\" AND \", whereClauses) : \"\";
         var joinClause = string.Join(\" \", joins);
@@ -2314,7 +2446,7 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
                         if (orValues.Length == 1)
                         {
                             whereClauses.Add($\"r."col" = {P(paramIndex)}\");
-                            parameters.Add(NewParam(paramIndex, bool.Parse(orValues[0])));
+                            parameters.Add(NewParam(paramIndex, Db.Bool(orValues[0], key)));
                             paramIndex++;
                         }
                         else
@@ -2323,10 +2455,10 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
                             foreach (var v in orValues)
                             {
                                 orParts.Add($\"r."col" = {P(paramIndex)}\");
-                                parameters.Add(NewParam(paramIndex, bool.Parse(v)));
+                                parameters.Add(NewParam(paramIndex, Db.Bool(v, key)));
                                 paramIndex++;
                             }
-                            whereClauses.Add($\"({string.Join(\" OR \", orParts)})\");
+                            whereClauses.Add(Db.AnyOf(orParts, true));
                         }
                         break;
 
@@ -2345,11 +2477,11 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
                             var containsParts = new List<""string>();
                             foreach (var v in orValues)
                             {
-                                containsParts.Add($\"LOWER(r."col") LIKE {P(paramIndex)}\");
-                                parameters.Add(NewParam(paramIndex, $\"%{v.ToLowerInvariant()}%\"));
+                                containsParts.Add($\"LOWER(r."col") LIKE LOWER({P(paramIndex)}){Db.LikeEscape}\");
+                                parameters.Add(NewParam(paramIndex, $\"%{Db.LikeText(v)}%\"));
                                 paramIndex++;
                             }
-                            whereClauses.Add(containsParts.Count == 1 ? containsParts[0] : $\"({string.Join(\" OR \", containsParts)})\");
+                            whereClauses.Add(Db.AnyOf(containsParts));
                         }
                         else if (orValues.Length == 1)
                         {
@@ -2623,7 +2755,8 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
             (null, not null) => "
     " $\""
     (db3 db (lambda (db) (case db
-        ((PostgreSql Sqlite) " LIMIT -1 OFFSET {offset}")
+        ((PostgreSql) " OFFSET {offset}")
+        ((Sqlite) " LIMIT -1 OFFSET {offset}")
         ((SqlServer) " OFFSET {offset} ROWS"))))
     "\","
 "
@@ -2645,12 +2778,12 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
                 var conds = new List<""string>();
                 if (sys != null) { conds.Add($\"system = {P(conds.Count + 1)}\"); whereArgs0.Add(sys); }
                 if (code != null) { conds.Add($\"value = {P(conds.Count + 1)}\"); whereArgs0.Add(code); }
-                whereSql0 = string.Join(\" AND \", conds);
+                whereSql0 = conds.Count > 0 ? string.Join(\" AND \", conds) : \"value IS NOT NULL\";
             }
             else
             {
-                whereSql0 = $\"{paramColumn0} IS NOT NULL AND LOWER({paramColumn0}) LIKE {P(1)}\";
-                whereArgs0.Add($\"{value.ToLowerInvariant()}%\");
+                whereSql0 = $\"{paramColumn0} IS NOT NULL AND LOWER({paramColumn0}) LIKE LOWER({P(1)}){Db.LikeEscape}\";
+                whereArgs0.Add($\"{Db.LikeText(value)}%\");
             }
 
             await using var cmd4 = "(new-cmd-alias db)"
@@ -2677,12 +2810,12 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
                 var conds = new List<""string>();
                 if (sys != null) { conds.Add($\"system = {P(conds.Count + 1)}\"); whereArgs1.Add(sys); }
                 if (code != null) { conds.Add($\"value = {P(conds.Count + 1)}\"); whereArgs1.Add(code); }
-                whereSql1 = string.Join(\" AND \", conds);
+                whereSql1 = conds.Count > 0 ? string.Join(\" AND \", conds) : \"value IS NOT NULL\";
             }
             else
             {
-                whereSql1 = $\"{propColumn} IS NOT NULL AND LOWER({propColumn}) LIKE {P(1)}\";
-                whereArgs1.Add($\"{value.ToLowerInvariant()}%\");
+                whereSql1 = $\"{propColumn} IS NOT NULL AND LOWER({propColumn}) LIKE LOWER({P(1)}){Db.LikeEscape}\";
+                whereArgs1.Add($\"{Db.LikeText(value)}%\");
             }
 
             await using var cmd2 = "(new-cmd-alias db)"
@@ -2710,12 +2843,12 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
             var conds = new List<""string>();
             if (sys != null) { conds.Add($\"system = {P(conds.Count + 1)}\"); whereArgs2.Add(sys); }
             if (code != null) { conds.Add($\"value = {P(conds.Count + 1)}\"); whereArgs2.Add(code); }
-            whereSql2 = string.Join(\" AND \", conds);
+            whereSql2 = conds.Count > 0 ? string.Join(\" AND \", conds) : \"value IS NOT NULL\";
         }
         else
         {
-            whereSql2 = $\"{paramColumn} IS NOT NULL AND LOWER({paramColumn}) LIKE {P(1)}\";
-            whereArgs2.Add($\"{value.ToLowerInvariant()}%\");
+            whereSql2 = $\"{paramColumn} IS NOT NULL AND LOWER({paramColumn}) LIKE LOWER({P(1)}){Db.LikeEscape}\";
+            whereArgs2.Add($\"{Db.LikeText(value)}%\");
         }
 
         await using var cmd3 = "(new-cmd-alias db)"
@@ -2852,7 +2985,7 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
 ; that way: TIMESTAMPTZ carries the zone, so Npgsql returns Kind=Utc. SQL Server's DATETIME2 and
 ; SQLite's TEXT carry none, so the driver hands back Kind=Unspecified - the right instant with no
 ; label on it. Formatting that with "zzz" then stamps the server's local offset onto digits that
-; are already UTC (an hour on the clock in Berlin becomes an hour that never happened), and
+; are already UTC (on a server at +01:00 the time is an hour off), and
 ; ToUniversalTime() subtracts that offset outright. Both are what the Last-Modified header, the
 ; If-Modified-Since comparison and a history bundle's response.lastModified are built from, so
 ; every one of them ran up to a full offset early on those two backends. Saying Kind=Utc here is
@@ -3192,7 +3325,7 @@ internal static class SortTargets
 
 "))
 
-; --- BuildOrderBy is defined in orderby.scm (per-project; see map.dsl) ---
+; --- BuildOrderBy is defined in orderby.scm (see map.dsl) ---
 
 
 ; ===================================================================
@@ -3253,6 +3386,30 @@ public static class Db
             builder.NoResetOnClose = true;
         return Npgsql.NpgsqlDataSource.Create(builder.ConnectionString);
     }
+
+    // true or false of a query; any other word is refused by name.
+    public static bool Bool(string value, string parameter) => bool.TryParse(value, out var word) ? word
+        : throw new ArgumentException($\"Invalid value '{value}' for boolean search parameter '{parameter}'\");
+
+    // A value as the text of a LIKE pattern that stands for itself: %, _ and (SQL Server) [
+    // would match more than they are. PostgreSQL escapes with the backslash unasked, the
+    // others are told so behind the pattern. It is NOT lowered here: the statement lowers it
+    // with the function that lowers the column (LOWER(column) LIKE LOWER(pattern)) -- .NET and
+    // a database agree on the letters of ASCII and differ somewhere beyond them, and where
+    // they differ a name is not found by itself.
+    public static string LikeText(string value) => value
+        .Replace(\"\\\\\", \"\\\\\\\\\").Replace(\"%\", \"\\\\%\").Replace(\"_\", \"\\\\_\").Replace(\"[\", \"\\\\[\");
+    public static string LikeEscape => Kind == DbKind.PostgreSql ? \"\" : \" ESCAPE '\\\\'\";
+
+    // Alternatives as one condition. A long list is written in groups of fifty: a list of OR
+    // is an expression nested once for each of them, and SQLite refuses one nested too deep.
+    public static string AnyOf(IReadOnlyList<""string> parts, bool bracketed = false)
+    {
+        if (parts.Count == 1) return bracketed ? $\"({parts[0]})\" : parts[0];
+        if (parts.Count <= 50) return $\"({string.Join(\" OR \", parts)})\";
+        return \"(\" + string.Join(\" OR \", parts.Chunk(50).Select(group => $\"({string.Join(\" OR \", group)})\")) + \")\";
+    }
+
     public static void UseSqlServer(string connectionString) { Kind = DbKind.SqlServer; _connectionString = connectionString; }
     public static void UseSqlite(string connectionString) { Kind = DbKind.Sqlite; _connectionString = connectionString; }
 
@@ -3415,6 +3572,11 @@ namespace "(project-name)".Repositories;
 
 internal static class SearchQueryBuilder
 {
+    // How a number of a request is written: a sign before it, a point, an exponent -- no
+    // blanks, no sign behind it, no separators.
+    internal const System.Globalization.NumberStyles NumberStyle = System.Globalization.NumberStyles.AllowLeadingSign |
+        System.Globalization.NumberStyles.AllowDecimalPoint | System.Globalization.NumberStyles.AllowExponent;
+
 "))
 
 (define (sqb-body db)
@@ -3466,19 +3628,19 @@ internal static class SearchQueryBuilder
                     paramIndex++;
                     break;
                 case \"contains\":
-                    orParts.Add($\"LOWER({alias}.value) LIKE {P(paramIndex)}\");
-                    parameters.Add(NewParam(paramIndex, $\"%{value.ToLowerInvariant()}%\"));
+                    orParts.Add($\"LOWER({alias}.value) LIKE LOWER({P(paramIndex)}){Db.LikeEscape}\");
+                    parameters.Add(NewParam(paramIndex, $\"%{Db.LikeText(value)}%\"));
                     paramIndex++;
                     break;
                 default:
-                    orParts.Add($\"LOWER({alias}.value) LIKE {P(paramIndex)}\");
-                    parameters.Add(NewParam(paramIndex, $\"{value.ToLowerInvariant()}%\"));
+                    orParts.Add($\"LOWER({alias}.value) LIKE LOWER({P(paramIndex)}){Db.LikeEscape}\");
+                    parameters.Add(NewParam(paramIndex, $\"{Db.LikeText(value)}%\"));
                     paramIndex++;
                     break;
             }
         }
 
-        wheres.Add(orParts.Count == 1 ? orParts[0] : $\"({string.Join(\" OR \", orParts)})\");
+        wheres.Add(Db.AnyOf(orParts));
     }
 
 "))
@@ -3528,14 +3690,14 @@ internal static class SearchQueryBuilder
         }
 
         if (orParts.Count > 0)
-            wheres.Add(orParts.Count == 1 ? orParts[0] : $\"({string.Join(\" OR \", orParts)})\");
+            wheres.Add(Db.AnyOf(orParts));
     }
 
     private static string TokenValueCondition(string alias, int paramIndex, bool contains) =>
-        contains ? $\"LOWER({alias}.value) LIKE {P(paramIndex)}\" : $\"{alias}.value = {P(paramIndex)}\";
+        contains ? $\"LOWER({alias}.value) LIKE LOWER({P(paramIndex)}){Db.LikeEscape}\" : $\"{alias}.value = {P(paramIndex)}\";
 
     private static string TokenValueParam(string value, bool contains) =>
-        contains ? $\"%{value.ToLowerInvariant()}%\" : value;
+        contains ? $\"%{Db.LikeText(value)}%\" : value;
 
 "))
 
@@ -3653,7 +3815,7 @@ internal static class SearchQueryBuilder
         }
 
         if (orParts.Count > 0)
-            wheres.Add(orParts.Count == 1 ? orParts[0] : $\"({string.Join(\" OR \", orParts)})\");
+            wheres.Add(Db.AnyOf(orParts));
     }
 
 "))
@@ -3677,7 +3839,10 @@ internal static class SearchQueryBuilder
 
             DateTime low, high;
             try { (low, high) = FhirDateHelper.ParseFhirDateRange(dateStr); }
-            catch (FormatException) { throw new ArgumentException($\"Invalid value '{value}' for date search parameter '{paramName}'\"); }
+            catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentException)
+            {
+                throw new ArgumentException($\"Invalid value '{value}' for date search parameter '{paramName}'\");
+            }
 
             switch (prefix)
             {
@@ -3711,7 +3876,7 @@ internal static class SearchQueryBuilder
         }
 
         if (orParts.Count > 0)
-            wheres.Add(orParts.Count == 1 ? orParts[0] : $\"({string.Join(\" OR \", orParts)})\");
+            wheres.Add(Db.AnyOf(orParts));
     }
 
 "))
@@ -3742,7 +3907,7 @@ internal static class SearchQueryBuilder
                 numStr = value[2..];
             }
 
-            if (!" parse-method "(numStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out " cs-type " parsed))
+            if (!" parse-method "(numStr, SearchQueryBuilder.NumberStyle, System.Globalization.CultureInfo.InvariantCulture, out " cs-type " parsed))
                 throw new ArgumentException($\"Invalid value '{value}' for number search parameter '{paramName}'\");
 
             var op = prefix switch
@@ -3762,7 +3927,7 @@ internal static class SearchQueryBuilder
         }
 
         if (orParts.Count > 0)
-            wheres.Add(orParts.Count == 1 ? orParts[0] : $\"({string.Join(\" OR \", orParts)})\");
+            wheres.Add(Db.AnyOf(orParts));
     }
 
 "))
@@ -3788,7 +3953,7 @@ internal static class SearchQueryBuilder
                 numStr = value[2..];
             }
 
-            if (!decimal.TryParse(numStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal parsed))
+            if (!decimal.TryParse(numStr, SearchQueryBuilder.NumberStyle, System.Globalization.CultureInfo.InvariantCulture, out decimal parsed))
                 throw new ArgumentException($\"Invalid value '{value}' for number search parameter\");
 
             var op = prefix switch
@@ -3808,7 +3973,7 @@ internal static class SearchQueryBuilder
         }
 
         if (orParts.Count > 0)
-            wheres.Add(orParts.Count == 1 ? orParts[0] : $\"({string.Join(\" OR \", orParts)})\");
+            wheres.Add(Db.AnyOf(orParts));
     }
 
 "))
@@ -3889,7 +4054,7 @@ internal static class SearchQueryBuilder
             }
         }
 
-        wheres.Add(orParts.Count == 1 ? orParts[0] : $\"({string.Join(\" OR \", orParts)})\");
+        wheres.Add(Db.AnyOf(orParts));
     }
 
 "))
@@ -3923,7 +4088,7 @@ internal static class SearchQueryBuilder
                 numStr = numStr[2..];
             }
 
-            if (!decimal.TryParse(numStr, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out decimal parsed))
+            if (!decimal.TryParse(numStr, SearchQueryBuilder.NumberStyle, System.Globalization.CultureInfo.InvariantCulture, out decimal parsed))
                 throw new ArgumentException($\"Invalid value '{value}' for quantity search parameter\");
 
             string condition;
@@ -3974,7 +4139,7 @@ internal static class SearchQueryBuilder
         }
 
         if (orParts.Count > 0)
-            wheres.Add(orParts.Count == 1 ? orParts[0] : $\"({string.Join(\" OR \", orParts)})\");
+            wheres.Add(Db.AnyOf(orParts));
     }
 
 "))
@@ -4025,7 +4190,7 @@ internal static class SearchQueryBuilder
         }
 
         if (orParts.Count > 0)
-            wheres.Add(orParts.Count == 1 ? orParts[0] : $\"({string.Join(\" OR \", orParts)})\");
+            wheres.Add(Db.AnyOf(orParts));
     }
 
 "   )

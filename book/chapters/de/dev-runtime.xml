@@ -1,0 +1,1601 @@
+<chapter xml:id="dev-runtime">
+  <title>Das Laufzeitsystem</title>
+  <para><indexterm significance="preferred"><primary>Laufzeitsystem</primary></indexterm><indexterm significance="preferred"><primary><filename>packages/fhir/</filename></primary></indexterm>Das Laufzeitsystem ist das Scaly-Paket <literal>fhir</literal> in
+    <filename>packages/fhir/0.1.0/</filename>: alles am Scaly-Server, was
+    von Hand geschrieben ist. Es bekommt ein Modell als einen einzigen Text
+    übergeben, stellt die Verbindung zu einer Datenbank her, legt seine
+    Routen nach der Liste der Ressourcentypen im Modell an und lauscht, bis
+    ein Signal es auffordert, sich zu beenden. Dieses Kapitel beschreibt,
+    wie das Paket gegliedert ist, wie das Programm startet und endet, wie
+    aus Methode und Pfad ein Handler wird, womit ein Handler antwortet und
+    wie die Bytes einer Antwort geschrieben werden – beim letzten Punkt
+    steht hinter jeder Zeile dieselbe Forderung: Der C#-Server beantwortet
+    dieselbe Anfrage mit denselben Bytes, und das Laufzeitsystem muss es
+    auch. Was ein Handler mit einer Ressource tut, behandelt
+    <xref linkend="dev-interactions"/>, die Datenbank
+    <xref linkend="dev-storage"/>, die Suche
+    <xref linkend="dev-search"/>.</para>
+
+  <section xml:id="dev-runtime-package">
+    <title>Das Paket und seine Module</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir.scaly</filename></primary></indexterm><indexterm><primary>Pakete der Scaly-Toolchain</primary></indexterm>Die Paketdatei
+      <filename>packages/fhir/0.1.0/fhir.scaly</filename> nennt, worauf
+      sich das Laufzeitsystem stützt, und zählt seine Module auf. Die sechs
+      <literal>package</literal>-Zeilen nennen lauter Pakete, die die
+      Scaly-Toolchain mitbringt; nichts wird von anderswo geholt:</para>
+    <programlisting language="scaly">package scaly 0.2.0
+package http 0.2.0
+package json 0.2.0
+package pg 0.2.0
+package sqlite 0.1.0
+package tds 0.1.0</programlisting>
+    <para><literal>scaly</literal> ist die Standardbibliothek
+      (Speicherseiten, Arrays und Slices, Dateien, TCP, Threads und Tasks,
+      die Signale); <literal>http</literal> ist der HTTP-Server – der
+      <classname>Request</classname>, die <classname>Response</classname>,
+      der <classname>Router</classname>, die Verbindungsschleife, der Cache
+      für Dateien; <literal>json</literal> enthält den Leser, den Wertebaum
+      <classname>JsonValue</classname> und den Schreiber
+      <classname>JsonWriter</classname>; <literal>pg</literal>,
+      <literal>sqlite</literal> und <literal>tds</literal> sind die Treiber
+      für PostgreSQL, SQLite und SQL Server. Das Laufzeitsystem hat keinen
+      eigenen HTTP-Parser, keinen eigenen JSON-Parser und kein eigenes
+      Übertragungsprotokoll. Wo dieses Kapitel sagt, was eines dieser
+      Pakete tut, ist es aus den Quellen der Toolchain gelesen, und dort
+      wäre es auch zu ändern.</para>
+    <para>Ein Modul ist eine Datei in
+      <filename>packages/fhir/0.1.0/fhir/</filename>, die seinen Namen
+      trägt. Die vier Module, die selbst Module enthalten
+      (<literal>postgresql</literal>, <literal>sqlite</literal>,
+      <literal>sqlserver</literal>, <literal>sql</literal>), haben neben
+      ihrer Datei ein Verzeichnis desselben Namens. Die Paketdatei zählt sie
+      in der folgenden Reihenfolge auf. Eine Routine wird aus jedem Modul
+      mit ihrem bloßen Namen aufgerufen –
+      <function>answer_format</function> aus dem sechsten ruft
+      <function>parse_pairs</function> aus dem zwölften auf –, die
+      Reihenfolge der Liste legt also nichts fest.</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="3*"/>
+        <colspec colwidth="8*"/>
+        <colspec colwidth="3*"/>
+        <thead>
+          <row><entry>Modul</entry><entry>was es enthält</entry><entry>behandelt in</entry></row>
+        </thead>
+        <tbody>
+          <row><entry><literal>Config</literal></entry><entry>die Einstellungen, aus der Umgebung gelesen, und die Beurteilung einer Adresse und einer Verbindungszeichenfolge; die Nummern der drei Datenbanken</entry><entry><xref linkend="dev-runtime-config"/></entry></row>
+          <row><entry><literal>Json</literal></entry><entry>Bytes, die an einen Puffer angehängt werden: ein Text, eine Dezimalzahl, ein Text in Kleinbuchstaben</entry><entry><xref linkend="dev-runtime-json"/></entry></row>
+          <row><entry><literal>Instant</literal></entry><entry>ein Zeitpunkt und seine Schreibweisen</entry><entry><xref linkend="dev-runtime-times"/></entry></row>
+          <row><entry><literal>Uuid</literal></entry><entry>eine zufällige ID</entry><entry><xref linkend="dev-runtime-times"/></entry></row>
+          <row><entry><literal>Xml</literal></entry><entry>eine Ressource in JSON, als XML geschrieben</entry><entry><xref linkend="dev-runtime-xml"/></entry></row>
+          <row><entry><literal>FhirResult</literal></entry><entry>die Form, in der eine Antwort verlangt wird, die eine Stelle, durch die jede FHIR-Antwort hinausgeht, das OperationOutcome eines Fehlers</entry><entry><xref linkend="dev-runtime-answers"/></entry></row>
+          <row><entry><literal>Resource</literal></entry><entry>die Typen, die der Server speichert, wie ein Schreibvorgang oder ein Lesen ausgegangen ist, die Bytes, als die eine Version gespeichert wird</entry><entry><xref linkend="dev-runtime-json"/></entry></row>
+          <row><entry><literal>Tables</literal></entry><entry>das Modell zur Laufzeit: Sein Text bekommt einmal einen Index und wird nach Art und Schlüssel gefragt</entry><entry><xref linkend="dev-runtime-model"/></entry></row>
+          <row><entry><literal>Validator</literal></entry><entry>was für eine Ressource gelten muss, bevor sie gespeichert wird</entry><entry><xref linkend="dev-interactions"/></entry></row>
+          <row><entry><literal>Binary</literal></entry><entry>der eine Typ, dessen Daten getrennt gehalten und als Bytes ausgegeben werden</entry><entry><xref linkend="dev-interactions"/></entry></row>
+          <row><entry><literal>Search</literal></entry><entry>die Zeilen, die eine Ressource in ihre Suchtabellen einträgt</entry><entry><xref linkend="dev-search"/></entry></row>
+          <row><entry><literal>Query</literal></entry><entry>die Parameter einer Anfrage als Paare, dekodiert, in der Reihenfolge, in der sie gekommen sind</entry><entry><xref linkend="dev-runtime-reading"/>, <xref linkend="dev-search"/></entry></row>
+          <row><entry><literal>Db</literal></entry><entry>eine Verbindung zu der Datenbank, die in Gebrauch ist, gleich, welche es ist, und ihr Dialekt</entry><entry><xref linkend="dev-storage"/></entry></row>
+          <row><entry><literal>postgresql</literal>, <literal>sqlite</literal>, <literal>sqlserver</literal></entry><entry>je ein Modul <literal>DatabaseProvider</literal>: wo die Datenbank ist und wie eine Verbindung zu ihr geöffnet wird</entry><entry><xref linkend="dev-storage"/></entry></row>
+          <row><entry><literal>Database</literal></entry><entry>der Provider als Union der drei und die Arbeit beim Start</entry><entry><xref linkend="dev-storage"/></entry></row>
+          <row><entry><literal>sql</literal></entry><entry>die Operationen auf der Datenbank, einmal für alle drei geschrieben: <literal>ResourceRepository</literal></entry><entry><xref linkend="dev-storage"/></entry></row>
+          <row><entry/><entry><literal>SearchQueryBuilder</literal>, <literal>Autocomplete</literal></entry><entry><xref linkend="dev-search"/></entry></row>
+          <row><entry><literal>Repository</literal></entry><entry>die Operationen, die die Handler aufrufen, jede an die Datenbank weitergegeben, die in Gebrauch ist</entry><entry><xref linkend="dev-storage"/></entry></row>
+          <row><entry><literal>Chains</literal></entry><entry>verkettete und umgekehrt verkettete Parameter, mitgelieferte Ressourcen</entry><entry><xref linkend="dev-search"/></entry></row>
+          <row><entry><literal>Composite</literal></entry><entry>zusammengesetzte Parameter</entry><entry><xref linkend="dev-search"/></entry></row>
+          <row><entry><literal>Subset</literal></entry><entry>eine Ressource aus der Antwort einer Suche, durch <literal>_summary</literal> oder <literal>_elements</literal> gekürzt</entry><entry><xref linkend="dev-runtime-subset"/></entry></row>
+          <row><entry><literal>Files</literal></entry><entry>die Dateien des Web-Verzeichnisses (web root)</entry><entry><xref linkend="dev-runtime-files"/></entry></row>
+          <row><entry><literal>Metadata</literal></entry><entry>das CapabilityStatement, die Suchparameter eines Typs, die beiden Routen zur Zustandsabfrage</entry><entry><xref linkend="dev-interactions"/></entry></row>
+          <row><entry><literal>Handlers</literal></entry><entry>die Routen eines Ressourcentyps und ihre Handler</entry><entry><xref linkend="dev-runtime-routes"/></entry></row>
+          <row><entry><literal>SystemHistory</literal></entry><entry>die Historie aller Typen in einem Bundle</entry><entry><xref linkend="dev-interactions"/></entry></row>
+          <row><entry><literal>Patch</literal></entry><entry>ein JSON Patch, angewandt auf eine gespeicherte Ressource</entry><entry><xref linkend="dev-interactions"/></entry></row>
+          <row><entry><literal>Seed</literal></entry><entry>die Anfangsdaten</entry><entry><xref linkend="dev-interactions"/></entry></row>
+          <row><entry><literal>Admin</literal></entry><entry>die Wartungsrouten einer Datenbank</entry><entry><xref linkend="dev-interactions"/></entry></row>
+          <row><entry><literal>Bundle</literal></entry><entry>ein Batch, eine Transaktion oder ein Searchset, an den Server gesendet</entry><entry><xref linkend="dev-interactions"/></entry></row>
+          <row><entry><literal>Upgrade</literal></entry><entry>die Upgrade-Schritte beim Start</entry><entry><xref linkend="dev-storage"/></entry></row>
+          <row><entry><literal>Server</literal></entry><entry>die eine Prozedur, die ein erzeugtes Programm aufruft, und was jede Verbindung ausführt</entry><entry><xref linkend="dev-runtime-start"/>, <xref linkend="dev-runtime-serving"/></entry></row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+  </section>
+
+  <section xml:id="dev-runtime-model">
+    <title>Das übergebene Modell</title>
+    <para><indexterm><primary>Modell</primary><secondary>als Datensätze zur Laufzeit</secondary></indexterm><indexterm><primary><filename role="made">server/fire.scaly</filename></primary></indexterm>Das Programm, das der Generator schreibt,
+      <filename role="made">server/fire.scaly</filename>, ist ein
+      <function>main</function> von vier Zeilen: Es legt ein Array von Bytes
+      an, lässt <function>model_write</function> und
+      <function>schema_write</function> daran anhängen und ruft
+      <function>serve_model</function> mit dem Array als Slice auf. Diese
+      beiden Prozeduren sind die erzeugten Module
+      <filename role="made">server/fire/Model.scaly</filename> und
+      <filename role="made">server/fire/Schema.scaly</filename>; jede ihrer
+      Anweisungen hängt eine Zeichenkette an. Das Modell erreicht das
+      Laufzeitsystem also als Daten: als ein einziger Text aus Datensätzen,
+      ohne eine erzeugte Routine, die das Laufzeitsystem seinerseits
+      aufriefe.</para>
+    <para><indexterm significance="preferred"><primary>Datensatz (im Text des Modells)</primary></indexterm>Ein Datensatz beginnt mit einer Zeile
+      <literal>@@</literal><replaceable>Art</replaceable><literal>:</literal><replaceable>Schlüssel</replaceable>
+      und enthält alles, was bis zur nächsten solchen Zeile folgt, ohne den
+      letzten Zeilenvorschub. Die Art ist ein einzelnes Zeichen. Der Kopf der erzeugten Datei
+      <filename role="made">server/fire/Model.scaly</filename> zählt alle Arten auf; geschrieben
+      wird er von <filename>codegen/model.scm</filename>, und dort kommt
+      eine neue Art hinzu:</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="1*"/>
+        <colspec colwidth="7*"/>
+        <colspec colwidth="4*"/>
+        <thead>
+          <row><entry>Art</entry><entry>was ein solcher Datensatz enthält</entry><entry>abgefragt mit</entry></row>
+        </thead>
+        <tbody>
+          <row><entry><literal>=</literal></entry><entry>was es nur einmal gibt: <literal>types</literal> (die Ressourcentypen, die der Server speichert, durch Leerzeichen getrennt), <literal>unversioned</literal> (diejenigen davon, die keine Historie haben), <literal>route</literal> (der Pfad, mit dem jede Route beginnt), <literal>version</literal> (die Version des Schemas), <literal>capability</literal> (das CapabilityStatement), <literal>upgrades</literal>; und, aus <function>schema_write</function>, für jede Datenbank das Skript, das das Schema anlegt, und die beiden, die die Indizes anlegen und entfernen</entry><entry><function>model_types</function>, <function>model_unversioned</function>, <function>model_route</function>, <function>model_version</function>, <function>model_capability</function>, <function>database_script_named</function></entry></row>
+          <row><entry><literal>T</literal></entry><entry>die Member eines Typs, je Member eine Zeile</entry><entry><function>model_type</function></entry></row>
+          <row><entry><literal>C</literal></entry><entry>die Werte einer Codeliste</entry><entry><function>model_codes</function></entry></row>
+          <row><entry><literal>S</literal></entry><entry>die Suchtabellen eines Ressourcentyps</entry><entry><function>model_searches</function></entry></row>
+          <row><entry><literal>R</literal></entry><entry>seine Referenzparameter</entry><entry><function>model_references</function></entry></row>
+          <row><entry><literal>K</literal></entry><entry>die Spalten, die er neben seinem Inhalt führt</entry><entry><function>model_columns</function></entry></row>
+          <row><entry><literal>N</literal></entry><entry>seine Suchparameter nach Namen, jeder mit seiner Tabelle</entry><entry><function>model_search_names</function></entry></row>
+          <row><entry><literal>O</literal></entry><entry>wonach er sortiert werden kann</entry><entry><function>model_sorts</function></entry></row>
+          <row><entry><literal>Y</literal></entry><entry>wonach über eine Referenz auf ihn sortiert werden darf</entry><entry><function>model_sort_targets</function></entry></row>
+          <row><entry><literal>Q</literal></entry><entry>die Member, die eine Ressource dieses Typs haben muss</entry><entry><function>model_required</function></entry></row>
+          <row><entry><literal>P</literal></entry><entry>seine Suchparameter als Bundle vom Typ Searchset</entry><entry><function>model_search_parameters</function></entry></row>
+          <row><entry><literal>U</literal></entry><entry>was ein Upgrade-Schritt neben seinem SQL tut</entry><entry><function>model_value</function>, in <filename>packages/fhir/0.1.0/fhir/Upgrade.scaly</filename></entry></row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Tables.scaly</filename></primary></indexterm><indexterm><primary><function>model_install</function></primary></indexterm><indexterm><primary><function>model_value</function></primary></indexterm>Das Modul <literal>Tables</literal> ist trotz seines Namens das
+      Modell zur Laufzeit: <function>model_install</function> durchläuft beim Start den Text und schreibt für jeden
+      Datensatz vier Zahlen in einen Slice – wo sein Schlüssel beginnt und
+      wie lang er ist, wo sein Wert beginnt und wie lang er ist. Der Index
+      ist ein <classname>ModelIndex</classname> aus dem Text und diesem
+      Slice. <function>model_value</function> durchläuft den Index nach
+      einer Art und einem Schlüssel, vergleicht zuerst die Länge des
+      Schlüssels und liefert eine Sicht in den Text, die leer ist, wenn es
+      keinen solchen Datensatz gibt. Fast alles andere in dem Modul besteht
+      aus einer Zeile, die eine Art nennt:
+      <function>model_columns</function> ist
+      <literal>model_value(75, name)</literal>, und 75 ist der Buchstabe K.
+      Nur <function>model_search_parameters</function> fügt etwas Eigenes
+      hinzu: das leere Bundle für einen Namen ohne Datensatz. Was eine Zeile
+      eines Datensatzes bedeutet, muss der Leser wissen: Eine Routine, die
+      den <replaceable>i</replaceable>-ten Eintrag einer Liste braucht,
+      ruft <function>entry</function> aus
+      <filename>packages/fhir/0.1.0/fhir/Resource.scaly</filename> auf und
+      gibt das Trennzeichen an – ein Leerzeichen, ein Komma, einen
+      Doppelpunkt.</para>
+    <para>Zwei Dinge sind hier durch die Threads erzwungen und stehen noch
+      einmal unter <xref linkend="dev-runtime-must"/>: Der Text muss den
+      Aufruf von <function>serve_model</function> überleben, weil alles, was
+      <function>model_value</function> liefert, in ihn hineinzeigt; und die Adresse
+      des Index liegt in <varname>model_index</varname>, einer
+      <literal>shared atomic</literal>-Zelle, weil die Anfragen in anderen
+      Threads beantwortet werden als in dem, der den Index angelegt
+      hat.</para>
+  </section>
+
+  <section xml:id="dev-runtime-start">
+    <title>Wie das Programm startet</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Server.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><function>serve_model</function></primary></indexterm><indexterm><primary>Starten des Servers</primary><secondary>die Schritte von <function>serve_model</function></secondary></indexterm>Das ganze Leben des Programms steht im Rumpf von
+      <function>serve_model</function> in
+      <filename>packages/fhir/0.1.0/fhir/Server.scaly</filename>, in dieser
+      Reihenfolge:</para>
+    <orderedlist>
+      <listitem><para><methodname>Io.block_termination</methodname>: Die
+        Signale, die einen Prozess auffordern, sich zu beenden, werden daran
+        gehindert, ihn zu beenden (<xref linkend="dev-runtime-end"/>). Das
+        ist die erste Anweisung; sie wird ausgeführt, bevor es irgendeinen
+        Thread gibt.</para></listitem>
+      <listitem><para>Eine Speicherseite wird belegt, die so lange lebt wie
+        das Programm, und <function>model_install</function> legt darauf den
+        Index des Modells an.</para></listitem>
+      <listitem><para>Drei Einstellungen werden gelesen: die Art der
+        Datenbank, die Verbindungszeichenfolge und, aus der Adresse, auf der
+        gelauscht werden soll, der Port
+        (<xref linkend="dev-runtime-config"/>).</para></listitem>
+      <listitem><para><indexterm><primary><function>settings_taken</function></primary></indexterm><function>settings_taken</function>
+        beurteilt sie: eine Art von Datenbank, für die es keinen Provider
+        gibt, eine Adresse, auf der der Server nicht lauschen kann, eine
+        Verbindungszeichenfolge, die fehlt, sich nicht lesen lässt oder
+        etwas verlangt, was der Server nicht tut. Jeder dieser Fälle wird in
+        einer Zeile gemeldet, und das Programm endet mit Status 2
+        (<xref linkend="dev-runtime-setting-refused"/>).</para></listitem>
+      <listitem><para><indexterm><primary><function>port_is_free</function></primary></indexterm><function>port_is_free</function>
+        lauscht auf dem Port und hört gleich wieder damit auf. Kann auf
+        einem Port nicht gelauscht werden, wird das gemeldet –
+        <literal>Cannot listen on port</literal> (Lauschen nicht möglich auf
+        Port) und die Nummer –, und das Programm endet mit Status
+        4.</para></listitem>
+      <listitem><para><function>make_provider</function> liest die
+        Verbindungszeichenfolge in einen Provider ein, und
+        <function>initialize</function> stellt die Verbindung zur Datenbank
+        her und legt das Schema an, wenn sie noch keins hat; danach führt
+        <function>upgrade_database</function> die Upgrade-Schritte aus, die
+        der Datenbank noch fehlen. Scheitert eines von beiden, endet das
+        Programm mit Status 3, nach einer Zeile, die den Grund
+        nennt.</para></listitem>
+      <listitem><para>Wurde das Schema gerade erst angelegt
+        (<function>database_is_fresh</function>), werden mit
+        <function>seed_load</function> die Anfangsdaten
+        geladen.</para></listitem>
+      <listitem><para>Der Router wird angelegt, und die Routen werden
+        eingetragen (<xref linkend="dev-runtime-routes"/>): vor allen
+        anderen das Web-Verzeichnis, wenn es vorhanden ist; die Routen, die
+        zu keinem Ressourcentyp gehören; die aller Typen; und
+        <literal>POST</literal> auf die Route des Modells selbst, für ein
+        Bundle.</para></listitem>
+      <listitem><para><methodname>TcpListener.listen</methodname> mit dem
+        Port, diesmal endgültig. Ein anderes Programm kann ihn seit dem
+        Versuch belegt haben; dann sind Zeile und Status dieselben wie
+        dort.</para></listitem>
+      <listitem><para>Die Zeile <literal>Now listening on:
+        http://localhost:</literal><replaceable>Port</replaceable> (lauscht
+        jetzt auf) wird ausgegeben, die Adresse des Routers in
+        <varname>served_router</varname> abgelegt und der Listener
+        gestartet; was jede Verbindung ausführt, ist
+        <function>fhir_connection</function>
+        (<xref linkend="dev-runtime-serving"/>).</para></listitem>
+      <listitem><para><methodname>Io.wait_termination</methodname> wartet
+        auf ein Signal. Dann kommt die Zeile <literal>Application is
+        shutting down...</literal> (die Anwendung wird beendet), der Server
+        wird beendet und sein Ende abgewartet, der Listener wird
+        geschlossen, und der Status ist 0.</para></listitem>
+    </orderedlist>
+    <para>Die beiden Zeilen über das Lauschen und das Beenden haben den
+      Wortlaut, den der Host von ASP.NET Core verwendet, damit sich die
+      Ausgaben der beiden Server gleich lesen:
+      <filename>tools/variant-test.sh</filename> und
+      <filename>tools/upgrade-test.sh</filename> warten im Protokoll des
+      Servers, den sie gestartet haben, gleich, welcher es ist, auf die Worte
+      <literal>Now listening</literal>. Die Reihenfolge ist Absicht: Was
+      sich ohne die Datenbank als Fehler erkennen lässt, wird geprüft,
+      bevor die Datenbank angetastet wird. Ein zweiter Server, der auf einem
+      belegten Port gestartet wird, endet, ohne ein Schema angelegt oder
+      eine Datenbank angehoben zu haben, mit der gerade ein Server läuft.
+      Das zeigt der zweite Teil dieses Laufs
+      (<filename>book/examples/dev-runtime/ends.sh</filename>; der erste
+      Befehl nennt eine Datenbank, für die es keinen Provider
+      gibt):</para>
+    <programlisting language="sh">DatabaseType=Oracle "$FIRE"; echo "status $?"
+
+fire_start
+said=$(DatabaseType=Sqlite ConnectionString="Data Source=$PWD/other.db" \
+Kestrel__Endpoints__MyHttpEndpoint__Url="http://localhost:$FIRE_PORT" "$FIRE"); status=$?
+echo "$said" | sed "s/port $FIRE_PORT\$/port &lt;port&gt;/"; echo "status $status"</programlisting>
+    <screen>Unsupported database type: Oracle (DatabaseType is PostgreSql, Sqlite or SqlServer)
+status 2
+Cannot listen on port &lt;port&gt;
+status 4</screen>
+  </section>
+
+  <section xml:id="dev-runtime-config">
+    <title>Einstellungen</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Config.scaly</filename></primary></indexterm><indexterm><primary>Einstellungen</primary><secondary>wie das Laufzeitsystem sie liest</secondary></indexterm>Das Laufzeitsystem hat keine Konfigurationsdatei und keine
+      Argumente. Eine Einstellung ist eine Umgebungsvariable, und
+      <filename>packages/fhir/0.1.0/fhir/Config.scaly</filename> ist die
+      einzige Stelle, die eine abfragt: <function>setting</function> liefert
+      den Wert der Variablen, leer, wenn sie nicht gesetzt ist, und
+      <function>setting_or</function> einen Ersatzwert, wenn der Wert nicht
+      gesetzt oder leer ist. Wer eine Einstellung braucht, ruft dort, wo er
+      sie braucht, eine der beiden Routinen auf; beim Start wird nichts in
+      einen Record eingelesen. Es gibt sieben Einstellungen:</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="5*"/>
+        <colspec colwidth="3*"/>
+        <colspec colwidth="6*"/>
+        <thead>
+          <row><entry>Variable</entry><entry>gelesen in</entry><entry>wenn sie nicht gesetzt ist</entry></row>
+        </thead>
+        <tbody>
+          <row><entry><envar>DatabaseType</envar></entry><entry><function>serve_model</function></entry><entry><literal>PostgreSql</literal></entry></row>
+          <row><entry><envar>ConnectionString</envar></entry><entry><function>serve_model</function></entry><entry><literal>Host=localhost;Database=Fire;Username=postgres</literal>; mit <literal>Sqlite</literal> oder <literal>SqlServer</literal> wird der Start abgelehnt</entry></row>
+          <row><entry><envar>Kestrel__Endpoints__MyHttpEndpoint__Url</envar></entry><entry><function>serve_model</function></entry><entry>Port 5080</entry></row>
+          <row><entry><envar>ASPNETCORE_WEBROOT</envar></entry><entry><function>web_root</function></entry><entry>das Verzeichnis <filename role="made">wwwroot</filename> dort, wo der Server läuft</entry></row>
+          <row><entry><envar>SeedDataPath</envar></entry><entry><literal>Seed</literal></entry><entry>das Verzeichnis <filename role="made">seed</filename> dort, wo der Server läuft</entry></row>
+          <row><entry><envar>externalUrl</envar></entry><entry><literal>Seed</literal></entry><entry>leer</entry></row>
+          <row><entry><envar>ReseedSecret</envar></entry><entry><literal>Admin</literal></entry><entry>die Route, die danach fragt, antwortet mit 404</entry></row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para><indexterm><primary><function>port_of</function></primary></indexterm><indexterm><primary>Port</primary></indexterm>Von der Adresse, auf der gelauscht werden soll, übernimmt das
+      Laufzeitsystem den Port und sonst nichts.
+      <function>port_of</function> liest die Ziffern hinter dem letzten
+      Doppelpunkt und liefert für einen Wert ohne solche Ziffern den
+      Ersatzwert 5080. Dass ein gesetzter Wert die Form
+      <literal>http://</literal><replaceable>Host</replaceable><literal>:</literal><replaceable>Port</replaceable>
+      hat, mit einem Port von 1 bis 65535 und höchstens einem Schrägstrich
+      dahinter, dafür sorgt
+      <indexterm><primary><function>endpoint_taken</function></primary></indexterm><function>endpoint_taken</function>:
+      <literal>http://localhost</literal> bricht den Start ab, ebenso
+      <literal>https</literal>, das der Server nicht spricht. Der Ersatzwert
+      gilt deshalb nur für eine Variable, die nicht gesetzt ist. Der
+      Listener kommt von <methodname>TcpListener.listen</methodname>, und
+      diese Methode bindet die Loopback-Adresse, gleich, welcher Host genannt
+      ist; bei einem anderen Host als <literal>localhost</literal> und
+      <literal>127.0.0.1</literal> gibt der Server eine Zeile aus, die das
+      sagt, und startet.</para>
+    <para><indexterm><primary><function>connection_parts</function></primary></indexterm>Auch
+      eine Verbindungszeichenfolge wird hier gelesen, für alle drei
+      Provider: <function>connection_parts</function> zerlegt sie in Paare
+      und folgt dabei den Anführungsregeln der .NET-Treiber;
+      <function>connection_keyword</function> vergleicht ein Schlüsselwort
+      ohne Unterscheidung von Groß- und Kleinschreibung und ohne Rücksicht
+      auf Leerzeichen; und
+      <function>say_not_read</function> nennt eines, das kein Provider
+      liest. Welche Schlüsselwörter es gibt, weiß der Provider
+      (<xref linkend="dev-storage-sessions"/>).</para>
+    <para>Die drei Konstanten am Ende des Moduls,
+      <constant>DATABASE_POSTGRESQL</constant>,
+      <constant>DATABASE_SQLITE</constant> und
+      <constant>DATABASE_SQLSERVER</constant>, sind das, was
+      <function>database_in_use</function> liefert; Code, der sich je nach
+      Datenbank unterscheiden muss, vergleicht mit ihnen.</para>
+  </section>
+
+  <section xml:id="dev-runtime-serving">
+    <title>Threads, Tasks und Verbindungen</title>
+    <para><indexterm><primary>Threads</primary><secondary>einer je Kern</secondary></indexterm><indexterm><primary>Verbindungen</primary></indexterm>Der Listener bekommt eine Prozedur für eine Verbindung übergeben,
+      <function>fhir_connection</function>, und startet für jeden Kern des Rechners einen Thread,
+      jeden mit einem eigenen Scheduler. Eine Verbindung ist ein Task des
+      Threads, der sie bedient. Auf einem Rechner mit zehn Kernen hatte der
+      laufende Server mit SQLite elf Threads: die zehn, die Anfragen
+      beantworten, und den Haupt-Thread, der nur auf ein Signal
+      wartet.</para>
+    <para><indexterm significance="preferred"><primary><function>fhir_connection</function></primary></indexterm><indexterm significance="preferred"><primary><classname>Connection</classname> (der Stream des Laufzeitsystems)</primary></indexterm>Das
+      Lesen der Anfragen von der Verbindung übernimmt
+      <function>serve_connection</function>, die Schleife des Pakets
+      <literal>http</literal>. Sie ist für einen beliebigen Stream geschrieben, und das Laufzeitsystem gibt ihr
+      einen eigenen: <classname>Connection</classname> in
+      <filename>packages/fhir/0.1.0/fhir/Server.scaly</filename>, einen
+      TCP-Stream, der auch die beiden Dinge tut, die die Schleife ihrem
+      Stream überlässt: die Zwischenantwort auf
+      <literal>Expect: 100-continue</literal> und ein Ende, das der Client
+      lesen kann (<xref linkend="dev-runtime-every-answer"/>). Das Paket hat
+      ein <function>start</function>, das mit einem einfachen Stream
+      arbeitet; das Laufzeitsystem ruft es nicht auf.</para>
+    <para>Die Schleife liest in einen Puffer, beantwortet der Reihe nach
+      jede vollständige Anfrage darin und liest weiter; ein Handler läuft im Task der Verbindung. Anfrage und
+      Antwort gehören der Verbindung und werden für ihre nächste Anfrage
+      wiederverwendet, und jede Anfrage wird in einer eigenen Routine
+      verteilt; was ein Handler anlegt, ist deshalb weg, wenn er
+      zurückkehrt. Ein Handler behält also nichts: keine Sicht in die
+      Anfrage, keinen Puffer, nichts zwischen zwei Anfragen.</para>
+    <para><indexterm><primary>Handler</primary><secondary>seine Signatur</secondary></indexterm>Ein Handler ist eine Prozedur mit einer Anfrage und einer Antwort
+      als Parametern, eingetragen mit ihrer Adresse:</para>
+    <programlisting language="scaly">procedure resource_read(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool</programlisting>
+    <para>Die drei Namen hinter dem zweiten <literal>mutable</literal> sind
+      globale Variablen der Datenbanktreiber. Eine Routine, die auf eine von
+      ihnen zugreifen kann, gibt das an, und jede Routine, die sie aufruft,
+      gibt es ihrerseits an; deshalb trägt fast jeder Handler diese Klausel.
+      Eine einfache globale Variable hat in Scaly jeder Thread für sich. Die
+      drei der Treiber sind von dieser Art
+      (<xref linkend="dev-storage"/>), und es ist die falsche Art für alles,
+      was der Haupt-Thread beim Start festhält, damit die anderen es lesen.
+      Das Laufzeitsystem hat vier solche Dinge, und jedes liegt in einer
+      <literal>shared atomic</literal>-Zelle, die mit
+      <function>scaly_atomic_load_u64</function> gelesen und mit
+      <function>scaly_atomic_store_u64</function> geschrieben wird:
+      <varname>model_index</varname> (der Index des Modells),
+      <varname>database_kind</varname> (welche Datenbank in Gebrauch ist),
+      <varname>database_fresh</varname> (das Schema wurde bei diesem Start
+      angelegt) und <varname>served_router</varname> (der Router, den jede
+      Verbindung fragt).</para>
+  </section>
+
+  <section xml:id="dev-runtime-end">
+    <title>Das Ende auf ein Signal hin</title>
+    <para><indexterm significance="preferred"><primary>SIGTERM</primary></indexterm><indexterm><primary>SIGINT</primary></indexterm><indexterm><primary>Beenden des Servers</primary></indexterm><indexterm><primary>Starten des Servers</primary><secondary>und Beenden auf ein Signal hin</secondary></indexterm>In dem Programm läuft kein Signalhandler.
+      <methodname>Io.block_termination</methodname> blockiert SIGINT und
+      SIGTERM für den aufrufenden Thread, und ein später gestarteter Thread
+      erbt das; <methodname>Io.wait_termination</methodname> nimmt im
+      Haupt-Thread das erste der beiden Signale entgegen. Was folgt, ist das
+      geordnete Ende: <literal>stop</literal>, für den laufenden Server
+      aufgerufen, beendet das Annehmen neuer Verbindungen und auf jeder Verbindung das
+      Lesen. Eine Verbindung, die nur auf die nächste Anfrage ihres Clients
+      wartet, wird sofort geschlossen; ein Handler, der mitten in einer
+      Anfrage ist, führt sie zu Ende, seine Antwort geht hinaus, und die
+      Verbindung endet beim nächsten Lesen. <literal>wait</literal> kehrt
+      zurück, wenn alle Threads, die Anfragen beantworten, beendet sind;
+      der Listener wird geschlossen, und
+      <function>serve_model</function> liefert 0. Kommt währenddessen ein
+      zweites Signal, beendet es den Prozess.</para>
+    <para>Der folgende Lauf zeigt es
+      (<filename>book/examples/dev-runtime/ends.sh</filename>). Ein Client
+      stellt eine einzige Anfrage und hält dann seine Verbindung offen, ohne
+      noch etwas zu senden; ein zweiter sendet eine Transaktion mit 4000
+      Patienten, die in einem Lauf für dieses Buch zwischen zwei und drei
+      Sekunden dauerte; eine halbe Sekunde später bekommt der Server
+      SIGTERM:</para>
+    <programlisting language="sh">(printf 'GET /healthz HTTP/1.1\r\nHost: localhost\r\n\r\n'; sleep 30) | nc 127.0.0.1 "$FIRE_PORT" > /dev/null 2>&amp;1 &amp;
+holder=$!
+fire_curl -o answer.json -w '%{http_code}\n' -H 'Content-Type: application/fhir+json' --data-binary @bundle.json "$BASE" > status.txt &amp;
+asker=$!
+sleep 0.5
+kill -TERM "$FIRE_PID"
+wait "$FIRE_PID"; echo "the server ended with status $?"
+wait "$asker"; echo "the transaction was answered with $(cat status.txt)"
+echo "entries created: $(grep -o '"status":"201' answer.json | wc -l | tr -d ' ')"
+cat fire.log</programlisting>
+    <screen>the server ended with status 0
+the transaction was answered with 200
+entries created: 4000
+Creating database schema...
+Database initialized at version 5.0.0.
+Now listening on: http://localhost:&lt;port&gt;
+Application is shutting down...</screen>
+    <para>Der Server hat nicht auf den Client gewartet, der seine Verbindung
+      offen hielt, und er hat die Transaktion nicht abgebrochen: Die Antwort kam
+      vollständig, und das Programm endete, als sie gesendet war. Eine Anfrage, die nach dem Signal
+      eintrifft, wird nicht beantwortet: Der Listener wird erst ganz am Ende
+      geschlossen; die Verbindung kann also noch angenommen werden, und sie
+      wird ohne Antwort beendet.</para>
+  </section>
+
+  <section xml:id="dev-runtime-routes">
+    <title>Von Methode und Pfad zum Handler</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Handlers.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary>Routen</primary></indexterm><indexterm><primary><function>add_resource_routes</function></primary></indexterm>Eine eigene Verteilung der Anfragen hat das Laufzeitsystem nicht.
+      Eine Route besteht aus einer Methode und einem Muster, die dem
+      <classname>Router</classname> des Pakets übergeben werden, und die
+      Routen der Ressourcentypen werden nicht erzeugt:
+      <function>add_resource_routes</function> in
+      <filename>packages/fhir/0.1.0/fhir/Handlers.scaly</filename>
+      durchläuft die Liste der Typen im Modell und trägt für jeden dieselben
+      siebzehn Muster mit denselben Handlern ein – dreizehn für einen Typ,
+      der keine Historie führt. <function>pattern</function> baut jedes
+      Muster auf der Speicherseite des Programms aus der Route des Modells,
+      dem Typ und dem Rest. Der Typ ist also ein festes Segment seiner
+      Routen, und ein Pfad, der keinen Typ des Modells nennt, passt auf
+      keine von ihnen. <replaceable>T</replaceable> steht für
+      <literal>/fire/</literal> und einen Typ:</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="2*"/>
+        <colspec colwidth="5*"/>
+        <colspec colwidth="5*"/>
+        <thead>
+          <row><entry>Methode</entry><entry>Muster</entry><entry>Handler</entry></row>
+        </thead>
+        <tbody>
+          <row><entry>GET</entry><entry><replaceable>T</replaceable></entry><entry><function>resource_search_get</function></entry></row>
+          <row><entry>POST</entry><entry><replaceable>T</replaceable><literal>/_search</literal></entry><entry><function>resource_search_post</function></entry></row>
+          <row><entry>POST</entry><entry><replaceable>T</replaceable></entry><entry><function>resource_post</function></entry></row>
+          <row><entry>GET</entry><entry><replaceable>T</replaceable><literal>/$autocomplete</literal></entry><entry><function>resource_autocomplete_get</function></entry></row>
+          <row><entry>GET</entry><entry><replaceable>T</replaceable><literal>/{id}</literal></entry><entry><function>resource_read</function></entry></row>
+          <row><entry>GET</entry><entry><replaceable>T</replaceable><literal>/{id}/_history/{vid}</literal></entry><entry><function>resource_vread</function></entry></row>
+          <row><entry>GET</entry><entry><replaceable>T</replaceable><literal>/{id}/_history</literal> und <replaceable>T</replaceable><literal>/_history</literal> (mit Historie)</entry><entry><function>resource_history_get</function></entry></row>
+          <row><entry>POST</entry><entry><replaceable>T</replaceable><literal>/{id}/$undelete</literal> (mit Historie)</entry><entry><function>resource_undelete</function></entry></row>
+          <row><entry>POST</entry><entry><replaceable>T</replaceable><literal>/{id}/_rollback/{vid}</literal> (mit Historie)</entry><entry><function>resource_rollback_post</function></entry></row>
+          <row><entry>PUT</entry><entry><replaceable>T</replaceable><literal>/{id}</literal></entry><entry><function>resource_put</function></entry></row>
+          <row><entry>DELETE</entry><entry><replaceable>T</replaceable><literal>/{id}</literal></entry><entry><function>resource_remove</function></entry></row>
+          <row><entry>PUT</entry><entry><replaceable>T</replaceable></entry><entry><function>resource_put_conditional</function></entry></row>
+          <row><entry>PATCH</entry><entry><replaceable>T</replaceable><literal>/{id}</literal></entry><entry><function>resource_patch</function> (Modul <literal>Patch</literal>)</entry></row>
+          <row><entry>PUT</entry><entry><replaceable>T</replaceable><literal>/_history/{id}</literal></entry><entry><function>resource_import</function></entry></row>
+          <row><entry>DELETE</entry><entry><replaceable>T</replaceable></entry><entry><function>resource_remove_conditional</function></entry></row>
+          <row><entry>POST</entry><entry><replaceable>T</replaceable><literal>/{id}</literal></entry><entry><function>resource_post_instance</function>, der mit 405 ablehnt</entry></row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para><indexterm><primary><function>type_of</function></primary></indexterm><indexterm><primary>Ressourcentyp</primary><secondary>aus dem Pfad gelesen</secondary></indexterm>Ein einziger Handler bedient eine Route für alle Typen, und den Typ
+      erfährt er aus dem Pfad: <function>type_of</function> schneidet das
+      Segment hinter der Route des Modells aus
+      <property>req.path</property> heraus. Weil die Route gepasst hat, ist
+      dieses Segment ein Typ, den der Server speichert, und alles, was ein
+      Handler über den Typ wissen muss, fragt er das Modell unter diesem
+      Namen (<function>type_versioned</function>,
+      <function>inline_columns</function>, die Datensätze des Validators).
+      Die Parameter in geschweiften Klammern werden mit
+      <methodname>req.param</methodname> gelesen, so, wie der Router sie
+      zugeordnet hat: roh, je ein Segment, nie leer.</para>
+    <para>Die Routen, die zu keinem Typ gehören, trägt
+      <function>serve_model</function> selbst ein, vor denen der Typen:
+      <literal>GET</literal> auf
+      <literal>/fire/metadata</literal>,
+      <literal>/fire/SearchParameter</literal> und
+      <literal>/fire/_history</literal>; außerhalb der Route des Modells die
+      Wartungsrouten (<literal>/purgeschema/{type}</literal> und sieben
+      unter <literal>/admin/</literal>) und die beiden Routen zur
+      Zustandsabfrage <literal>/healthz</literal> und
+      <literal>/readyz</literal>; und zuletzt <literal>POST</literal> auf
+      <literal>/fire</literal> selbst, <function>bundle_post</function>.
+      Ihre Handler behandelt <xref linkend="dev-interactions"/>.</para>
+    <para><indexterm><primary>Routen</primary><secondary>welche ein Pfad findet</secondary></indexterm>Welche Route eine Anfrage findet, bestimmt die Regel des Routers,
+      und die Reihenfolge der <literal>app.get</literal>-Zeilen ist nur ihr
+      letzter Teil. Ein Parameter nimmt genau ein Segment auf, das nicht
+      leer ist. Von den Routen, auf deren Muster der Pfad passt und deren
+      Methode stimmt, gewinnt die mit den meisten festen Segmenten, und
+      bei gleicher Zahl die zuerst eingetragene. Deshalb liefert
+      <literal>GET /fire/Patient/_history</literal> die Historie des Typs
+      und liest keine Ressource mit dieser ID, und unter den IDs
+      <literal>_history</literal> und <literal>$autocomplete</literal> lässt
+      sich keine Ressource lesen. Ein <literal>HEAD</literal> nimmt die
+      Route für <literal>GET</literal> und wird ohne den Rumpf beantwortet.
+      Ein Pfad, der nur mit einer anderen Methode auf ein Muster passt, wird
+      mit 405 und einer Kopfzeile <literal>Allow</literal> beantwortet, ein
+      Pfad, der auf keines passt, mit 404 – beides vom Router, mit leerem
+      Rumpf und ohne die Kopfzeilen, die die Antwort eines Handlers
+      hat:</para>
+    <programlisting language="sh">fire_curl -i "$BASE/Nonsense/1"
+fire_curl -i -X DELETE "$BASE/metadata"</programlisting>
+    <screen>HTTP/1.1 404 Not Found
+Date: &lt;time&gt;
+Content-Length: 0
+
+HTTP/1.1 405 Method Not Allowed
+Date: &lt;time&gt;
+Allow: GET, HEAD
+Content-Length: 0</screen>
+    <para>Diese beiden Antworten sind also keine OperationOutcomes;
+      wird dagegen unter einem Typ, den der Server speichert, eine Ressource
+      nicht gefunden, so ist die Antwort ein OperationOutcome
+      (<xref linkend="dev-runtime-answers"/>). Auch ein Pfad mit einem
+      Schrägstrich am Ende, <literal>/fire/Patient/</literal>, ergibt einen
+      solchen Status 404.</para>
+  </section>
+
+  <section xml:id="dev-runtime-reading">
+    <title>Was ein Handler liest und in welcher Reihenfolge er prüft</title>
+    <para><indexterm><primary>Kopfzeilen</primary><secondary>von den Handlern gelesen</secondary></indexterm><indexterm><primary>Handler</primary><secondary>was er liest</secondary></indexterm>Eine Kopfzeile der Anfrage liest ein Handler mit
+      <methodname>req.header</methodname> und ihrem Namen in
+      Kleinbuchstaben. Die Handler fragen nach sieben:
+      <literal>accept</literal>, <literal>host</literal>,
+      <literal>if-match</literal>, <literal>if-none-match</literal>,
+      <literal>if-none-exist</literal>, <literal>prefer</literal> und
+      <literal>x-provenance</literal>. (Eine achte,
+      <literal>expect</literal>, liest vor jedem Handler die Verbindung:
+      <xref linkend="dev-runtime-every-answer"/>.) Nach
+      <literal>content-type</literal> fragt keiner: Ein Rumpf wird als JSON
+      gelesen, wie auch immer die Anfrage ihn bezeichnet, und eine
+      Ressource, die als XML gesendet wird, wird als
+      <literal>Invalid JSON</literal> (ungültiges JSON) abgelehnt. Ein Wert
+      wird verglichen, wie er gekommen ist, bis auf Leerzeichen davor und
+      dahinter (<function>trim</function>): <literal>Prefer</literal> muss
+      genau <literal>return=minimal</literal> oder
+      <literal>return=OperationOutcome</literal> sein, um etwas zu bedeuten,
+      und <function>version_of</function> liest die Version aus
+      <literal>W/"3"</literal>, <literal>"3"</literal> oder
+      <literal>3</literal>. <methodname>req.header</methodname> liefert für
+      eine Kopfzeile, die nicht da ist, ebenso einen leeren Wert wie für
+      eine ohne Wert; wo beides verschieden behandelt wird, wie bei
+      <literal>If-None-Exist</literal>, unterscheidet
+      <function>has_field</function> die Fälle.</para>
+    <para><indexterm><primary><function>parse_pairs</function></primary></indexterm><indexterm><primary>Parameter einer Anfrage</primary></indexterm>Die Parameter eines Query-Strings oder eines Formulars werden mit
+      <function>parse_pairs</function> aus
+      <filename>packages/fhir/0.1.0/fhir/Query.scaly</filename> gelesen und
+      nicht mit den Zugriffsroutinen der Anfrage, weil es auf ihre
+      Reihenfolge und ihre Wiederholungen ankommt. Die Routine hängt den
+      dekodierten Text jedes Schlüssels und jedes Werts an einen Puffer an
+      und für jedes Paar vier Zahlen an einen zweiten – Offset und Länge des
+      Schlüssels, Offset und Länge des Werts –, dieselbe Art von Zellen
+      eines Textpuffers, aus denen auch die Zeilen der Suche bestehen. Eine
+      Prozentkodierung wird dekodiert, ein Pluszeichen ist ein Leerzeichen;
+      eine Prozentkodierung, deren Byte in UTF-8 zu keinem Zeichen gehört,
+      bleibt so, wie sie geschrieben ist, und ein solches Byte, das
+      unkodiert gekommen ist, wird zu U+FFFD, sodass immer Text herauskommt
+      (<function>put_decoded</function>). Ein Paar ohne Gleichheitszeichen
+      hat einen leeren Wert, ein leeres Paar wird übergangen.
+      <function>pair_count</function>, <function>pair_key</function> und
+      <function>pair_value</function> lesen die Zellen,
+      <function>first_value</function> den ersten Wert zu einem Namen.
+      <literal>POST</literal> auf <literal>_search</literal> zerlegt erst
+      den Rumpf und dann den Query-String in dieselben beiden Puffer.
+      <function>whole_number</function> sagt, ob ein Wert eine ganze Zahl
+      ist, wie sie auch der C#-Server annimmt – ein Vorzeichen, höchstens
+      neun Ziffern, Leerzeichen davor und dahinter –, und bei allem anderen
+      ist es, als wäre der Parameter nicht da:
+      <literal>_count=abc</literal> ergibt den Vorgabewert 20.</para>
+    <para><indexterm><primary>Handler</primary><secondary>die Reihenfolge seiner Prüfungen</secondary></indexterm>Die Reihenfolge, in der ein Handler eine Anfrage prüft, gehört zu
+      seiner Antwort, denn eine Anfrage kann zwei Fehler zugleich haben,
+      und beide Server müssen denselben nennen.
+      <function>resource_post</function> prüft in dieser Reihenfolge: Der
+      Rumpf ist ein JSON-Objekt (<literal>Invalid JSON</literal>); es hat
+      einen <literal>resourceType</literal>, der ein Text ist; dieser nennt den
+      Typ aus dem Pfad; der Validator nimmt die Ressource an
+      (<function>acceptable</function>, das das OperationOutcome selbst
+      schreibt); und erst dann wird <literal>If-None-Exist</literal>
+      beachtet. <function>resource_put</function> prüft die ID aus dem Pfad,
+      bevor es den Rumpf parst (<function>valid_id</function>: Buchstaben,
+      Ziffern, Bindestrich und Punkt, höchstens 64), danach das JSON, den
+      Typ und die ID im Rumpf gegen die ID im Pfad; dann folgt der Validator
+      und zuletzt die Version, die ein <literal>If-Match</literal> nennt –
+      nach ihr wird bei einem Typ ohne Historie nicht gefragt. Eine neue Prüfung kommt
+      dorthin, wo der Handler von upstream sie hat, und nicht dorthin, wo
+      sie sich am besten liest.</para>
+    <para><indexterm><primary><classname>StoreResult</classname></primary></indexterm>Was das Repository einem Handler liefert, ist ein
+      <classname>StoreResult</classname> aus
+      <filename>packages/fhir/0.1.0/fhir/Resource.scaly</filename>: ein
+      Status, die geschriebene oder gefundene Version und die Sekunde, aus
+      der sie stammt. Der Handler macht aus dem Status eine Antwort: aus
+      <constant>STORED</constant> die Ressource, aus
+      <constant>NOT_FOUND</constant> 404 (oder 410, oder ein Anlegen durch
+      Aktualisieren, oder 412, wenn ein <literal>If-Match</literal> eine
+      Version genannt hat), aus <constant>CONFLICT</constant> 409, aus
+      <constant>UNREADABLE</constant> den Wortlaut, den .NET für Daten hat,
+      die kein base64 sind, aus <constant>REFUSED</constant> 400 mit der
+      eigenen Meldung der Suche, aus <constant>BROKEN</constant> 500 und aus
+      <constant>FAILED</constant> – die Datenbank hat nicht geantwortet –
+      503. Wofür zwei davon stehen, hängt von der Operation ab.
+      <constant>CONFLICT</constant> ist bei einer Aktualisierung eine
+      Version, die nicht die aktuelle ist, bei einem Rollback die einzige
+      Version, die es gibt, und bei einer Suchtabelle, die angelegt werden
+      soll, eine Tabelle, die schon Zeilen enthält.
+      <constant>NOT_FOUND</constant> ist bei einem Rollback auch eine
+      Version, die nicht die aktuelle ist, und bei einer Suchtabelle, die
+      entfernt werden soll, ein Parameter ohne Tabelle, was die Route mit
+      400 beantwortet. Auch die Suche verwendet diesen Record: Dort ist
+      <property>version_id</property> die Zahl der Treffer.</para>
+  </section>
+
+  <section xml:id="dev-runtime-answers">
+    <title>Antworten</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/FhirResult.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><function>send_resource</function></primary></indexterm><indexterm><primary>Inhaltstyp</primary><secondary>einer Antwort</secondary></indexterm>Jede FHIR-Antwort geht durch eine einzige Prozedur in
+      <filename>packages/fhir/0.1.0/fhir/FhirResult.scaly</filename>
+      hinaus:</para>
+    <programlisting language="scaly">procedure send_resource(req: ref[Request], mutable res: ref[Response], content: Slice[u8])</programlisting>
+    <para><property>content</property> ist immer eine Ressource in JSON.
+      <function>send_resource</function> fragt
+      <function>answer_format</function>, welche Form die Anfrage verlangt,
+      gibt die Kopfzeile <literal>Vary: Accept</literal> an und sendet die
+      Bytes: unverändert mit <literal>application/fhir+json</literal>, von
+      <function>put_xml</function> umgewandelt mit
+      <literal>application/fhir+xml</literal> oder von
+      <function>put_html</function> eingebettet mit
+      <literal>text/html</literal>. Keiner der drei Inhaltstypen nennt einen Zeichensatz. Die
+      XML-Form hat zwei Kopfzeilen mehr, angegeben von
+      <indexterm><primary><function>sandbox_fields</function></primary></indexterm><function>sandbox_fields</function>:
+      <literal>Content-Security-Policy: sandbox</literal> und
+      <literal>X-Content-Type-Options: nosniff</literal>
+      (<xref linkend="dev-runtime-escaped"/>). Den Status und alle übrigen Kopfzeilen gibt der
+      Handler vorher an; die Anfrage wird mit übergeben, weil sie die Form
+      bestimmt, auch bei einem Fehler.</para>
+    <para><indexterm><primary><function>answer_format</function></primary></indexterm><indexterm><primary><literal>_format</literal></primary></indexterm><indexterm><primary><literal>Accept</literal></primary></indexterm><function>answer_format</function> entscheidet wie upstream, und die
+      Reihenfolge seiner Prüfungen ist die Regel. Enthält der Query-String
+      ein <literal>_format</literal>, so entscheidet es allein: Beim Namen
+      spielt die Groß- und Kleinschreibung keine Rolle, der Wert wird in
+      Kleinbuchstaben umgewandelt; <literal>xml</literal>,
+      <literal>text/xml</literal>, <literal>application/xml</literal> und
+      <literal>application/fhir+xml</literal> ergeben
+      <constant>FORMAT_XML</constant>, <literal>html</literal> und
+      <literal>text/html</literal> ergeben <constant>FORMAT_HTML</constant>,
+      und jeder andere Wert ergibt <constant>FORMAT_JSON</constant> – auch
+      zwei Angaben zusammen, denn sie werden zuerst mit einem Komma verbunden, sodass
+      <literal>_format=xml&amp;_format=xml</literal> JSON ergibt. Ohne
+      <literal>_format</literal> wird die Kopfzeile
+      <literal>Accept</literal>, wie sie gekommen ist, nach Teilzeichenketten
+      durchsucht: <literal>application/fhir+json</literal> oder
+      <literal>application/json</literal> ergibt JSON, sonst
+      <literal>application/fhir+xml</literal> XML, sonst
+      <literal>html</literal> HTML, sonst JSON. Deshalb wird
+      <literal>Accept: text/xml</literal> in JSON beantwortet, obwohl
+      <literal>_format=text/xml</literal> XML ergibt, und ein Browser, dessen
+      Kopfzeile <literal>text/html</literal> nennt, bekommt die Seite. Eine
+      Suche liest den Query-String für sich ein zweites Mal, und dort
+      verhindert
+      <indexterm><primary><function>result_parameter</function></primary></indexterm><function>result_parameter</function> aus
+      <filename>packages/fhir/0.1.0/fhir/Query.scaly</filename>, dass
+      <literal>_format</literal> für ein Kriterium gehalten wird, wie bei
+      jedem Parameter, der sagt, wie die Antwort aussehen soll: Von einer
+      Suche lässt sich XML also auf beide Arten verlangen.</para>
+    <para><indexterm><primary><function>version_fields</function></primary></indexterm><indexterm><primary>Kopfzeilen</primary><secondary>einer Antwort</secondary></indexterm>Die Kopfzeilen einer Version gibt
+      <function>version_fields</function> aus dem Modul der Handler an:
+      <literal>ETag</literal> aus <literal>W/"</literal>, der Version und
+      einem Anführungszeichen; <literal>Last-Modified</literal> aus der
+      Sekunde, aus der die Version stammt, in der Datumsform von HTTP
+      (<function>format_date</function> des Pakets); und, wenn der Aufrufer
+      den <literal>Host</literal> der Anfrage übergibt – beim Anlegen, auch
+      beim Anlegen durch Aktualisieren, und bei einem bedingten Anlegen, das
+      seinen Treffer findet –, <literal>Location</literal> aus
+      <literal>http://</literal>, diesem Host, der Route des Modells, Typ,
+      ID, <literal>/_history/</literal> und der Version. Das Schema der Adresse
+      ist immer <literal>http</literal>, und ohne eine Kopfzeile
+      <literal>Host</literal> gibt es keine <literal>Location</literal>. Das
+      Paket schreibt zuerst die Statuszeile und <literal>Date</literal>,
+      dann die Kopfzeilen in der Reihenfolge, in der sie angegeben wurden,
+      dann <literal>Content-Type</literal> und
+      <literal>Content-Length</literal>. So sehen ein Anlegen und die
+      Antwort darauf aus
+      (<filename>book/examples/dev-runtime/answers.sh</filename>;
+      <literal>JSON</literal> ist dort die Kopfzeile <literal>Content-Type:
+      application/fhir+json</literal>;
+      <literal>&lt;id&gt;</literal>, <literal>&lt;time&gt;</literal>
+      und <literal>&lt;port&gt;</literal> stehen für das, was von Lauf zu
+      Lauf verschieden ist):</para>
+    <programlisting language="sh">fire_curl -i -H "$JSON" -d '{"resourceType":"Patient","name":[{"family":"O'"'"'Brien &amp; Sons &lt;+&gt;","given":["Zo\u00eb"]}],"extension":[{"url":"http://example.org/x","valueDecimal":1.50}]}' "$BASE/Patient" > created.txt
+cat created.txt</programlisting>
+    <screen>HTTP/1.1 201 Created
+Date: &lt;time&gt;
+Location: http://localhost:&lt;port&gt;/fire/Patient/&lt;id&gt;/_history/1
+ETag: W/"1"
+Last-Modified: &lt;time&gt;
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 298
+
+{"resourceType":"Patient","name":[{"family":"O\u0027Brien \u0026 Sons \u003C\u002B\u003E","given":["Zo\u00EB"]}],"extension":[{"url":"http://example.org/x","valueDecimal":1.50}],"id":"&lt;id&gt;","meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}}</screen>
+    <para><indexterm><primary><function>send_stored</function></primary></indexterm>Der Rumpf der Antwort auf einen Schreibvorgang geht durch
+      <function>send_stored</function>. Diese Routine speichert zuerst die
+      Provenance, die eine Kopfzeile <literal>X-Provenance</literal>
+      mitgebracht hat, und richtet sich dann nach
+      <literal>Prefer</literal>. Sie sendet gar nichts bei
+      <literal>return=minimal</literal> – einen leeren Rumpf, an
+      <function>send_resource</function> vorbei, also ohne
+      <literal>Vary</literal> und ohne Inhaltstyp –, ein OperationOutcome
+      mit den Worten <literal>Operation successful</literal> (Operation
+      erfolgreich) oder die Ressource.</para>
+    <para><indexterm significance="preferred"><primary>OperationOutcome</primary></indexterm><indexterm><primary><function>send_error</function></primary></indexterm><indexterm><primary>Fehler</primary><secondary>wie ein Handler einen beantwortet</secondary></indexterm>Ein Fehler ist eine Antwort wie jede andere.
+      <function>write_outcome</function> schreibt ein OperationOutcome mit
+      einem einzigen Issue – Schweregrad, Code, Diagnosetext –,
+      <function>send_error</function> gibt den Status an und sendet es durch
+      <function>send_resource</function>, sodass es in der Form kommt, die
+      die Anfrage verlangt hat, und <function>send_unavailable</function>
+      ist der eine Fehler für eine Datenbank, die nicht geantwortet hat.
+      <function>not_found</function> und
+      <function>type_mismatch</function> aus dem Modul der Handler bauen die
+      beiden Meldungen, die Namen enthalten. Die Handler dieses Kapitels
+      antworten so:</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="1*"/>
+        <colspec colwidth="3*"/>
+        <colspec colwidth="8*"/>
+        <thead>
+          <row><entry>Status</entry><entry>Code des Issues</entry><entry>wann</entry></row>
+        </thead>
+        <tbody>
+          <row><entry>400</entry><entry><literal>invalid</literal></entry><entry>ein Rumpf, der kein JSON-Objekt ist; ein Typ oder eine ID, die nicht zum Pfad passen; eine ID oder eine Version in falscher Form; eine Suche, die das Repository ablehnt; ein bedingtes Anlegen, Aktualisieren oder Löschen ohne Kriterien oder mit einem, das sich nicht anwenden lässt; ein Anlegen oder Aktualisieren, dessen Daten kein base64 sind, wenn der Typ seine Daten getrennt hält (der Wortlaut ist der Satz, den .NET dafür hat)</entry></row>
+          <row><entry>400</entry><entry>der des Validators</entry><entry>eine Ressource, die der Validator nicht annimmt; er schreibt das OperationOutcome selbst</entry></row>
+          <row><entry>400</entry><entry><literal>required</literal></entry><entry><literal>$autocomplete</literal> ohne einen Suchparameter</entry></row>
+          <row><entry>404</entry><entry><literal>not-found</literal></entry><entry>keine solche Ressource oder Version; nichts, was sich wiederherstellen oder zurücknehmen ließe</entry></row>
+          <row><entry>405</entry><entry><literal>invalid</literal></entry><entry><literal>POST</literal> an die eigene Adresse einer Ressource</entry></row>
+          <row><entry>409</entry><entry><literal>conflict</literal></entry><entry>die Version, die ein <literal>If-Match</literal> nennt, ist nicht die aktuelle; ein Rollback der einzigen Version</entry></row>
+          <row><entry>410</entry><entry><literal>deleted</literal></entry><entry>das Lesen einer Ressource, die gelöscht wurde</entry></row>
+          <row><entry>412</entry><entry><literal>duplicate</literal>, <literal>multiple-matches</literal></entry><entry>mehr als ein Treffer bei einem bedingten Anlegen oder bei einem bedingten Aktualisieren</entry></row>
+          <row><entry>412</entry><entry><literal>conflict</literal></entry><entry>ein <literal>PUT</literal>, dessen <literal>If-Match</literal> für eine Ressource, die es nicht gibt, eine Version nennt</entry></row>
+          <row><entry>500</entry><entry><literal>exception</literal></entry><entry>was upstream ohne eine eigene Antwort scheitern lässt; der Wortlaut ist <literal>An unexpected internal error occurred.</literal> (ein unerwarteter interner Fehler ist aufgetreten), außer bei einer übernommenen Version mit Daten, die kein base64 sind: Dort ist es der Satz, den .NET dafür hat</entry></row>
+          <row><entry>503</entry><entry><literal>transient</literal></entry><entry>die Datenbank hat nicht geantwortet</entry></row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <programlisting language="sh">fire_curl -i "$BASE/Patient/nope"
+fire_curl -H 'Accept: application/fhir+json' "$BASE/Patient/nope?_format=xml"</programlisting>
+    <screen>HTTP/1.1 404 Not Found
+Date: &lt;time&gt;
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 124
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/nope not found"}]}
+&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;OperationOutcome xmlns="http://hl7.org/fhir"&gt;
+  &lt;issue&gt;
+    &lt;severity value="error"/&gt;
+    &lt;code value="not-found"/&gt;
+    &lt;diagnostics value="Patient/nope not found"/&gt;
+  &lt;/issue&gt;
+&lt;/OperationOutcome&gt;</screen>
+    <para><indexterm><primary><function>put_html</function></primary></indexterm><indexterm><primary>HTML-Form einer Antwort</primary><secondary>wie sie geschrieben wird</secondary></indexterm>Die HTML-Form ist eine Seite aus festen Zeilen um das JSON herum:
+      <function>put_html</function> liest den
+      <literal>resourceType</literal> für den Titel und für das Skript, das
+      geladen werden soll (<literal>/js/</literal>, der Typ,
+      <literal>.js</literal>), legt das JSON in einen Kommentar innerhalb
+      eines <literal>div</literal> und endet mit einem Aufruf von
+      <literal>buildBundle()</literal> für ein Bundle und von
+      <literal>buildResource()</literal> für alles andere. Die Skripte und
+      Stilvorlagen, die die Seite nennt, sind Dateien des Web-Verzeichnisses, die
+      der Generator schreibt (<xref linkend="dev-generator"/>). Jedes
+      <literal>&gt;</literal> im JSON wird als <literal>\u003E</literal>
+      geschrieben, was für jeden, der das JSON liest, dasselbe Zeichen ist;
+      so beendet nichts in einer Ressource den Kommentar, in dem sie steht.
+      Und ein <literal>resourceType</literal>, der etwas anderes als
+      ASCII-Buchstaben enthält, wird im Titel und in der Adresse des Skripts
+      als <literal>Resource</literal> geschrieben.</para>
+  </section>
+
+  <section xml:id="dev-runtime-files">
+    <title>Das Web-Verzeichnis</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Files.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary>Web-Verzeichnis</primary><secondary>wie es ausgeliefert wird</secondary></indexterm><indexterm><primary><function>web_file</function></primary></indexterm>Die Dateien des Web-Verzeichnisses liefert eine vorgeschaltete
+      Prozedur aus, keine Route. <function>serve_model</function> fragt
+      einmal, beim Start, ob das Verzeichnis da ist, das
+      <function>web_root</function> nennt; ist es da, so wird
+      <function>web_file</function> aus
+      <filename>packages/fhir/0.1.0/fhir/Files.scaly</filename> mit
+      <methodname>app.before</methodname> für jeden Pfad eingetragen,
+      und der Router ruft diese Prozedur auf, bevor er nach einer Route
+      sucht. Sendet eine vorgeschaltete Prozedur eine Antwort, so ist die
+      Anfrage damit beendet; kehrt sie zurück, ohne zu senden, so geht
+      die Anfrage weiter. Fehlt das Verzeichnis beim Start, so gibt es
+      keine vorgeschaltete Prozedur, und der Router beantwortet
+      <literal>/</literal> mit 404, solange der Server läuft.</para>
+    <para><function>web_file</function> lässt alles durch, was nicht
+      <literal>GET</literal> oder <literal>HEAD</literal> ist, und jeden
+      Pfad unter der Route des Modells mit einem Schrägstrich dahinter –
+      so verdeckt keine Datei eine Route der API, und keine Anfrage an
+      die API kostet einen Blick ins Dateisystem. Bei jedem anderen Pfad
+      versucht die Prozedur es mit <function>send_file</function> und dem
+      Pfad hinter seinem ersten Schrägstrich, und bei einem Pfad, der mit
+      einem Schrägstrich endet, mit den vier Namen, die die Standarddatei
+      eines Verzeichnisses haben kann, in dieser Reihenfolge:
+      <literal>default.htm</literal>, <literal>default.html</literal>,
+      <literal>index.htm</literal>, <literal>index.html</literal>.</para>
+    <para><indexterm><primary><function>send_file</function></primary></indexterm><indexterm><primary>Inhaltstyp</primary><secondary>einer Datei</secondary></indexterm><function>send_file</function> sendet eine Datei nur, wenn drei
+      Bedingungen erfüllt sind. Ihr Name hat eine Endung, die
+      <function>file_media_type</function> kennt – die Liste ist kurz,
+      und die Typen sind die, die das Framework des C#-Servers vergibt:
+      <literal>html</literal> und <literal>htm</literal>
+      (<literal>text/html</literal>), <literal>css</literal>,
+      <literal>js</literal> (<literal>text/javascript</literal>),
+      <literal>png</literal>, <literal>gif</literal>,
+      <literal>jpg</literal> und <literal>jpeg</literal>,
+      <literal>svg</literal>, <literal>ico</literal>,
+      <literal>json</literal>, <literal>txt</literal>,
+      <literal>xml</literal> (<literal>text/xml</literal>); ein Name ohne
+      Endung oder mit einer anderen wird nicht ausgeliefert. Der Pfad
+      ist einer, den <function>safe_relative</function> aus dem Paket
+      zulässt: Er hat kein leeres Segment und keines, das
+      <literal>.</literal> oder <literal>..</literal> ist. Und
+      <function>static_entry</function> aus dem Paket findet die Datei; diese Routine bewahrt auf, was sie
+      gelesen hat, und liest neu, wenn die Datei auf der Platte nicht
+      mehr die gelesene ist. Der Pfad wird genommen, wie er gekommen ist:
+      Eine Prozentkodierung darin wird nicht dekodiert,
+      <literal>/css/fhir%2Ecss</literal> nennt also keine Datei.</para>
+    <programlisting language="sh">fire_curl -I "http://localhost:$FIRE_PORT/css/fhir.css"
+fire_curl -o /dev/null -w '%{http_code}\n' --path-as-is "http://localhost:$FIRE_PORT/css/../index.html"
+fire_curl -o /dev/null -w '%{http_code}\n' "http://localhost:$FIRE_PORT/css"
+fire_curl -o /dev/null -w '%{http_code}\n' "http://localhost:$FIRE_PORT/css/"</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+Content-Type: text/css
+Content-Length: 15153
+
+404
+404
+404</screen>
+    <para>Der Kommentar am Kopf des Moduls zählt auf, was der C#-Server
+      beim Ausliefern von Dateien tut und dieses Modul nicht: kein
+      <literal>ETag</literal> und kein <literal>Last-Modified</literal>
+      für eine Datei, keine Teilbereiche, kein Pfad mit einer
+      Prozentkodierung und keine Weiterleitung vom Namen eines
+      Verzeichnisses auf den Namen mit Schrägstrich –
+      <literal>/css</literal> oben wird einfach nicht gefunden.</para>
+  </section>
+
+  <section xml:id="dev-runtime-bytes">
+    <title>Die Bytes einer Antwort</title>
+    <para><indexterm significance="preferred"><primary>Bytes einer Antwort</primary></indexterm><indexterm><primary>C#-Server</primary><secondary>dieselben Bytes</secondary></indexterm>Das README verspricht, dass der Scaly-Server dieselben Anfragen
+      mit denselben Bytes beantwortet wie der C#-Server und dieselben
+      Tabellen mit demselben Inhalt führt. Für das Laufzeitsystem genügt
+      dazu kein JSON, das dasselbe bedeutet: Der gespeicherte Inhalt
+      einer Ressource ist eine Spalte, die beide Server lesen und
+      schreiben, seine Länge wird verglichen, und ein Rumpf wird Byte für
+      Byte verglichen. Jedes der folgenden Module ist dazu da, eine Sache
+      genau so zu schreiben, wie der C#-Server sie schreibt, und jedes
+      sagt an seinem Kopf oder im Kommentar über der Routine, wonach es
+      sich richtet.</para>
+
+    <section xml:id="dev-runtime-json">
+      <title>JSON</title>
+      <para><indexterm><primary>JSON</primary><secondary>wie es geschrieben wird</secondary></indexterm><indexterm><primary><classname>JsonValue</classname></primary></indexterm><indexterm><primary><classname>JsonWriter</classname></primary></indexterm>Eine Ressource ist im Laufzeitsystem nie ein Record mit typisierten
+        Feldern. Sie ist ein <classname>JsonValue</classname>, der Baum,
+        den <methodname>JsonValue.parse</methodname> aus dem Paket
+        <literal>json</literal> baut, und auf drei Eigenschaften dieses
+        Baums beruht das Versprechen. Die Member eines Objekts behalten die
+        Reihenfolge des Dokuments. Eine Zahl behält ihren Quelltext
+        (<methodname>number_text</methodname>): Das
+        <literal>1.50</literal> aus der Anfrage oben wird als
+        <literal>1.50</literal> gespeichert und in der Antwort gesendet,
+        nie als eine Zahl, die gelesen und neu geschrieben wurde. Und ein
+        Baum wird geändert, indem ein neuer entsteht:
+        <methodname>with_member</methodname> liefert das Objekt mit einem
+        neu belegten Member – an der Stelle des Members, wenn das Objekt
+        schon einen dieses Namens hat, sonst als letzten –, und
+        <methodname>without_member</methodname> liefert das Objekt ohne
+        einen Member.</para>
+      <para><indexterm><primary><function>write_resource</function></primary></indexterm><function>write_resource</function> aus
+        <filename>packages/fhir/0.1.0/fhir/Resource.scaly</filename>
+        erzeugt die Bytes, als die eine Version gespeichert wird, und
+        besteht aus Aufrufen der ersten der beiden
+        Methoden und nichts weiter: In
+        <literal>meta</literal> der Ressource – ein leeres Objekt, wenn
+        sie keines hat – kommen <literal>versionId</literal> und
+        <literal>lastUpdated</literal>, dann kommen
+        <literal>id</literal> und <literal>meta</literal> in die
+        Ressource, jeder an seine Stelle oder ans Ende. Eine Ressource,
+        die ohne sie gesendet wurde, endet daher mit
+        <literal>id</literal> und <literal>meta</literal> in dieser
+        Reihenfolge, wie die Antwort oben; kam eine mit
+        <literal>id</literal> als zweitem Member, so steht an dieser
+        Stelle die ID, die der Server vergeben hat. Die Version ist ein
+        Text. Der Baum wird dann mit
+        <methodname>value_dotnet</methodname> geschrieben.</para>
+      <para><indexterm significance="preferred"><primary><methodname>value_dotnet</methodname></primary></indexterm><indexterm significance="preferred"><primary><methodname>text_dotnet</methodname></primary></indexterm><indexterm><primary>JSON</primary><secondary>Escape-Sequenzen</secondary></indexterm><indexterm><primary><literal>\u002B</literal></primary></indexterm>Der Schreiber kann einen Text auf zwei Arten schreiben, und
+        welche es wird, entscheidet der Code des Laufzeitsystems.
+        <methodname>text_dotnet</methodname> und, für einen ganzen Baum,
+        <methodname>value_dotnet</methodname> schreiben, was
+        <literal>System.Text.Json</literal> von .NET mit seinem
+        voreingestellten Encoder schreibt: keinen Leerraum zwischen den
+        Tokens; in einem Text den umgekehrten Schrägstrich doppelt, die
+        kurzen Escape-Sequenzen für Rückschritt, Tabulator,
+        Zeilenvorschub, Seitenvorschub und Wagenrücklauf; und
+        <literal>\u</literal> mit vier hexadezimalen Ziffern in
+        Großbuchstaben für das Anführungszeichen, das Et-Zeichen, den
+        Apostroph, das Pluszeichen, die beiden spitzen Klammern, den
+        Backtick, jedes andere Steuerzeichen, das Löschzeichen und jedes
+        Zeichen außerhalb von ASCII – zwei Surrogate für eines außerhalb
+        der Basisebene. Der Schrägstrich wird nicht maskiert. Deshalb
+        kommt der Familienname des Beispiels als
+        <literal>O\u0027Brien \u0026 Sons
+        \u003C\u002B\u003E</literal> zurück, deshalb wird ein
+        <literal>ë</literal> als <literal>\u00EB</literal> gespeichert,
+        ob es nun so oder als <literal>\u00eb</literal> gesendet wurde,
+        und deshalb endet jedes <literal>lastUpdated</literal> mit
+        <literal>\u002B00:00</literal>. Das einfache
+        <methodname>text</methodname> des Schreibers maskiert weniger,
+        und das Laufzeitsystem benutzt es nur für eigene Wörter, die
+        keines dieser Zeichen enthalten:
+        <literal>w.text("Bundle")</literal>, die Relation eines Links.
+        Was ein Client oder eine Zeile geschrieben haben kann – eine
+        <literal>fullUrl</literal>, die Adresse eines Links mit ihrem
+        <literal>&amp;</literal>, der Diagnosetext eines Fehlers –, geht
+        durch <methodname>text_dotnet</methodname>.</para>
+      <para><indexterm><primary><function>put_stored</function></primary></indexterm>Ein gespeicherter Inhalt wird auf zwei Arten gesendet, und sie
+        unterscheiden sich mit Absicht. Beim Lesen gehen die Bytes der
+        Spalte durch <function>send_resource</function> hinaus, wie sie
+        sind. In ein Bundle – das einer Suche, das einer Historie – kommt
+        jede Ressource durch <function>put_stored</function>; diese
+        Prozedur parst den Inhalt und schreibt ihn mit
+        <methodname>value_dotnet</methodname> neu, weil upstream seine
+        Bundles so baut. An einer Zeile, die einer der beiden Server
+        geschrieben hat, ändert das nichts. Eine Zeile, die auf anderem
+        Weg in die Tabelle gekommen ist, behält beim Lesen ihren eigenen
+        Text und wird in einem Bundle neu geschrieben; Inhalt, der sich
+        nicht parsen lässt, kommt in das Bundle, wie er ist
+        (<methodname>raw</methodname>).</para>
+      <para><indexterm><primary><function>put_relaxed</function></primary></indexterm>Eine Antwort ist kein FHIR und wird anders geschrieben:
+        <literal>$autocomplete</literal> antwortet mit einem einfachen
+        Array von Zeichenketten und dem Inhaltstyp
+        <literal>application/json; charset=utf-8</literal>, und dieses
+        Array schreibt upstream mit dem gelockerten Encoder des
+        Frameworks.
+        <function>put_relaxed</function> in den Handlern ist dieser
+        Encoder: Vor das Anführungszeichen und den umgekehrten
+        Schrägstrich stellt er einen umgekehrten Schrägstrich, er maskiert
+        Steuerzeichen, schreibt ein Zeichen außerhalb der Basisebene als
+        zwei Surrogate und lässt alles andere – einen Umlaut, ein
+        Et-Zeichen –, wie es ist.</para>
+      <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Json.scaly</filename></primary></indexterm><indexterm><primary><function>put_bytes</function></primary></indexterm><indexterm><primary><function>put_lower_case</function></primary></indexterm>Das Modul mit dem Namen <literal>Json</literal> enthält nichts
+        davon. <filename>packages/fhir/0.1.0/fhir/Json.scaly</filename>
+        besteht aus drei Hilfsprozeduren, mit denen alle anderen Module
+        einen Text in einem Array von Bytes aufbauen:
+        <function>put_bytes</function>, <function>put_decimal</function>
+        für eine ganze Zahl und <function>put_lower_case</function>. Die
+        letzte wandelt die Buchstaben aus ASCII, Latin-1 und Latin
+        Extended-A, die griechischen Großbuchstaben ohne Akzent und die
+        kyrillischen in Kleinbuchstaben um und lässt alles andere, wie es
+        ist. Umgewandelt werden damit die Endung einer Datei und ein Wort
+        einer Anfrage, nie der Wert einer Suche
+        (<xref linkend="dev-search-lowered-here"/>). Der Kommentar über
+        <function>put_bytes</function> hält eine Falle des Compilers
+        fest: Die Prozedur ruft <methodname>append</methodname> auf und
+        nicht <methodname>add</methodname>, denn von den drei Routinen
+        mit dem Namen <methodname>add</methodname> nimmt der Compiler
+        die, die ihr Argument behält, und wer eine Routine aufruft, die
+        eine Sicht an diese weiterreicht, kann ihr keinen eigenen Puffer
+        übergeben.</para>
+    </section>
+
+    <section xml:id="dev-runtime-times">
+      <title>Zeiten und IDs</title>
+      <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Instant.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><classname>Instant</classname></primary></indexterm><indexterm><primary><literal>lastUpdated</literal></primary></indexterm>Ein <classname>Instant</classname> aus
+        <filename>packages/fhir/0.1.0/fhir/Instant.scaly</filename>
+        besteht aus den Sekunden seit Beginn der Epoche und den
+        Mikrosekunden innerhalb der Sekunde, in UTC;
+        <function>instant_now</function> liest die Uhr für einen
+        Schreibvorgang einmal. Derselbe Zeitpunkt wird dann in mehreren
+        Schreibweisen geschrieben, und welche Ziffern jede hat, gibt
+        upstream vor:</para>
+      <informaltable>
+        <tgroup cols="3">
+          <colspec colwidth="3*"/>
+          <colspec colwidth="5*"/>
+          <colspec colwidth="5*"/>
+          <thead>
+            <row><entry>geschrieben von</entry><entry>Schreibweise</entry><entry>für</entry></row>
+          </thead>
+          <tbody>
+            <row><entry><function>put_last_updated</function></entry><entry><literal>2026-10-10T16:39:09.420+00:00</literal>: Millisekunden, abgeschnitten und nicht gerundet, die Zeitzone immer <literal>+00:00</literal></entry><entry><literal>meta.lastUpdated</literal> im Inhalt</entry></row>
+            <row><entry><function>put_timestamp</function></entry><entry><literal>2026-10-10 16:39:09.420807+00</literal>: Mikrosekunden</entry><entry>den Wert, den PostgreSQL für eine Spalte der Zeile bekommt</entry></row>
+            <row><entry><function>put_sqlite_time</function></entry><entry><literal>2026-10-10 16:39:09.420807</literal>: UTC ohne Zeitzone, bis zu sieben Stellen der Sekunde ohne die Nullen am Ende, und kein Punkt, wenn keine Stelle übrig bleibt</entry><entry>denselben Wert als Text, so wie der SQLite-Treiber des C#-Servers eine Zeit schreibt; auch SQL Server bekommt diesen Text</entry></row>
+            <row><entry><function>format_date</function> (Paket <literal>http</literal>)</entry><entry><literal>Sat, 10 Oct 2026 16:39:09 GMT</literal></entry><entry>die Kopfzeile <literal>Last-Modified</literal>, allein aus der Sekunde</entry></row>
+          </tbody>
+        </tgroup>
+      </informaltable>
+      <para><function>put_database_time</function> wählt zwischen der
+        zweiten und der dritten Schreibweise, je nachdem, welche Datenbank
+        in Gebrauch ist.
+        <function>put_sqlite_time</function> nimmt mehr an als die
+        Zeitangaben des Servers selbst: Jede Zeit, die für PostgreSQL
+        geschrieben ist – mit <literal>T</literal> oder Leerzeichen, mit
+        oder ohne Sekundenbruchteil, mit <literal>Z</literal>, einer
+        Abweichung von UTC oder ohne Zeitzone –, wird in UTC umgerechnet
+        und in dieser Schreibweise geschrieben. So gelangt ein Datum, das
+        ein Suchparameter aus der Ressource gelesen hat, in eine Tabelle
+        von SQLite oder SQL Server. Aus einem offenen Ende,
+        <literal>infinity</literal>, wird die größte Zeit, die .NET
+        kennt, <literal>9999-12-31 23:59:59.9999999</literal>, und aus
+        <literal>-infinity</literal> die kleinste.</para>
+      <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Uuid.scaly</filename></primary></indexterm><indexterm><primary><function>new_uuid</function></primary></indexterm><indexterm><primary>ID einer Ressource</primary></indexterm>Eine ID, die der Server vergibt, ist eine zufällige UUID der
+        Version 4 in den 36 Zeichen, die auch die IDs des C#-Servers
+        haben, in Kleinbuchstaben mit Bindestrichen:
+        <function>new_uuid</function> aus
+        <filename>packages/fhir/0.1.0/fhir/Uuid.scaly</filename> nimmt
+        sechzehn Bytes von <function>random_bytes</function>, trägt
+        Version und Variante ein und schreibt sie in einen Slice, der dem
+        Aufrufer gehört. Gibt das System keine Zufallsbytes her, so
+        liefert die Routine falsch, und ein Handler beantwortet das mit
+        dem unerwarteten Fehler. Zwei Schreibvorgänge stimmen nie in ID
+        oder Zeit überein; deshalb nehmen die Vergleiche dessen, was die
+        beiden Server schreiben, zuerst beides heraus
+        (<xref linkend="dev-testing"/>). Gesichert ist die Form von
+        ID und Zeit.</para>
+    </section>
+
+    <section xml:id="dev-runtime-xml">
+      <title>XML</title>
+      <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Xml.scaly</filename></primary></indexterm><indexterm><primary>XML-Form einer Antwort</primary></indexterm><indexterm><primary><function>put_xml</function></primary></indexterm>XML ist nur eine Form der Antwort: Nichts wird als XML
+        gespeichert, und nichts wird als XML gelesen.
+        <function>put_xml</function> aus
+        <filename>packages/fhir/0.1.0/fhir/Xml.scaly</filename> parst das
+        übergebene JSON und schreibt das Dokument, das der Serialisierer
+        von upstream dafür schreibt: die Deklaration, das Wurzelelement,
+        nach <literal>resourceType</literal> benannt, mit dem Namensraum
+        von FHIR, und dann die Member in der Reihenfolge des Dokuments,
+        je Ebene zwei Leerzeichen tiefer, ein Element je Zeile.
+        <function>put_xml_properties</function> schreibt die Member eines
+        Objekts: einen primitiven Wert als leeres Element mit einem
+        Attribut <literal>value</literal>, ein Objekt als Element mit dem
+        Namen des Members um dessen eigene Member, eine Liste als ihre
+        Elemente nacheinander unter demselben Namen. Ein Member
+        <literal>_name</literal> ist der Zwilling von
+        <literal>name</literal> und liefert die Kinder dieses Elements –
+        oder, wenn <literal>name</literal> selbst fehlt, ein eigenes
+        Element hinter den anderen. Eine Ressource in
+        <literal>contained</literal> ist die einzige Stelle, an der noch
+        einmal ein Typ erscheint, als Element in
+        <literal>contained</literal>. Ein <literal>div</literal> wird als
+        der Text geschrieben, den es enthält, nicht maskiert; ein
+        Narrativ wird dadurch zu Markup im Dokument, und deshalb steht
+        die Antwort in einer Sandbox. Eine Liste in einer Liste wird
+        übergangen. Einen Wert maskiert
+        <function>put_xml_escaped</function> mit fünf Entitäten, darunter
+        einer für den Apostroph. Das Anlegen aus dem Beispiel sieht mit
+        <literal>Accept: application/fhir+xml</literal> so aus:</para>
+      <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+ETag: W/"1"
+Last-Modified: &lt;time&gt;
+Vary: Accept
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: application/fhir+xml
+Content-Length: 447
+
+&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;Patient xmlns="http://hl7.org/fhir"&gt;
+  &lt;name&gt;
+    &lt;family value="O&amp;apos;Brien &amp;amp; Sons &amp;lt;+&amp;gt;"/&gt;
+    &lt;given value="Zoë"/&gt;
+  &lt;/name&gt;
+  &lt;extension&gt;
+    &lt;url value="http://example.org/x"/&gt;
+    &lt;valueDecimal value="1.50"/&gt;
+  &lt;/extension&gt;
+  &lt;id value="&lt;id&gt;"/&gt;
+  &lt;meta&gt;
+    &lt;versionId value="1"/&gt;
+    &lt;lastUpdated value="&lt;time&gt;"/&gt;
+  &lt;/meta&gt;
+&lt;/Patient&gt;</screen>
+      <para>Das ist die Form von upstream, und sie wird übernommen, wie sie
+        ist, auch wo sie nicht das XML ist, das FHIR festlegt – die
+        <literal>url</literal> der Extension ist hier ein Element und
+        dort ein Attribut, und die Member stehen in der Reihenfolge des
+        JSON, nicht in der des Schemas. Das ist ein Fall der Regel, die
+        in <xref linkend="dev-upstream"/> steht: Wo der C#-Server
+        etwas tut, was er nicht soll, tut der Scaly-Server dasselbe,
+        solange sonst eine Antwort anders wäre.</para>
+    </section>
+
+    <section xml:id="dev-runtime-subset">
+      <title>Eine gekürzte Ressource</title>
+      <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Subset.scaly</filename></primary></indexterm><indexterm><primary><literal>_summary</literal></primary></indexterm><indexterm><primary><literal>_elements</literal></primary></indexterm><indexterm><primary><function>write_subset</function></primary></indexterm><filename>packages/fhir/0.1.0/fhir/Subset.scaly</filename> kürzt eine
+        Ressource in der Antwort auf eine Suche, und nur dort: Die Suche
+        ruft <function>write_subset</function> anstelle von
+        <function>put_stored</function> auf, wenn
+        <function>subsetted</function> es verlangt – wenn also ein
+        <literal>_elements</literal> da ist oder
+        <literal>_summary</literal> den Wert <literal>true</literal>,
+        <literal>text</literal> oder <literal>data</literal> hat. Beim
+        Lesen wird keiner der beiden Parameter beachtet. Was wegfällt,
+        wird ohne das Modell entschieden:
+        <literal>_summary=text</literal> behält
+        <literal>resourceType</literal>, <literal>id</literal>,
+        <literal>meta</literal> und <literal>text</literal>;
+        <literal>_summary=data</literal> lässt <literal>text</literal>
+        weg; <literal>_summary=true</literal> lässt nichts weg; und
+        <literal>_elements</literal> behält die ersten drei und die
+        Member der obersten Ebene, die sein erster Wert nennt, durch
+        Kommas getrennt (<function>only_members</function>,
+        <function>listed</function>). In jedem Fall trägt
+        <function>tagged</function> in <literal>meta.tag</literal> als
+        einziges Meta-Tag <literal>SUBSETTED</literal> ein; es tritt an
+        die Stelle aller, die die Ressource hatte.
+        <literal>_summary=count</literal> ist Sache der Suche selbst: Sie
+        setzt die Anzahl auf 0, und keine Ressource wird
+        geschrieben.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-runtime-must">
+    <title>Was gelten muss</title>
+
+    <section xml:id="dev-runtime-no-type">
+      <title>Das Laufzeitsystem ist für keinen Ressourcentyp geschrieben und nennt zwei</title>
+      <para><indexterm><primary>Ressourcentyp</primary><secondary>keiner im Laufzeitsystem</secondary></indexterm>Kein Handler, keine Anweisung und keine Prüfung in
+        <filename>packages/fhir/</filename> ist für einen Typ des Modells
+        geschrieben: Ein Typ ist ein Name, der aus einem Pfad oder einer
+        Ressource kommt, und nach dem, was für ihn gilt, werden die
+        Datensätze des Modells gefragt. Deshalb kann ein und
+        dasselbe Laufzeitsystem jedes Modell bedienen, das man ihm übergibt – das README sagt es
+        in einem Satz –, und deshalb ist eine Änderung des Modells mit
+        Erzeugen und Bauen getan, ohne dass eine Zeile des
+        Laufzeitsystems angetastet wird. Ein Zweig, der hier nach dem
+        Namen eines Typs fragt, funktioniert für dieses eine Modell und
+        ist beim nächsten tot, ohne dass etwas darauf hinweist. Zwei
+        Namen stehen trotzdem im Code, weil der Text des C#-Generators
+        sie enthält
+        (<filename>upstream/codegen/repositories.scm</filename>,
+        <filename>upstream/codegen/handlers.scm</filename>):
+        <literal>Binary</literal>, dessen Daten getrennt gehalten und
+        als Bytes gesendet werden, und <literal>Provenance</literal>, die
+        ein Schreibvorgang speichert und ein Rollback entfernt. Ein
+        Modell ohne sie wird ebenso bedient:
+        <literal>Binary</literal> wird nur mit dem Typ verglichen, den
+        eine Anfrage oder eine Ressource nennt, und wo etwas mit einer
+        Provenance geschieht, wird zuerst
+        <function>known_type</function> gefragt. Drei weitere Namen von
+        FHIR stehen zwischen Anführungszeichen und sind keine Typen, die
+        der Server speichert: <literal>OperationOutcome</literal> wird in
+        Antworten geschrieben; <literal>Bundle</literal> wird in
+        Antworten geschrieben, und daran werden ein eingesandtes Bundle,
+        eine Datei mit Anfangsdaten und die Seite der HTML-Form erkannt;
+        <literal>SearchParameter</literal> ist das letzte Segment einer
+        festen Route. Um das nach einer Änderung zu prüfen, suchen Sie
+        die Namen der Typen zwischen Anführungszeichen; von denen des
+        unveränderten Modells finden sich nur jene zwei – und, wenn
+        Sie nach allen Namen des Modells suchen, <literal>"Location"</literal>, das dort die
+        Kopfzeile einer Antwort ist:</para>
+      <programlisting language="sh">grep -rnE '"(Patient|Observation|Binary|Provenance)"' packages/fhir</programlisting>
+      <para><filename>tools/variant-test.sh</filename> sichert die Regel von
+        der anderen Seite: Das Skript erzeugt beide Server aus einem
+        geänderten Modell und vergleicht sie
+        (<xref linkend="dev-testing"/>).</para>
+    </section>
+
+    <section xml:id="dev-runtime-shared">
+      <title>Der Text des Modells überlebt den Aufruf, und was der Start für die Anfragen festhält, liegt in einer shared-atomic-Zelle</title>
+      <para><indexterm><primary><literal>shared atomic</literal></primary></indexterm><indexterm><primary>Threads</primary><secondary>was sie gemeinsam haben</secondary></indexterm><function>serve_model</function> bekommt einen Slice und behält
+        Sichten darauf, solange es Anfragen beantwortet: Das Array des
+        Aufrufers muss leben, bis der Aufruf zurückkehrt, wie es beim
+        erzeugten <function>main</function> der Fall ist, und der Index
+        und die Muster der Routen liegen auf einer Speicherseite, die nie
+        zurückgegeben wird. Was der Start für die Threads festlegt, die
+        Anfragen beantworten – es sind vier Dinge,
+        <xref linkend="dev-runtime-serving"/> –, wird mit
+        <function>scaly_atomic_store_u64</function> abgelegt, bevor es
+        die Threads gibt, und danach nie wieder geschrieben. Eine
+        einfache globale Variable an dieser Stelle hätte jeder Thread für
+        sich: Der Haupt-Thread würde die seine belegen, und jeder Thread,
+        der Anfragen beantwortet, läse den Wert, mit dem sie deklariert
+        ist. Ein eigener Test dafür ist nicht geschrieben; jede Anfrage
+        jeder Suite geht durch <function>model_value</function>.</para>
+    </section>
+
+    <section xml:id="dev-runtime-signals-first">
+      <title>Die Signale werden blockiert, bevor der erste Thread startet</title>
+      <para><indexterm><primary>SIGTERM</primary></indexterm><methodname>Io.block_termination</methodname> ist die erste
+        Anweisung von <function>serve_model</function> und bleibt es. Ein
+        Thread erbt die blockierten Signale von dem Thread, der ihn
+        startet. Bei einem Thread, der vor dem Aufruf gestartet wurde,
+        sind sie nicht blockiert; ein SIGTERM, das ihm zugestellt wird,
+        hat seine voreingestellte Wirkung, und der Prozess endet sofort,
+        mitten in dem, was er gerade schreibt. Darum rückt nichts über
+        diese Zeile, was einen Thread starten kann – der Zugriff auf eine
+        Datenbank, das Lauschen.
+        <literal>tools/measure.sh client</literal> sichert das Ende: Das
+        Skript sendet jedem Server ein SIGTERM, während ein Client eine
+        Verbindung offen hält, und der Server muss innerhalb von zehn
+        Sekunden mit Status 0 beendet sein (<function>stops</function> in
+        <filename>tools/measure.sh</filename>). Dass eine laufende
+        Anfrage vorher noch beantwortet wird, zeigt
+        <filename>book/examples/dev-runtime/ends.sh</filename>; keine
+        Suite aus <filename>tools/</filename> sichert es.</para>
+    </section>
+
+    <section xml:id="dev-runtime-settings-names">
+      <title>Eine Einstellung heißt so, wie der C#-Server sie liest</title>
+      <para><indexterm><primary>Einstellungen</primary><secondary>die Namen sind die von upstream</secondary></indexterm>Die sieben Variablen aus dem Abschnitt
+        <xref linkend="dev-runtime-config"/> sind geschrieben wie in der
+        Konfiguration von upstream, die Adresse mit den zwei
+        Unterstrichen, die der Host von upstream zwischen die Ebenen
+        eines Schlüssels schreibt, das Web-Verzeichnis als die Variable, die
+        das Framework selbst dafür hat. So startet eine einzige
+        Beschreibung einer Bereitstellung jeden der beiden Server, und
+        eben das bedeutet „direkter Ersatz“ für alle, die den Server
+        betreiben. Wer eine Einstellung nach Geschmack umbenennt oder dem
+        Laufzeitsystem eine eigene für etwas gibt, wofür upstream schon
+        eine hat, macht das zunichte, ohne dass eine Anfrage
+        scheitert. Die Vergleiche sichern sechs
+        der sieben: <function>start_server</function> in
+        <filename>tools/measure.sh</filename> exportiert eine einzige
+        Umgebung und startet darin den Server, der verlangt ist; nur das
+        Web-Verzeichnis wird allein dem Scaly-Server mitgegeben. Braucht der
+        Scaly-Server eine Einstellung, die upstream nicht hat, so ist das
+        eine Entscheidung, die im README festzuhalten ist, wo die
+        Einstellungen aufgeführt sind.</para>
+    </section>
+
+    <section xml:id="dev-runtime-setting-refused">
+      <title>Eine Einstellung, die der Server nicht annehmen kann, beendet den Start, und was der Server weniger tut, als eine Einstellung bedeuten könnte, wird gesagt</title>
+      <para><indexterm><primary>Einstellungen</primary><secondary>eine, die nicht angenommen werden kann</secondary></indexterm><indexterm><primary>Verschlüsselung</primary><secondary>in einer Verbindungszeichenfolge verlangt</secondary></indexterm>Die
+        Einstellungen sind die des C#-Servers, und dessen Treiber können
+        mehr als die Pakete hier. Ein Wert kann also etwas verlangen, was
+        das Laufzeitsystem nicht hat, und dafür gibt es drei Wege. Einen
+        Wert, der das ausdrücklich verlangt, lehnt
+        <function>settings_taken</function> ab, mit einer Zeile, die die
+        Einstellung nennt, und mit Status 2, bevor der Port oder die
+        Datenbank angetastet wird. Ein Wert, der es offen lässt, wird
+        angenommen, und eine Zeile meldet, was der Server tut. Ein
+        Schlüsselwort ohne Wirkung wird genannt. Einen vierten Weg gibt es nicht: Ein Wert
+        wird nie übergangen.</para>
+      <para>Warum, zeigt die Sitzung mit der Datenbank. Eine
+        Verbindungszeichenfolge mit <literal>SSL Mode=Require</literal>
+        schreibt jemand, dessen Netz die Daten nicht sehen darf. Ein
+        Server, der die ihm bekannten Schlüsselwörter läse und dieses
+        überspränge, würde die Verbindung herstellen, jede Anfrage
+        richtig beantworten und Passwort und Ressourcen im Klartext
+        senden, und vom Server erführe es niemand. Dasselbe gilt für eine
+        Adresse mit <literal>https</literal> und für eine Datenbankdatei
+        mit einem Passwort. Wer dem <literal>parse</literal> eines
+        Providers ein Schlüsselwort hinzufügt, fügt es auch dessen
+        <literal>taken</literal> hinzu, mit den Werten, die sich nicht
+        erfüllen lassen; eine Einstellung, die etwas nennt, was da sein
+        muss, wie <envar>SeedDataPath</envar>, meldet, wenn es
+        fehlt.</para>
+      <para>Das sichert <filename>tools/checks/start.sh</filename>: Das
+        Skript startet den Server mit jedem abgelehnten Wert und
+        vergleicht den Status und die Zeile, sieht nach, dass ein
+        abgelehnter Start keine Datenbankdatei hinterlässt, und sichert
+        die Zeilen zu den Werten, die mit einem Hinweis angenommen
+        werden. Was ein PostgreSQL braucht, das antwortet, läuft nur,
+        wenn <envar>FIRE_CHECK_PG</envar> eines nennt. Die Werte für
+        SQL Server sind gesichert, soweit sie abgelehnt werden; eine
+        Sitzung mit ihm wird dort nicht aufgebaut.</para>
+    </section>
+
+    <section xml:id="dev-runtime-every-answer">
+      <title>Jede Anfrage bekommt ihre Antwort: die Zwischenantwort, wenn sie darauf wartet, und eine Ablehnung auch, während sie noch sendet</title>
+      <para><indexterm significance="preferred"><primary><literal>Expect: 100-continue</literal></primary></indexterm><indexterm><primary><classname>Connection</classname> (der Stream des Laufzeitsystems)</primary></indexterm>Die
+        Schleife des Pakets <literal>http</literal> kennt nur ganze
+        Anfragen: Sie liest, bis eine da ist, und beantwortet sie.
+        Dazwischen geschehen zwei Dinge, und um die kümmert sich
+        <classname>Connection</classname>.</para>
+      <para>Ein Client, der <literal>Expect: 100-continue</literal>
+        sendet, hält seinen Rumpf zurück, bis er weitermachen soll;
+        <command>curl</command> tut das bei einem Rumpf von mehr als
+        einem Megabyte. Liest die Schleife noch einmal, obwohl ein Kopf
+        vollständig ist, so ist die Anfrage noch nicht ganz da, und
+        nichts daran wurde abgelehnt; also sendet
+        <methodname>Connection.look</methodname>
+        <literal>HTTP/1.1 100 Continue</literal>, einmal je Anfrage, nur
+        wenn vom Rumpf noch nichts gekommen ist, und nie an einen Client,
+        der nicht darum gebeten hat oder HTTP/1.0 spricht. Einen Rumpf
+        über der Grenze von 16 MiB lehnt die Schleife allein nach dem
+        Kopf ab; der Status 413 tritt dann an die Stelle der Zwischenantwort,
+        und der Rumpf wird nie gesendet.</para>
+      <para>Ein Client, der sendet, ohne zu fragen, kann mitten in seinem
+        Rumpf sein, wenn die Ablehnung hinausgeht. Wird eine Verbindung
+        geschlossen, in der noch ungelesene Bytes stehen, so setzt das
+        System sie zurück, und dabei geht die Antwort verloren, die der
+        Client noch nicht gelesen hat: Er sieht eine abgebrochene
+        Verbindung, obwohl der Server mit 413 geantwortet hatte. Nach einer
+        Antwort mit 4xx oder 5xx, die die Verbindung beendet, schließt
+        <methodname>Connection.linger</methodname> daher nur die
+        Senderichtung, liest, was noch kommt, und verwirft es, bis auch
+        der Client schließt oder <constant>LINGER</constant>, insgesamt
+        fünf Sekunden, vorbei ist; ein Client, der länger sendet, bevor
+        er liest, verliert die Antwort immer noch. Wer eine Verbindung
+        auf einem Weg verlässt, der den Stream unmittelbar schließt,
+        verliert diesen Schutz.</para>
+      <para><function>fhir_connection</function> beginnt mit einem Aufruf
+        von <function>scaly_eio_tcp_sweep</function>, der überflüssig
+        aussieht und es nicht ist. Die Grenze für eine stumme Verbindung
+        wird nach einer Uhr gezählt, die jeder Thread für sich führt, und
+        das Laufzeitsystem der Toolchain liest diese Uhr nur, solange der
+        Thread Grenzen hat. Nach einer Minute ohne Grenzen würde die
+        erste von der alten Zeit an gezählt und wäre schon abgelaufen, wenn
+        sie festgelegt wird: Die Verbindung würde innerhalb einer Sekunde
+        beendet, bevor ein langsamer Client seinen Rumpf gesendet hätte.
+        Der Aufruf liest die Uhr. Ein Fall bleibt übrig, aus dem
+        Quelltext gelesen und nicht ausgeführt: Eine Anfrage, die selbst
+        länger als eine Minute dauert, in einem Thread ohne andere
+        Verbindung, wird beantwortet, aber ihre Verbindung endet
+        möglicherweise etwa eine Sekunde später, statt offen gehalten zu
+        werden.</para>
+      <para>Das sichert <filename>tools/checks/expect.sh</filename>; das
+        Skript spricht über einen Socket mit dem Server: die
+        Zwischenantwort, zweimal in einer Verbindung; ein Kopf in zwei
+        Stücken, ein Rumpf in Stücken, beides zugleich; keine
+        Zwischenantwort für einen Client, der nicht darum gebeten hat;
+        der Status 413 vor dem Rumpf und mitten darin; ein Bundle, das
+        <command>curl</command> sendet; und, nach einer Minute Ruhe, ein
+        Rumpf, der spät kommt, und eine Verbindung, die zwischen zwei
+        Anfragen offen gehalten wird. Auf diese Minute wartet das Skript
+        zweimal und braucht deshalb über zwei Minuten.</para>
+    </section>
+
+    <section xml:id="dev-runtime-escaped">
+      <title>Jeder Wert, der in eine Seite geschrieben wird, wird für seine Stelle maskiert</title>
+      <para><indexterm significance="preferred"><primary>Seiten des Servers</primary></indexterm><indexterm><primary>HTML-Form einer Antwort</primary><secondary>was darin gelten muss</secondary></indexterm>Wer
+        eine Ressource schreiben kann, bestimmt ihre Namen, ihre Texte,
+        ihre Links und ihre IDs. Eine Seite zeigt sie jemand anderem, in
+        einem Browser, der vom Server alles verlangen darf, auch die
+        Wartungsrouten. Ein Wert, der als Markup in eine Seite geriete,
+        könnte ein Skript mitbringen, und das Skript würde im Namen
+        dessen handeln, der die Seite ansieht. Deshalb wird ein Wert für
+        die Stelle geschrieben, an der er steht, immer, auch wenn er
+        harmlos aussieht – eine ID, ein Datum, ein Code:</para>
+      <itemizedlist>
+        <listitem>
+          <para><indexterm><primary><literal>escapeHtml</literal></primary></indexterm>In
+            den Skripten der Seiten geht ein Text oder ein Attribut durch
+            <literal>escapeHtml</literal>, ein einzelner Teil eines Pfads
+            oder eines Query-Strings durch
+            <literal>pathSegment</literal> und ein Link aus einem Bundle
+            durch <literal>pageUri</literal>, das für jede Adresse, die
+            nicht unterhalb der FHIR-Basisadresse liegt,
+            <literal>#</literal> liefert. Alle drei schreibt
+            <filename>upstream/codegen/js.scm</filename> in das Skript,
+            das alle Seiten laden; benutzt werden sie dort und in
+            <filename>upstream/codegen/bundlejs.scm</filename>.</para>
+        </listitem>
+        <listitem>
+          <para><indexterm><primary>Narrativ</primary></indexterm>Ein
+            Narrativ ist seinem Wesen nach Markup und lässt sich nicht
+            maskieren. Es steht in einem Frame, dessen
+            <literal>sandbox</literal> kein Skript laufen lässt, unter
+            einer Richtlinie (<literal>narrativePolicy</literal>), nach
+            der es nichts laden darf als die Bilder, die es selbst
+            enthält, und die Binarys dieses Servers.</para>
+        </listitem>
+        <listitem>
+          <para>Den Teil der Seite, der vom Server selbst kommt, schreibt
+            <function>put_html</function>: das JSON mit jedem
+            <literal>&gt;</literal> als <literal>\u003E</literal>, und
+            den Typ nur, wenn er aus Buchstaben besteht
+            (<xref linkend="dev-runtime-answers"/>).</para>
+        </listitem>
+        <listitem>
+          <para><indexterm><primary><function>raw_media_type</function></primary></indexterm><indexterm><primary><literal>Binary</literal></primary><secondary>als seine Bytes beantwortet, in einer Sandbox</secondary></indexterm>Ein
+            Binary, das als seine Bytes gesendet wird, ist ein Dokument,
+            das ein Client geschrieben hat, in einem Typ, den der Client
+            gewählt hat. <function>sandbox_fields</function> sorgt dafür,
+            dass der Browser es in einem eigenen Ursprung zeigt, ohne
+            Skripte, und <function>raw_media_type</function> liefert
+            <literal>application/octet-stream</literal> für einen
+            gespeicherten Typ, der leer ist oder etwas anderes als
+            druckbares ASCII enthält; sonst schriebe ein Zeilenumbruch
+            darin eine Kopfzeile. Eine Antwort in XML, in der ein
+            Narrativ steht, hat dieselben zwei Kopfzeilen.</para>
+        </listitem>
+      </itemizedlist>
+      <para>Drei Skripte sichern das.
+        <filename>tools/pages-test.sh</filename> führt jedes Skript des
+        erzeugten Web-Verzeichnisses unter node mit Ressourcen aus, deren
+        Werte Markup sind, und vergleicht die Elemente der Seite mit
+        denen, die dieselbe Ressource mit einfachen Wörtern als Werten
+        ergibt; außerdem liest es
+        jeden eingesetzten Ausdruck jedes Skripts und schlägt bei einem
+        fehl, dessen Form es nicht kennt. Ein neuer Wert, der nicht
+        maskiert ist, fällt also auch dann auf, wenn keine Ressource des
+        Tests ihn erreicht. <filename>tools/checks/pages.sh</filename>
+        sichert den Teil des Servers,
+        <filename>tools/checks/binary.sh</filename> die Bytes, den Typ
+        und die Kopfzeilen eines Binarys. An keinem der drei ist ein
+        Browser beteiligt.</para>
+    </section>
+
+    <section xml:id="dev-runtime-route-rule">
+      <title>Eine Route wird zuerst nach ihren festen Segmenten gefunden, dann nach der Reihenfolge, in der sie eingetragen wurde, und das Web-Verzeichnis steht vor allen</title>
+      <para><indexterm><primary>Routen</primary><secondary>Reihenfolge</secondary></indexterm>Der Router zieht das Muster mit mehr festen Segmenten vor und
+        bei gleicher Zahl das zuerst eingetragene
+        (<xref linkend="dev-runtime-routes"/>). Der Name eines Typs ist
+        ein festes Segment, die Routen zweier Typen konkurrieren also
+        nie, und innerhalb eines Typs gehen
+        <literal>_history</literal>, <literal>_search</literal> und
+        <literal>$autocomplete</literal> nach dem ersten Teil der Regel
+        <literal>{id}</literal> vor, gleich, wo ihre Zeilen stehen. Die
+        Reihenfolge der Zeilen entscheidet an einer Stelle: Die drei
+        festen Routen unter der Route des Modells werden vor
+        <function>add_resource_routes</function> eingetragen, und so
+        bleibt <literal>GET /fire/SearchParameter</literal> die Liste der
+        Parameter eines Typs, selbst bei einem Modell, das einen Typ
+        dieses Namens speichert. Und <function>web_file</function> läuft
+        vor jeder Route; deshalb muss diese Prozedur auch weiterhin jeden
+        Pfad unter der Route des Modells und jeden Namen ohne bekannte
+        Endung durchlassen: Eine Datei
+        <filename role="made">wwwroot/healthz</filename> verdeckt die
+        Route zur Zustandsabfrage nicht, eine Datei
+        <filename role="made">wwwroot/fire/index.html</filename> wird nie
+        ausgeliefert. Die Anfragen aus
+        <filename>tools/turns/queries.txt</filename>, die mit
+        <literal>FILE</literal> beginnen, verlangen von beiden Servern
+        Dateien, Namen, zu denen es keine gibt, und den Pfad einer Route,
+        und die Antworten müssen gleich sein.</para>
+    </section>
+
+    <section xml:id="dev-runtime-one-door">
+      <title>Eine FHIR-Antwort geht durch send_resource hinaus, Status und Kopfzeilen sind vorher angegeben</title>
+      <para><indexterm><primary><function>send_resource</function></primary></indexterm>Ein Handler, der eine Ressource, ein Bundle oder ein
+        OperationOutcome zu senden hat, ruft
+        <function>send_resource</function> auf oder eine der Prozeduren,
+        die darauf aufbauen (<function>send_error</function>,
+        <function>send_unavailable</function>,
+        <function>send_stored</function>), und nie
+        <methodname>res.send</methodname> mit einem eigenen
+        FHIR-Inhaltstyp. Nur diese Stelle kennt die drei Formen, und nur
+        dort wird <literal>Vary: Accept</literal> angegeben; eine
+        Antwort, die an ihr vorbei gesendet wird, kommt bei einem Client,
+        der XML verlangt hat, in JSON an und bei einem Browser als Text,
+        wo upstream eine Seite zeigt. Die Antwort schreibt ihre
+        Statuszeile, sobald die erste Kopfzeile hinzugefügt oder der
+        Rumpf gesendet wird, je nachdem, was zuerst kommt: Der Status
+        wird vor jeder Kopfzeile angegeben, die Kopfzeilen vor dem Rumpf,
+        und ein <methodname>set_status</methodname>, das später kommt,
+        wird ohne eine Meldung ignoriert. An dieser Stelle vorbei wird
+        gesendet, was kein FHIR ist: ein leerer Rumpf, die eigenen Bytes
+        eines Binarys, das Array von <literal>$autocomplete</literal>,
+        die beiden Routen zur Zustandsabfrage, eine Datei. Die Zeilen in
+        <filename>tools/turns/queries.txt</filename>, die mit
+        <literal>AS</literal> beginnen, verlangen Ressourcen, Suchen,
+        Historien, Fehler und das CapabilityStatement in anderen Formen
+        und mit <literal>_format</literal>, und Status, Inhaltstyp und
+        Rumpf müssen die des C#-Servers sein.</para>
+    </section>
+
+    <section xml:id="dev-runtime-dotnet">
+      <title>Was ein Client oder eine Zeile geschrieben haben kann, wird mit text_dotnet und value_dotnet geschrieben</title>
+      <para><indexterm><primary><methodname>text_dotnet</methodname></primary></indexterm>Jeder Text einer Antwort oder eines gespeicherten Inhalts, den
+        der Code nicht selbst ausgeschrieben hat, geht durch
+        <methodname>text_dotnet</methodname>, ein Baum durch
+        <methodname>value_dotnet</methodname>
+        (<xref linkend="dev-runtime-json"/>). Das einfache
+        <methodname>text</methodname> des Schreibers ergibt richtiges
+        JSON und die falschen Bytes: Lässt es einen Apostroph, ein
+        Pluszeichen oder einen Umlaut unverändert stehen, so wird der
+        gespeicherte Inhalt kürzer als der des C#-Servers für dieselbe
+        Ressource, und ein Rumpf unterscheidet sich; ein Client, der JSON
+        parst, merkt davon nichts. Eine Zahl wird aus ihrem Quelltext
+        geschrieben und nie aus einem Wert. Die Ausnahme hat im Code
+        einen Namen, <function>put_relaxed</function>; sie gilt der einen
+        Antwort, die upstream mit einem anderen Encoder schreibt. Das sichert
+        <literal>tools/measure.sh turns</literal>: Beide Server
+        beantworten die Anfragen aus
+        <filename>tools/turns/queries.txt</filename> auf einer Datenbank,
+        und die Rümpfe werden Byte für Byte verglichen; die Zeilen, die
+        jeder der beiden Server geschrieben hat, werden samt der Länge
+        ihres Inhalts verglichen.</para>
+    </section>
+
+    <section xml:id="dev-runtime-words">
+      <title>Ein Fehler hat Status, Code und Wortlaut von upstream, und die Prüfungen stehen in der Reihenfolge von upstream</title>
+      <para><indexterm><primary>Fehler</primary><secondary>der Wortlaut ist der von upstream</secondary></indexterm>Der Diagnosetext eines OperationOutcome gehört zu dem Rumpf, der
+        verglichen wird: <literal>Invalid JSON</literal>,
+        <literal>Resource type mismatch: expected Patient, got
+        Observation</literal>, der Satz, den .NET zu Daten sagt, die kein
+        base64 sind. Eine freundlicher formulierte Meldung ist ein
+        Unterschied. Ein Unterschied ist es auch, wenn zwei Prüfungen die
+        Plätze tauschen (<xref linkend="dev-runtime-reading"/>), und
+        ein freundlicherer Status ist ebenfalls einer: Wo upstream etwas
+        ohne eigene Antwort scheitern lässt, antwortet der Handler mit dem unerwarteten
+        Fehler und 500, und der Kommentar darüber sagt es – das bedingte
+        Aktualisieren ist das Beispiel. Eine Meldung wird im C#-Generator
+        und hier zusammen geändert oder gar nicht
+        (<xref linkend="dev-upstream"/>). Die Schritte aus
+        <filename>tools/turns/steps.txt</filename> und die Ressourcen aus
+        <filename>tools/turns/refused/</filename> gehen an beide Server,
+        und Status und Rumpf müssen gleich sein.</para>
+    </section>
+
+    <section xml:id="dev-runtime-form-order">
+      <title>Über die Form einer Antwort wird in der Reihenfolge von upstream entschieden: ein _format allein, sonst die Kopfzeile Accept nach Teilzeichenketten</title>
+      <para><indexterm><primary><function>answer_format</function></primary></indexterm><function>answer_format</function> ist keine Inhaltsaushandlung
+        (Content Negotiation) und darf keine werden. Die Routine liest
+        keine Qualitätswerte, nimmt nicht den ersten Typ der Kopfzeile,
+        vergleicht die Kopfzeile, wie sie gekommen ist – eine in
+        Großbuchstaben wird in JSON beantwortet –, lässt JSON vor XML und
+        XML vor HTML gelten, wenn mehrere genannt sind, und versteht
+        unter einem <literal>_format</literal>, das sie nicht kennt,
+        JSON, gleich, was in der Kopfzeile steht. All das tut der Code
+        von upstream, auf all das kann sich ein Client des C#-Servers
+        verlassen, und zu jedem Punkt gibt es eine Zeile in
+        <filename>tools/turns/queries.txt</filename>, darunter
+        <literal>AS APPLICATION/FHIR+XML Patient/p1</literal>,
+        <literal>AS text/html,application/json Patient/p1</literal> und
+        <literal>AS application/fhir+xml
+        Patient/p1?_format=nonsense</literal>.</para>
+    </section>
+
+    <section xml:id="dev-runtime-files-reach">
+      <title>Das Web-Verzeichnis liefert eine Datei mit bekannter Endung unterhalb davon aus und sonst nichts</title>
+      <para><indexterm><primary>Web-Verzeichnis</primary><secondary>was ein Pfad erreichen kann</secondary></indexterm><function>send_file</function> lehnt zweierlei ab, bevor es auf das
+        Dateisystem zugreift: einen Namen, dessen Endung
+        <function>file_media_type</function> nicht kennt, und einen Pfad,
+        den <function>safe_relative</function> nicht zulässt. Beide
+        Prüfungen bleiben vor <function>static_entry</function>. Ohne die
+        zweite ließe sich mit einem Pfad, der <literal>..</literal>
+        enthält, jede Datei mit einer solchen Endung lesen, die der
+        Benutzer des Servers lesen kann; ohne die erste lieferte
+        der Server alles aus, was in dem Verzeichnis liegt – eine Datenbankdatei, die jemand dort
+        hineingelegt hat –, und zwar ohne Inhaltstyp. Für eine neue Art
+        von Datei, die die Seiten brauchen, kommt eine Zeile in
+        <function>file_media_type</function> hinzu, mit dem Typ, den das
+        Framework des C#-Servers dieser Endung gibt. Die Zeilen mit
+        <literal>FILE</literal> in
+        <filename>tools/turns/queries.txt</filename> vergleichen die
+        beiden Server bei Dateien und bei Namen, zu denen es keine gibt;
+        nach einem Pfad mit <literal>..</literal> fragt keine Suite, das
+        tut nur
+        <filename>book/examples/dev-runtime/answers.sh</filename>.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-runtime-tests">
+    <title>Welche Tests es sichern</title>
+    <para><indexterm><primary>Tests</primary><secondary>des Laufzeitsystems</secondary></indexterm>Für seine Module hat das Laufzeitsystem keine eigenen Tests. Es
+      ist von außen gesichert, durch dieselben Anfragen an beide Server
+      (<xref linkend="dev-testing"/>): durch
+      <literal>tools/measure.sh turns</literal> für die Bytes der Rümpfe,
+      die Statuswerte, die Inhaltstypen und die Zeilen; durch
+      <literal>tools/measure.sh client</literal> für die Anfragen des
+      Clients und das Ende auf ein SIGTERM hin; durch
+      <filename>tools/variant-test.sh</filename> für ein geändertes
+      Modell, wobei auch die Kopfzeilen <literal>Location</literal> und
+      <literal>ETag</literal> einer Antwort verglichen werden. Der
+      Wechsellauf vergleicht Status, Inhaltstyp und Rumpf einer Antwort
+      und keine andere Kopfzeile. Alle diese Läufe brauchen den erzeugten
+      und gebauten C#-Server und dazu Docker, außer wenn
+      <envar>FIRE_DATABASE</envar> den Wert <literal>sqlite</literal> hat und die Datenbank eine Datei ist;
+      keiner davon wurde für dieses Kapitel ausgeführt.</para>
+    <para><indexterm><primary><filename>tools/checks/start.sh</filename></primary></indexterm><indexterm><primary><filename>tools/checks/expect.sh</filename></primary></indexterm>Die
+      Skripte aus <filename>tools/checks/</filename> fragen den
+      Scaly-Server allein nach dem, was gelten muss, gleich, was der
+      andere Server tut. Vier davon sichern Regeln dieses Kapitels:
+      <filename>tools/checks/start.sh</filename> die Einstellungen und
+      womit ein Start endet, <filename>tools/checks/expect.sh</filename>
+      die Anfragen, deren Rumpf spät kommt oder abgelehnt wird,
+      <filename>tools/checks/pages.sh</filename> und
+      <filename>tools/checks/binary.sh</filename>, zusammen mit
+      <filename>tools/pages-test.sh</filename> für die Skripte, was bei
+      einem Browser ankommt. Sie alle wurden ausgeführt.</para>
+    <para>Ausgeführt wurden auch die beiden Beispiele dieses Kapitels,
+      <filename>book/examples/dev-runtime/answers.sh</filename> und
+      <filename>book/examples/dev-runtime/ends.sh</filename>, mit einem
+      Server, der aus dem Quellbaum gebaut ist, und mit SQLite
+      (<filename>book/examples/run.sh</filename> führt sie noch einmal
+      aus und vergleicht, was sie ausgeben). Sie zeigen, was der
+      Scaly-Server antwortet; sie vergleichen es mit nichts und ersetzen
+      nach einer Änderung an irgendetwas aus diesem Kapitel nicht den
+      Wechsellauf.</para>
+  </section>
+</chapter>

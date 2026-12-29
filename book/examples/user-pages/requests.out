@@ -1,0 +1,44 @@
+== the name a reference is shown with
+["Chalmers"]
+== the resources that refer to this one
+"total":1 ... "meta":{"versionId":"1","lastUpdated":"<time>","tag":[{"system":"http://terminology.hl7.org/CodeSystem/v3-ObservationValue","code":"SUBSETTED"}]}
+== Save
+HTTP/1.1 200 OK
+ETag: W/"2"
+Content-Type: application/fhir+json
+== Save, from a page opened before the last change
+HTTP/1.1 409 Unknown
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"Version conflict"}]}
+== Save, refused
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"structure","diagnostics":"Invalid date format at Patient.birthDate"}]}
+== Save without an id
+HTTP/1.1 201 Created
+Location: http://localhost:<port>/fire/Patient/<id>/_history/1
+== Rollback
+HTTP/1.1 200 OK
+ETag: W/"1"
+== Rollback of a version that is not the current one
+HTTP/1.1 404 Not Found
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/<id> rollback failed"}]}
+== Rollback of the only version
+HTTP/1.1 409 Unknown
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"Patient/<id> has no earlier version to roll back to"}]}
+HTTP/1.1 200 OK
+== Delete selected
+Patients: 3
+HTTP/1.1 204 No Content
+Patients: 1
+== Delete all, on a page without a criterion
+Patients: 3
+HTTP/1.1 400 Bad Request
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Conditional delete requires search parameters"}]}
+== Delete all, on a page with a criterion that says nothing
+HTTP/1.1 400 Bad Request
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Criterion \u0027family\u0027 cannot be applied"}]}
+Patients: 3
+== Delete all, on the first page of a search
+Patients: 5, of them found by the search: 2
+HTTP/1.1 204 No Content
+Patients: 3
+== the history of a resource that was deleted
+{"fullUrl":"http://localhost:<port>/fire/Patient/<id>","request":{"method":"DELETE","url":"Patient/<id>"},"response":{"status":"204","lastModified":"<time>"}} ...

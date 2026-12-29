@@ -11,9 +11,17 @@
 #      on its copy and upgrades it;
 #   3. the two databases must be the same: the version, the schema
 #      (pg_dump), the rows the steps wrote.
-# A throwaway postgres:18 on port 55436 -- or, with FIRE_DATABASE=sqlite,
-# files (before.sqlite.sql, rows.sqlite.sql); scratch and logs in
-# ~/.cache/fire-measure/upgrade. dazzle on the PATH, or $DAZZLE.
+# A throwaway postgres:18 -- or, with FIRE_DATABASE=sqlite, files
+# (before.sqlite.sql, rows.sqlite.sql). dazzle on the PATH, or $DAZZLE.
+#   FIRE_DATABASE   postgresql (the default), sqlite or sqlserver
+#   FIRE_PG_PORT    the throwaway PostgreSQL      (55436)
+#   FIRE_MSSQL_PORT the throwaway SQL Server      (55436)
+#   FIRE_HTTP_PORT  the server that is started    (5582)
+#   FIRE_MEASURE    scratch and logs, in upgrade below it
+#                   (~/.cache/fire-measure; FIRE_MEASURE_HOME is read where
+#                   it is not set)
+# Only the server and the container a run started are stopped, and a port
+# that is taken ends it.
 set -u
 # (FIRE_SCALY_HOME: a Scaly checkout to build the Scaly server with, as tools/measure.sh)
 scaly_build() {
@@ -22,35 +30,50 @@ scaly_build() {
 }
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DATABASE="${FIRE_DATABASE:-postgresql}"
-WORK="${FIRE_MEASURE_HOME:-$HOME/.cache/fire-measure}/upgrade"
+WORK="${FIRE_MEASURE:-${FIRE_MEASURE_HOME:-$HOME/.cache/fire-measure}}/upgrade"
 [ "$DATABASE" = postgresql ] || WORK="$WORK-$DATABASE"
 MSSQL_PASSWORD='Throwaway!1'
 # a script on a database of the throwaway SQL Server
 mssql() { local d=$1; shift; docker exec -i "$PG_NAME" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "$MSSQL_PASSWORD" -C -b -y 0 -d "$d" "$@" | sed 's/[[:space:]]*$//'; }
 DAZZLE="${DAZZLE:-dazzle}"
-PG_NAME=fire-upgrade-pg PG_PORT=55436 PG_PASSWORD=throwaway PORT=5582
+PG_NAME="fire-upgrade-pg-$$" PG_PORT="${FIRE_PG_PORT:-55436}" PG_PASSWORD=throwaway PORT="${FIRE_HTTP_PORT:-5582}"
+[ "$DATABASE" != sqlserver ] || PG_PORT="${FIRE_MSSQL_PORT:-55436}"
 BASE="http://localhost:$PORT"
 export SP_ENCODING=utf-8
 die() { echo "upgrade-test: $*" >&2; exit 1; }
-SERVER_PID=""
-# dotnet run leaves the server it started behind: whatever listens goes too
+SERVER_PID="" PG_ID=""
 stop_server() {
-  [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null && wait "$SERVER_PID" 2>/dev/null
+  [ -z "$SERVER_PID" ] || { kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; }
   SERVER_PID=""
-  local left; left=$(lsof -nP -t -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null)
-  [ -z "$left" ] || { kill $left 2>/dev/null; sleep 1; }
 }
-trap 'stop_server; [ "$DATABASE" = sqlite ] || docker rm -f -v "$PG_NAME" > /dev/null 2>&1' EXIT
+trap 'stop_server; [ -z "$PG_ID" ] || docker rm -f -v "$PG_ID" > /dev/null 2>&1' EXIT
+trap 'exit 130' INT TERM
+listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN > /dev/null 2>&1; }
+ports_free() {
+  ! listening "$PORT" || die "port $PORT is taken (FIRE_HTTP_PORT names another)"
+  [ "$DATABASE" = sqlite ] || [ -n "$PG_ID" ] || ! listening "$PG_PORT" \
+    || die "port $PG_PORT is taken (FIRE_PG_PORT, or FIRE_MSSQL_PORT for SQL Server, names another)"
+}
+ports_free
+# generated <log> <what>: the generator ended with status 0 and wrote no error
+generated() {
+  local status=$? error
+  error=$(grep -m1 ':E:' "$1" | cut -c1-200)
+  [ -z "$error" ] || die "$2: $error"
+  [ $status -eq 0 ] || die "$2: dazzle ended with status $status (see $1)"
+}
 psql_() { docker exec -i "$PG_NAME" psql -U postgres -v ON_ERROR_STOP=1 "$@"; }
 
-# start <log> <database> <command...>: a server on the database, until it listens
+# start <log> <database> <directory> <command...>: a server on the database,
+# in that directory, until it listens. The process it names is the server.
 start() {
-  local log=$1 database=$2; shift 2
+  local log=$1 database=$2 directory=$3; shift 3
   local kind=PostgreSql connection="Host=localhost;Port=$PG_PORT;Database=$database;Username=postgres;Password=$PG_PASSWORD"
   [ "$DATABASE" = sqlite ] && kind=Sqlite connection="Data Source=$WORK/$database.db"
   [ "$DATABASE" = sqlserver ] && kind=SqlServer connection="Server=localhost,$PG_PORT;Database=$database;User Id=sa;Password=$MSSQL_PASSWORD;TrustServerCertificate=True"
-  DatabaseType=$kind ConnectionString="$connection" \
-  Kestrel__Endpoints__MyHttpEndpoint__Url="$BASE" "$@" > "$log" 2>&1 &
+  ports_free
+  (cd "$directory" && exec env DatabaseType=$kind ConnectionString="$connection" \
+    Kestrel__Endpoints__MyHttpEndpoint__Url="$BASE" "$@") > "$log" 2>&1 &
   SERVER_PID=$!
   local i=0
   while [ $i -lt 120 ]; do
@@ -67,22 +90,20 @@ mkdir -p "$WORK/model" && cp "$ROOT"/model/* "$WORK/model/"
 python3 "$ROOT/tools/upgrade/model.py" "$ROOT/model/fhir.xml" "$WORK/model/fhir.xml" || die "the model with steps is not made"
 
 echo "upgrade-test: 1 -- a database of the model as it is, with resources, set back"
-"$ROOT/tools/generate.sh" > "$WORK/generate.log" 2>&1 || die "tools/generate.sh"
+"$ROOT/tools/generate.sh" > "$WORK/generate.log" 2>&1 || { cat "$WORK/generate.log" >&2; die "tools/generate.sh"; }
 mkdir -p "$ROOT/server/build"
 (cd "$ROOT" && scaly_build server/fire.scaly -o server/build/fire) > "$WORK/build.a.log" 2>&1 || { cat "$WORK/build.a.log" >&2; die "the server of the model as it is does not build"; }
 if [ "$DATABASE" = sqlserver ]; then
-  docker rm -f -v "$PG_NAME" > /dev/null 2>&1
-  docker run -d --rm --platform linux/amd64 --name "$PG_NAME" -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$MSSQL_PASSWORD" -p "127.0.0.1:$PG_PORT:1433" mcr.microsoft.com/mssql/server:2022-latest > /dev/null || die "no SQL Server"
+  PG_ID=$(docker run -d --rm --platform linux/amd64 --name "$PG_NAME" -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$MSSQL_PASSWORD" -p "127.0.0.1:$PG_PORT:1433" mcr.microsoft.com/mssql/server:2022-latest) || die "no SQL Server"
   until mssql master -Q "select 1" > /dev/null 2>&1; do sleep 1; done
   # (it answers its own tool before it takes logins from outside)
   sleep 8
 fi
 if [ "$DATABASE" = postgresql ]; then
-  docker rm -f -v "$PG_NAME" > /dev/null 2>&1
-  docker run -d --rm --name "$PG_NAME" -e POSTGRES_PASSWORD="$PG_PASSWORD" -e POSTGRES_DB=Fire -p "$PG_PORT:5432" postgres:18 > /dev/null || die "no PostgreSQL"
+  PG_ID=$(docker run -d --rm --name "$PG_NAME" -e POSTGRES_PASSWORD="$PG_PASSWORD" -e POSTGRES_DB=Fire -p "127.0.0.1:$PG_PORT:5432" postgres:18) || die "no PostgreSQL"
   until docker exec "$PG_NAME" pg_isready -U postgres -q; do sleep 1; done; sleep 2
 fi
-start "$WORK/a.log" Fire "$ROOT/server/build/fire" || die "the server of the model as it is does not start"
+start "$WORK/a.log" Fire . "$ROOT/server/build/fire" || die "the server of the model as it is does not start"
 for f in "$ROOT"/tools/turns/linked/*.json; do
   name=$(basename "$f" .json)
   curl -s -o /dev/null -X PUT -H 'Content-Type: application/fhir+json' --data-binary @"$f" "$BASE/fire/${name%%.*}/${name#*.}"
@@ -105,19 +126,21 @@ fi
 
 echo "upgrade-test: 2 -- the Scaly server of the model with steps upgrades its copy"
 mkdir -p "$WORK/scaly/packages" && cp -R "$ROOT/packages/fhir" "$ROOT/packages/fhirclient" "$WORK/scaly/packages/"
-(cd "$WORK/scaly" && "$DAZZLE" -t sgml -d "$ROOT/codegen/scaly.dsl" "$WORK/model/fhir.xml") > "$WORK/generate.s.log" 2>&1 || die "the Scaly generator on the model with steps"
+(cd "$WORK/scaly" && "$DAZZLE" -t sgml -d "$ROOT/codegen/scaly.dsl" "$WORK/model/fhir.xml") > "$WORK/generate.s.log" 2>&1
+generated "$WORK/generate.s.log" "the Scaly generator on the model with steps"
 FIRE_OUT="$WORK/scaly" "$ROOT/tools/schema.sh" fire || die "tools/schema.sh on the model with steps"
 mkdir -p "$WORK/scaly/server/build"
 (cd "$WORK/scaly" && scaly_build server/fire.scaly -o server/build/fire) > "$WORK/build.s.log" 2>&1 || { cat "$WORK/build.s.log" >&2; die "the Scaly server of the model with steps does not build"; }
-start "$WORK/s.log" FireS "$WORK/scaly/server/build/fire" || die "the Scaly server does not start on its copy (see $WORK/s.log)"
+start "$WORK/s.log" FireS . "$WORK/scaly/server/build/fire" || die "the Scaly server does not start on its copy (see $WORK/s.log)"
 stop_server
 
 echo "upgrade-test:      the C# server of the same model upgrades its copy"
 mkdir -p "$WORK/csharp" && rsync -a --exclude bin --exclude obj --exclude server --exclude model --exclude client --exclude fhir-r5 "$ROOT/upstream/" "$WORK/csharp/"
 cp "$WORK/model/fhir.xml" "$WORK/csharp/fhir.xml"
-(cd "$WORK/csharp" && "$DAZZLE" -t sgml -d codegen/map.dsl fhir.xml) > "$WORK/generate.c.log" 2>&1 || die "upstream's generator on the model with steps"
+(cd "$WORK/csharp" && "$DAZZLE" -t sgml -d codegen/map.dsl fhir.xml) > "$WORK/generate.c.log" 2>&1
+generated "$WORK/generate.c.log" "upstream's generator on the model with steps"
 (cd "$WORK/csharp/server" && dotnet build -v q) > "$WORK/build.c.log" 2>&1 || { tail -5 "$WORK/build.c.log" >&2; die "the C# server of the model with steps does not build"; }
-(cd "$WORK/csharp/server" && start "$WORK/c.log" FireC dotnet run --no-build) || die "the C# server does not start on its copy (see $WORK/c.log)"
+start "$WORK/c.log" FireC "$WORK/csharp/server" dotnet bin/Debug/net10.0/Fire.dll || die "the C# server does not start on its copy (see $WORK/c.log)"
 stop_server
 
 echo "upgrade-test: 3 -- the two databases"

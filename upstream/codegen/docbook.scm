@@ -268,7 +268,7 @@
     (make element gi: "pre" attributes: '(("class" "programlisting")) (process-children)))
 
 ;; --- Bilder / Screenshots (DocBook mediaobject) ---
-;; Bilddateien werden vom docu-Skript nach server/wwwroot/ kopiert und per
+;; Bilddateien liegen in server/wwwroot/ und werden per
 ;; fileref (Dateiname) referenziert.
 (element mediaobject
     (make element gi: "figure" (process-children)))

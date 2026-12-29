@@ -1,6 +1,21 @@
 ; The connection to a FHIR server and the interactions on it. A request
 ; answers whether the server said 2xx; status(), body() and field() are of
-; the last answer and hold until the next request.
+; the last answer and hold until the next request. Without an answer
+; status() is 0, failure() says what happened, and may_have_arrived()
+; whether the server may have carried the request out all the same.
+;
+; A request is sent again, once, only where it cannot have been carried out
+; or where a second time leaves the resource as one does (RFC 9110, 9.2.2):
+; - a connection that cannot be opened is tried again after CONNECT_PAUSE,
+;   and a kept connection the server has closed in the meantime is replaced
+;   by a new one, both before a byte of the request is sent: any method;
+; - a kept connection that ends without a byte of an answer: GET, HEAD, PUT
+;   and DELETE, whose repetition leaves the server as one request does. The
+;   server may have closed it just before the request came, or have ended
+;   while it worked on it.
+; A POST or a PATCH that was sent is never sent again by itself, and nothing
+; is once a part of an answer has come: a create would create twice. The
+; caller decides, by a search or by create_unless.
 ;
 ;   var c FhirClient()
 ;   c.connect("127.0.0.1", 5080, "/fire")
@@ -9,6 +24,17 @@
 
 use json.Value.JsonValue
 use fhirclient.Search.SearchQuery
+
+; Whether a read on a socket would answer at once: > 0 when there is
+; something, or its end; 0 when not; < 0 where that cannot be told.
+procedure scaly_proc_wait_readable(fd: i32, timeout_ms: i32) returns i32 extern
+
+; Between the first try to open a connection and the second, milliseconds.
+define CONNECT_PAUSE: i64 250
+
+; Does a second request of this method leave the server as one does?
+function repeatable(method: Slice[u8]) returns bool
+    method.equals("GET") or method.equals("HEAD") or method.equals("PUT") or method.equals("DELETE")
 
 ; The byte b in lower case, for the letters of ASCII.
 function lowered(b: u8) returns u8
@@ -45,8 +71,16 @@ define FhirClient
     var code: int
     var head_length: size_t
     var content: Array[u8]
-    ; the address a next_page was read from
+    ; the address of a request while it is put together
     var link: Array[u8]
+    ; the diagnostics asked for last
+    var told: Array[u8]
+    ; why the last request has no answer (empty when it has one), and
+    ; whether it was sent all the same
+    var reason: Array[u8]
+    var sent: bool
+    ; whether the connection served a request before this one
+    var kept: bool
 )
 {
     init()
@@ -61,6 +95,10 @@ define FhirClient
         head_length := 0
         content := Array[u8]^this()
         link := Array[u8]^this()
+        told := Array[u8]^this()
+        reason := Array[u8]^this()
+        sent := false
+        kept := false
     }
 
     ; Name the server: its host, its port and the path of its FHIR base
@@ -88,6 +126,17 @@ define FhirClient
 
     function ok(this) returns bool
         code >= 200 and code < 300
+
+    ; Why the last request has no answer (status() is 0); empty when it has
+    ; one.
+    function failure(this) returns Slice[u8]
+        reason.as_slice()
+
+    ; Whether a request without an answer was sent, or a part of it: the
+    ; server may have carried it out. False when nothing was sent, and when
+    ; there is an answer.
+    function may_have_arrived(this) returns bool
+        sent
 
     ; The body of the last answer.
     function body(this) returns Slice[u8]
@@ -136,18 +185,19 @@ define FhirClient
     }
 
     ; The diagnostics of the OperationOutcome a refusal was answered with;
-    ; empty when the body is none. A view of a copy the client keeps.
+    ; empty when the body is none. A view of a copy the client keeps until
+    ; it is asked for diagnostics again: later requests leave it alone.
     procedure diagnostics(mutable this) returns Slice[u8]
     {
-        link.clear()
+        told.clear()
         let parsed JsonValue.parse(content.as_slice())
         if parsed.ok()
         {
             let issues parsed.value.get("issue")
             if issues.is_array() and issues.length() > 0
-                link.append(issues.item(0).get("diagnostics").text())
+                told.append(issues.item(0).get("diagnostics").text())
         }
-        link.as_slice()
+        told.as_slice()
     }
 
     ; More of the answer; false at the end of the stream.
@@ -180,7 +230,7 @@ define FhirClient
         }
         head_length := end + 2
         let line answer.as_slice()
-        if line.length < 12
+        if line.length < 12 or line.slice_to(7).equals("HTTP/1.") = false
             return false
         code := ((line[9] as int) - 48) * 100 + ((line[10] as int) - 48) * 10 + ((line[11] as int) - 48)
         let start end + 4
@@ -251,9 +301,50 @@ define FhirClient
         true
     }
 
+    ; An open connection: the kept one unless the server has ended it, else a
+    ; new one, tried for twice. False when there is none; nothing was sent.
+    procedure reach(mutable this) returns bool
+    {
+        ; nothing is asked: what can be read now is the connection's end, or
+        ; nothing this client could use
+        if tcp.is_open() and scaly_proc_wait_readable(tcp.descriptor(), 0) > 0
+            tcp.close()
+        kept := tcp.is_open()
+        if kept
+            return true
+        var attempt 0
+        while attempt < 2
+        {
+            if attempt > 0
+                Scheduler.sleep(CONNECT_PAUSE)
+            attempt := attempt + 1
+            var name String(host.as_slice().data as pointer[const_char], host.length)
+            tcp := TcpStream.connect(name, port)
+            if tcp.is_open()
+            {
+                tcp.set_nodelay(true)
+                return true
+            }
+        }
+        false
+    }
+
+    ; No answer: nothing of one is left, and why.
+    procedure fail(mutable this, why: Slice[u8]) returns bool
+    {
+        tcp.close()
+        answer.clear()
+        content.clear()
+        code := 0
+        head_length := 0
+        reason.append(why)
+        false
+    }
+
     ; One request: the method, the address behind the server's base (or a
     ; whole address, when absolute is set), one more header line or none,
-    ; and a body or none. True when the answer is 2xx.
+    ; and a body or none. True when the answer is 2xx. What is sent a second
+    ; time, and when, is said at the head of this file.
     procedure send(mutable this, method: Slice[u8], path: Slice[u8], absolute: bool, header: Slice[u8], header_value: Slice[u8], payload: Slice[u8]) returns bool
     {
         out.clear()
@@ -287,34 +378,35 @@ define FhirClient
         out.append("\r\n")
         out.append(payload)
         let head_only method.equals("HEAD")
-        ; a connection the server has closed since the last request shows at
-        ; the write or the first read: one more try on a new one
-        var attempt 0
-        while attempt < 2
+        reason.clear()
+        sent := false
+        while true
         {
-            attempt := attempt + 1
-            if tcp.is_open() = false
+            if this.reach() = false
             {
-                var name String(host.as_slice().data as pointer[const_char], host.length)
-                tcp := TcpStream.connect(name, port)
-                if tcp.is_open() = false
-                {
-                    code := 0
-                    return false
-                }
-                tcp.set_nodelay(true)
+                if sent
+                    return this.fail("the connection ended without an answer, and no other to the server; it may have carried the request out")
+                return this.fail("no connection to the server; nothing was sent")
             }
-            if tcp.write(out.as_slice()) and this.receive(head_only)
+            sent := true
+            ; also after a write that failed: a server that refuses a long
+            ; body answers before it has read it
+            let written tcp.write(out.as_slice())
+            if this.receive(head_only)
+                break
+            if kept = false or answer.length > 0 or repeatable(method) = false
             {
-                let closing this.field("connection")
-                if position_of(closing, "close", 0) < closing.length
-                    tcp.close()
-                return this.ok()
+                if written
+                    return this.fail("the connection ended before a whole answer had come; the server may have carried the request out")
+                return this.fail("the connection ended while the request was sent; the server may have carried it out")
             }
             tcp.close()
         }
-        code := 0
-        false
+        sent := false
+        let closing this.field("connection")
+        if position_of(closing, "close", 0) < closing.length
+            tcp.close()
+        this.ok()
     }
 
     ; type/id, with what follows behind it.
@@ -432,6 +524,8 @@ define FhirClient
         if link.length = 0
         {
             code := 0
+            reason.clear()
+            sent := false
             return false
         }
         ; the address as the server wrote it: its path and query

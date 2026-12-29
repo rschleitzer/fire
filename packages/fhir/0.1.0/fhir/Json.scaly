@@ -20,9 +20,11 @@ procedure put_decimal(mutable out: ref[Array[u8]], v: i64)
     out.add(((v % 10) + 48) as u8)
 }
 
-; Text in lower case, as .NET's ToLowerInvariant lowers it -- for the
-; letters of ASCII, Latin-1, Latin Extended-A, Greek and Cyrillic; what
-; lies beyond is left as it is.
+; Text in lower case: the letters of ASCII, Latin-1 and Latin Extended-A,
+; the Greek capitals without an accent and the Cyrillic ones; what lies
+; beyond is left as it is. For a file's ending and a word of a request --
+; never for the value of a search, which the database lowers with the
+; function that lowers the column (sql/SearchQueryBuilder: put_like_text).
 procedure put_lower_case(mutable out: ref[Array[u8]], text: Slice[u8])
 {
     var i: size_t 0

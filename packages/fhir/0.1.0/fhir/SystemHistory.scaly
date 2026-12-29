@@ -3,11 +3,10 @@
 ; thousand each at most) put together, ordered by their time, the page cut
 ; from that.
 ;
-; Two things are upstream's and kept, because the answer must be the same:
-; the addresses say /fhir, whatever the server's own path; and the rows are
-; ordered by List.Sort, which is .NET's introsort and not stable -- rows of
-; one instant (a deletion's tombstone and the version it ended) come out in
-; the order THAT sort leaves them in, so it is that sort here.
+; One thing is upstream's and kept, because the answer must be the same: the
+; rows are ordered by List.Sort, which is .NET's introsort and not stable --
+; rows of one instant (a deletion's tombstone and the version it ended) come
+; out in the order THAT sort leaves them in, so it is that sort here.
 
 use http.Request.Request
 use http.Response.Response
@@ -194,6 +193,10 @@ procedure system_history(req: ref[Request], mutable res: ref[Response]) mutable 
     }
     if whole_number(first_value(text.as_slice(), cells.as_slice(), "_offset"))
         offset := whole_value(first_value(text.as_slice(), cells.as_slice(), "_offset"))
+    if count < 0
+        count := 0
+    if offset < 0
+        offset := 0
 
     ; every type's rows, one behind the other; where a type's begin
     var found Array[u8]()
@@ -220,7 +223,7 @@ procedure system_history(req: ref[Request], mutable res: ref[Response]) mutable 
     var base Array[u8]()
     put_bytes(&base, "http://")
     put_bytes(&base, trim(req.header("host")))
-    put_bytes(&base, "/fhir")
+    put_bytes(&base, model_route())
     var address Array[u8]()
     put_bytes(&address, base.as_slice())
     put_bytes(&address, "/_history")
@@ -235,9 +238,7 @@ procedure system_history(req: ref[Request], mutable res: ref[Response]) mutable 
     w.integer(total)
     w.key("link")
     page_links(&w, address.as_slice(), req.query, text.as_slice(), cells.as_slice(), total, count, offset)
-    var from offset
-    if from < 0
-        from := 0
+    let from offset
     var until from + count
     if until > total
         until := total

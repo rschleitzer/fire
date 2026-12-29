@@ -1,0 +1,263 @@
+<chapter xml:id="install-starting">
+  <title>Der erste Start</title>
+  <para>Hier wird der Server, der in <xref linkend="install-building"/>
+    gebaut wurde, zum ersten Mal gestartet, und zwar mit der Datenbank,
+    die nichts weiter neben sich braucht: einer SQLite-Datei. Das Kapitel
+    zeigt den Befehl und was der Server meldet, stellt ihm die ersten
+    Fragen, beendet ihn und startet ihn mit derselben Datei noch einmal.
+    Alles geschieht in der Wurzel des Quellbaums.</para>
+
+  <section xml:id="install-starting-command">
+    <title>Der Befehl</title>
+    <para><indexterm significance="preferred"><primary>Starten</primary></indexterm><indexterm><primary>Einstellungen</primary></indexterm>Der
+      Server nimmt keine Argumente an und liest keine Datei mit
+      Einstellungen. Alles, was er wissen muss, steht in seiner Umgebung;
+      ein Start besteht deshalb aus den Einstellungen und dem Programm in
+      einem einzigen Befehl:</para>
+    <programlisting language="sh">DatabaseType=Sqlite ConnectionString="Data Source=fire.db" \
+Kestrel__Endpoints__MyHttpEndpoint__Url=http://localhost:5810 \
+ASPNETCORE_WEBROOT=server/wwwroot server/build/fire</programlisting>
+    <variablelist>
+      <varlistentry>
+        <term><indexterm><primary><envar>DatabaseType</envar></primary></indexterm><envar>DatabaseType</envar></term>
+        <listitem>
+          <para>Welche Datenbank: hier <literal>Sqlite</literal>, genau
+            so geschrieben.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><indexterm><primary><envar>ConnectionString</envar></primary></indexterm><envar>ConnectionString</envar></term>
+        <listitem>
+          <para>Wo sie liegt. Für SQLite sind das
+            <literal>Data Source=</literal> und der Name einer Datei;
+            ein Name ohne Verzeichnis meint eine Datei in dem
+            Verzeichnis, in dem der Server gestartet wird. Die Datei
+            muss es noch nicht geben.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><indexterm><primary><envar>Kestrel__Endpoints__MyHttpEndpoint__Url</envar></primary></indexterm><indexterm><primary>Port</primary></indexterm><envar>Kestrel__Endpoints__MyHttpEndpoint__Url</envar></term>
+        <listitem>
+          <para>Der Port, als Adresse geschrieben:
+            <literal>http://localhost:</literal> und die Nummer. Ohne
+            diese Einstellung lauscht der Server auf Port 5080; die
+            Beispiele dieses Kapitels geben ihm 5810.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><indexterm><primary><envar>ASPNETCORE_WEBROOT</envar></primary></indexterm><indexterm><primary>Web-Verzeichnis</primary></indexterm><envar>ASPNETCORE_WEBROOT</envar></term>
+        <listitem>
+          <para>Das Web-Verzeichnis. Ohne diese Einstellung ist es
+            <filename role="made">wwwroot</filename> in dem Verzeichnis,
+            in dem der Server gestartet wird
+            (<xref linkend="install-building-where"/>).</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Unter diesen Namen liest der C#-Server seine Einstellungen;
+      deshalb sehen sie so aus. Alle Einstellungen mit ihren Werten
+      stehen in <xref linkend="install-configuring"/>, die beiden anderen
+      Datenbanken in <xref linkend="install-databases"/>.</para>
+  </section>
+
+  <section xml:id="install-starting-says">
+    <title>Was der Server meldet</title>
+    <para><indexterm><primary>Starten</primary><secondary>was der Server meldet</secondary></indexterm>Beim
+      ersten Start findet der Server keine Datenbank vor. Er legt die
+      Datei an und darin die Tabellen aller 146 Ressourcentypen, und
+      danach lauscht er:</para>
+    <screen>Creating database schema...
+Database initialized at version 5.0.0.
+Now listening on: http://localhost:5810</screen>
+    <para>Das Schema anzulegen dauert ein paar Sekunden (ein als Release
+      gebauter Server brauchte dafür in den Läufen für dieses Buch drei
+      bis vier Sekunden Prozessorzeit), und bevor die dritte Zeile
+      dasteht, antwortet auf dem Port nichts. Die Datei
+      <filename role="made">fire.db</filename> war in diesen Läufen
+      danach etwa 27 MB groß, noch bevor die erste Ressource gespeichert war.
+      Der Server bleibt im Vordergrund seines Terminals und meldet
+      nichts weiter, solange er läuft: Er führt kein Protokoll der
+      Anfragen.</para>
+    <para>Er lauscht auf der Loopback-Adresse 127.0.0.1 und ist deshalb
+      nur vom eigenen Rechner aus zu erreichen
+      (<xref linkend="install-what-front"/>).</para>
+  </section>
+
+  <section xml:id="install-starting-requests">
+    <title>Die ersten Anfragen</title>
+    <para><indexterm><primary>erste Anfragen</primary></indexterm>Die Anfragen werden aus einem zweiten Terminal gestellt, mit
+      <command>curl</command>. In den Antworten des Servers steht
+      <literal>&lt;id&gt;</literal> für eine ID, die der Server vergeben
+      hat, und <literal>&lt;time&gt;</literal> für eine Zeit: Beide sind
+      in jedem Lauf anders. Der Server schließt keine Antwort mit einem
+      Zeilenende ab; hier steht jede Antwort in eigenen Zeilen. Eine
+      Zeile, die nicht in die Breite der Seite passt, wird in der
+      nächsten fortgesetzt, etwas eingerückt: Jede Antwort unten ist eine
+      einzige Zeile, wie der Server sie schreibt, und auch die Ressource,
+      die ein Befehl mit <option>-d</option> sendet, ist eine einzige
+      Zeile.</para>
+    <para><indexterm><primary><uri>/healthz</uri></primary></indexterm><indexterm><primary><uri>/readyz</uri></primary></indexterm>Zwei
+      Adressen sind für die Frage da, ob mit dem Server alles in Ordnung
+      ist: <uri>/healthz</uri> sagt, dass der Prozess läuft,
+      <uri>/readyz</uri>, dass seine Datenbank antwortet.</para>
+    <programlisting language="sh">curl http://localhost:5810/healthz
+curl http://localhost:5810/readyz</programlisting>
+    <screen>healthy
+ready</screen>
+    <para><indexterm><primary>Dokumentation, die der Server ausliefert</primary></indexterm>Die
+      Adresse <uri>http://localhost:5810/</uri> ist für einen Browser
+      bestimmt: Dort liegt die erste Seite der Dokumentation, die der
+      Server aus seinem Web-Verzeichnis ausliefert, mit dem Titel „Fire
+      FHIR Server“.</para>
+    <para><indexterm><primary>CapabilityStatement</primary></indexterm><indexterm><primary><uri>/fire/metadata</uri></primary></indexterm>Die
+      API liegt unter <uri>/fire</uri>. Ihr CapabilityStatement sagt für
+      jeden der 146 Ressourcentypen, was der Server kann; es ist eine
+      einzige Zeile von mehr als 120&#160;000 Bytes, und hier steht ihr
+      Anfang:</para>
+    <programlisting language="sh">curl http://localhost:5810/fire/metadata</programlisting>
+    <screen>{"resourceType":"CapabilityStatement","status":"active","kind":"instance","fhirVersion":"5.0.0","format":["json","xml"],"rest":[{"mode":"server","resource":[{"type":"Account","interaction":[{"code":"read"},{"code":"vread"},{"code":"update"},{"code":"patch"},{"code":"delete"},{"code":"create"},{"code":"search-type"},{"code":"history-instance"},{"code":"history-type"}],
+...</screen>
+    <para><indexterm><primary>Patient</primary></indexterm>Eine
+      Ressource wird angelegt, indem man sie an die Adresse ihres Typs
+      sendet. Mit der Option <option>-i</option> zeigt
+      <command>curl</command> auch den Kopf der Antwort:</para>
+    <programlisting language="sh">curl -i -X POST -H 'Content-Type: application/fhir+json' \
+-d '{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter"]}],"birthDate":"1974-12-25"}' \
+http://localhost:5810/fire/Patient</programlisting>
+    <screen>HTTP/1.1 201 Created
+Date: &lt;time&gt;
+Location: http://localhost:5810/fire/Patient/&lt;id&gt;/_history/1
+ETag: W/"1"
+Last-Modified: &lt;time&gt;
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 220
+
+{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter"]}],"birthDate":"1974-12-25","id":"&lt;id&gt;","meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}}</screen>
+    <para>Der Server hat dem Patienten eine ID und eine erste Version
+      gegeben und sagt in <literal>Location</literal>, wo diese Version
+      zu lesen ist. Die Ressource selbst wird unter der Adresse aus ihrem
+      Typ und ihrer ID gelesen:</para>
+    <programlisting language="sh">curl http://localhost:5810/fire/Patient/<replaceable>id</replaceable></programlisting>
+    <screen>{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter"]}],"birthDate":"1974-12-25","id":"&lt;id&gt;","meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}}</screen>
+    <para>Auch eine Suche findet sie; der Server antwortet darauf mit
+      einem Bundle:</para>
+    <programlisting language="sh">curl 'http://localhost:5810/fire/Patient?family=Chalmers'</programlisting>
+    <screen>{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:5810/fire/Patient?family=Chalmers"}],"total":1,"entry":[{"fullUrl":"http://localhost:5810/fire/Patient/&lt;id&gt;","resource":{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter"]}],"birthDate":"1974-12-25","id":"&lt;id&gt;","meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}},"search":{"mode":"match"}}]}</screen>
+    <para>Ein Browser, der
+      <uri>http://localhost:5810/fire/Patient</uri> öffnet, bekommt
+      dieselbe Suche als Seite, weil er HTML verlangt; ihre Skripte lädt
+      die Seite aus dem Web-Verzeichnis. Was sich sonst noch fragen lässt
+      und wie, steht im Benutzerhandbuch (<xref
+      linkend="user-overview"/>).</para>
+  </section>
+
+  <section xml:id="install-starting-stopping">
+    <title>Den Server beenden</title>
+    <para><indexterm significance="preferred"><primary>Beenden</primary></indexterm><indexterm><primary>SIGTERM</primary></indexterm><indexterm><primary>SIGINT</primary></indexterm>Der
+      Server beendet sich, wenn er das Signal SIGINT bekommt, das ein
+      Terminal bei Strg+C an das Programm im Vordergrund sendet, oder
+      SIGTERM, das <command>kill</command> an den Prozess mit der
+      angegebenen Nummer sendet:</para>
+    <programlisting language="sh">kill <replaceable>pid</replaceable></programlisting>
+    <para>In beiden Fällen meldet er noch eine Zeile und endet mit
+      Status 0:</para>
+    <screen>Application is shutting down...</screen>
+    <para>Das Ende ist geordnet: Der Server nimmt keine neuen
+      Verbindungen mehr an und beantwortet noch die Anfragen, die er
+      schon hat. An der Datenbankdatei ist danach nichts zu tun.</para>
+    <para>Ein Skript, das den Server mit <literal>&amp;</literal> im
+      Hintergrund gestartet hat, beendet ihn mit SIGTERM. Eine Shell, die
+      nicht interaktiv ist, startet einen solchen Befehl so, dass er SIGINT
+      ignoriert, und der Server beendet sich dann auf dieses Signal hin
+      nicht.</para>
+  </section>
+
+  <section xml:id="install-starting-again">
+    <title>Den Server noch einmal starten</title>
+    <para><indexterm><primary>Starten</primary><secondary>noch einmal, mit derselben Datenbank</secondary></indexterm>Derselbe
+      Befehl startet den Server mit der Datei, die er angelegt hat. Der
+      Server findet sein Schema darin vor, legt nichts an und lauscht, in
+      den Läufen für dieses Buch nach ein bis zwei Sekunden:</para>
+    <screen>Now listening on: http://localhost:5810</screen>
+    <para>Was gespeichert wurde, ist da:</para>
+    <programlisting language="sh">curl http://localhost:5810/fire/Patient/<replaceable>id</replaceable></programlisting>
+    <screen>{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter"]}],"birthDate":"1974-12-25","id":"&lt;id&gt;","meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}}</screen>
+    <para>Die Datei <filename role="made">fire.db</filename> ist die
+      ganze Datenbank. Um von vorn zu beginnen, beenden Sie den Server
+      und löschen die Datei; wo die Daten bei jeder der Datenbanken
+      liegen und wovon Sie eine Kopie aufbewahren sollten, sagt
+      <xref linkend="install-databases"/>.</para>
+  </section>
+
+  <section xml:id="install-starting-fails">
+    <title>Wenn er nicht startet</title>
+    <para><indexterm><primary>Starten</primary><secondary>wenn es misslingt</secondary></indexterm><indexterm><primary>Status des Servers</primary></indexterm>Ein
+      Server, der nicht starten kann, nennt den Grund in den letzten
+      Zeilen, die er schreibt, und endet mit einem Status, an dem sich
+      die drei Ursachen unterscheiden lassen:</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="1*"/>
+        <colspec colwidth="5*"/>
+        <colspec colwidth="5*"/>
+        <thead>
+          <row>
+            <entry>Status</entry>
+            <entry>Was er zum Beispiel meldet</entry>
+            <entry>Warum</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>2</entry>
+            <entry><computeroutput>Unsupported database type: sqlite (DatabaseType is PostgreSql, Sqlite or SqlServer)</computeroutput></entry>
+            <entry>Eine Einstellung, die der Server nicht annimmt: Hier
+              ist <envar>DatabaseType</envar> keiner der drei Namen, bei
+              denen auch die Groß- und Kleinschreibung zählt. Andere
+              Fälle sind ein fehlender <envar>ConnectionString</envar>
+              und eine Adresse ohne Port.</entry>
+          </row>
+          <row>
+            <entry>3</entry>
+            <entry><computeroutput>Cannot open the SQLite database no-such-directory/fire.db: unable to open database file (is its directory there, and may the server write in it?)</computeroutput></entry>
+            <entry>Die Datenbank ist nicht zu erreichen oder lässt sich
+              nicht vorbereiten: Hier gibt es das Verzeichnis der Datei
+              nicht.</entry>
+          </row>
+          <row>
+            <entry>4</entry>
+            <entry><computeroutput>Cannot listen on port 5810</computeroutput></entry>
+            <entry>Der Port ist belegt, meistens von einem Server, der
+              noch läuft.</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Zuerst werden die Einstellungen beurteilt, dann wird der Port
+      ausprobiert, und erst danach greift der Server auf die Datenbank zu:
+      Endet er mit Status 2 oder 4, hat er seine Datenbank nicht
+      angetastet und keine Datei angelegt. Alle Ursachen zu jedem Status
+      stehen in <xref linkend="install-configuring-status"/>.</para>
+    <para>Es kann auch sein, dass der Server startet und
+      <uri>/fire/metadata</uri> antwortet,
+      <uri>http://localhost:5810/</uri> aber 404 ergibt. Dann wurde das
+      Web-Verzeichnis nicht gefunden: Wo der Server gestartet wurde,
+      liegt kein <filename role="made">wwwroot</filename>, und
+      <envar>ASPNETCORE_WEBROOT</envar> nennt keines.</para>
+  </section>
+
+  <section xml:id="install-starting-example">
+    <title>Das Beispiel, das all dies noch einmal ausführt</title>
+    <para><indexterm><primary>Beispiele</primary></indexterm>Was dieses
+      Kapitel zeigt, liegt als Skript im Repository:
+      <filename>book/examples/install-starting/first-start.sh</filename>,
+      und daneben liegt, was es ausgibt. Es startet einen gebauten Server
+      mit einer frischen SQLite-Datei, stellt ihm die Anfragen von oben,
+      beendet ihn, startet ihn noch einmal und liest den Patienten
+      erneut; <filename>book/examples/run.sh</filename> führt es aus und
+      vergleicht, was der Server jetzt antwortet, mit dem, was er für
+      dieses Buch geantwortet hat. Wie die Beispiele ausgeführt werden,
+      sagt <xref linkend="dev-books"/>.</para>
+  </section>
+</chapter>

@@ -1,0 +1,27 @@
+== after the first start
+Creating database schema...
+Database initialized at version 5.0.0.
+Seed data: 2 of the resources of seed/20-practitioners.json failed.
+Seed data: 2 created, 0 updated, 2 failed.
+Now listening on: http://localhost:<port>
+Organization|clinic|1
+Practitioner|drx|1
+== loaded again
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Seed data loaded"}]}
+Organization|clinic|2
+Practitioner|drx|2
+== after a second start
+Now listening on: http://localhost:<port>
+Organization|clinic|2
+Practitioner|drx|2
+== reseed, no secret set
+404
+== reseed, with the secret abc
+Organization|clinic|2
+Practitioner|drx|2
+Practitioner|mine|1
+404
+{"resourceType":"OperationOutcome","issue":[{"severity":"warning","code":"informational","diagnostics":"Practitioner reseeded: 1 created, 0 updated, 2 failed"}]}
+Organization|clinic|2
+Practitioner|drx|1
+0

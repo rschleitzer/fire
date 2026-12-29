@@ -1,0 +1,99 @@
+== conditional create: nothing matches
+HTTP/1.1 201 Created
+Date: <time>
+Location: http://localhost:<port>/fire/Patient/<id>/_history/1
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 268
+
+{"resourceType":"Patient","identifier":[{"system":"urn:example:mrn","value":"12345"}],"name":[{"family":"Levin","given":["Henry"]}],"gender":"male","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== conditional create: one matches
+HTTP/1.1 200 OK
+Date: <time>
+Location: http://localhost:<port>/fire/Patient/<id>/_history/1
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 268
+
+{"resourceType":"Patient","identifier":[{"system":"urn:example:mrn","value":"12345"}],"name":[{"family":"Levin","given":["Henry"]}],"gender":"male","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== conditional create: more than one matches
+HTTP/1.1 412 Unknown
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 147
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"duplicate","diagnostics":"Multiple matches found for conditional create"}]}
+== conditional create: a parameter the type has not
+HTTP/1.1 400 Bad Request
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 134
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Unknown search parameter: nonsense"}]}
+== conditional update: one matches
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"2"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 273
+
+{"resourceType":"Patient","identifier":[{"system":"urn:example:mrn","value":"12345"}],"name":[{"family":"Levin","given":["Henry","F."]}],"gender":"male","id":"<id>","meta":{"versionId":"2","lastUpdated":"<time>"}}
+== conditional update: one matches, and the resource names another id
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Resource ID in body (other) does not match the resource found (<id>)"}]}
+== conditional update: nothing matches, the resource names an id
+HTTP/1.1 201 Created
+Date: <time>
+Location: http://localhost:<port>/fire/Patient/seven/_history/1
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 193
+
+{"resourceType":"Patient","id":"seven","identifier":[{"system":"urn:example:mrn","value":"77777"}],"gender":"female","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== conditional update: nothing matches, no id
+HTTP/1.1 201 Created
+Date: <time>
+Location: http://localhost:<port>/fire/Patient/<id>/_history/1
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 224
+
+{"resourceType":"Patient","identifier":[{"system":"urn:example:mrn","value":"99999"}],"gender":"female","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== conditional update: more than one matches
+HTTP/1.1 412 Unknown
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 154
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"multiple-matches","diagnostics":"Multiple matches found for conditional update"}]}
+== conditional update: no criteria
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Conditional update requires search parameters"}]}
+== conditional delete: everything that matches
+HTTP/1.1 204 No Content
+Date: <time>
+
+HTTP/1.1 410 Unknown
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 125
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"deleted","diagnostics":"Resource has been deleted"}]}
+== conditional delete: nothing matches
+HTTP/1.1 204 No Content
+Date: <time>
+
+== conditional delete: no criteria
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Conditional delete requires search parameters"}]}

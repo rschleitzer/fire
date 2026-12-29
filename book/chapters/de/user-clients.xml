@@ -1,0 +1,793 @@
+<chapter xml:id="user-clients">
+  <title>Ein Client für Scaly-Programme</title>
+  <para><indexterm significance="preferred"><primary>Client für Scaly-Programme</primary></indexterm>Ein Programm, das in Scaly geschrieben ist, erreicht den Server über
+    zwei Pakete. <filename>packages/fhirclient/</filename> ist von Hand
+    geschrieben und kennt keinen Ressourcentyp: Es enthält die
+    Verbindung, die Anfragen der RESTful API und eine Suche, die aus
+    Kriterien gebaut wird, statt als Query-String geschrieben zu werden.
+    <filename role="made">packages/fireclient/</filename> schreibt der
+    Generator nach dem Modell: eine Funktion für jeden Suchparameter
+    jeder aktiven Ressource, die den Parameter in seinem Typ liefert.
+    Beide zusammen ergeben eine Suche wie die folgende. Ein Vergleich,
+    den der Typ des Parameters nicht hat, lässt sich darin nicht
+    kompilieren:</para>
+  <programlisting language="scaly">q.where(patient_family().exact("Lovelace"))
+q.where(patient_birthdate().lt("1900-01-01"))</programlisting>
+  <para>Ressourcen haben keine eigenen Typen: Eine Ressource wird als
+    JSON-Text übergeben und als JSON-Text geliefert, und das Paket
+    <literal>json</literal> der Scaly-Toolchain liest sie. Dieses Kapitel
+    zeigt ein erstes Programm, dann die Anfragen und die Suche im
+    Einzelnen, den eigenen Test des Clients und was der Client nicht tut.
+    Was der Server auf die einzelnen Anfragen antwortet, ist das Thema
+    von <xref linkend="user-rest"/>, <xref linkend="user-search"/> und
+    <xref linkend="user-bundles"/>.</para>
+
+  <section xml:id="user-clients-example">
+    <title>Ein erstes Programm</title>
+    <para><indexterm><primary>Client für Scaly-Programme</primary><secondary>ein erstes Programm</secondary></indexterm><indexterm significance="preferred"><primary><filename>book/examples/user-clients/client.scaly</filename></primary></indexterm>Das
+      Beispiel ist die Datei
+      <filename>book/examples/user-clients/client.scaly</filename>. Es
+      legt einen Patienten an, liest ihn, aktualisiert ihn, findet ihn
+      mit einer Suche und löscht ihn, und zu jedem Schritt gibt es eine
+      Zeile aus. Am Anfang nennt es die Pakete, die es verwendet, und die
+      drei Typen, die es daraus nimmt:</para>
+    <programlisting language="scaly">package scaly 0.2.0
+package json 0.2.0
+package fhirclient 0.1.0
+package fireclient 0.1.0
+
+use json.Value.JsonValue
+use fhirclient.Client.FhirClient
+use fhirclient.Search.SearchQuery</programlisting>
+    <para>Die ersten beiden Pakete gehören zur Toolchain, die anderen
+      beiden zu diesem Repository. Die Funktionen des erzeugten Pakets
+      brauchen kein <literal>use</literal>:
+      <function>patient_family</function> und die übrigen sind bekannt,
+      sobald das Paket genannt ist.</para>
+    <para>Die Verbindung wird in <function>main</function> angelegt. Das
+      Programm bekommt den Port des Servers als Argument;
+      <methodname>FhirClient.connect</methodname> werden der Host, der
+      Port und der Pfad der Basisadresse übergeben:</para>
+    <programlisting language="scaly">var c FhirClient()
+c.connect("127.0.0.1", number_of(port.as_slice()), "/fire")</programlisting>
+    <para>Gesendet wird noch nichts: Erst die erste Anfrage stellt die
+      Verbindung her. Die Anfragen stehen in <function>run</function>. In
+      der ersten Hälfte wird angelegt, gelesen und aktualisiert:</para>
+    <programlisting language="scaly">; create: the answer is the resource as stored, with its id
+var body Array[u8]()
+patient(&amp;body, "", "\"Ada\"")
+if c.create("Patient", body.as_slice()) = false
+{
+    say(c, "create failed", "", c.diagnostics())
+    return 1
+}
+var id Array[u8]()
+let created JsonValue.parse(c.body())
+if created.ok()
+    id.append(created.value.get("id").text())
+; (what is of the last answer is copied before the next request)
+var version Array[u8]()
+version.append(c.version())
+say(c, "create", "version ", version.as_slice())
+
+; read
+if c.read("Patient", id.as_slice()) = false
+{
+    say(c, "read failed", "", c.diagnostics())
+    return 1
+}
+let stored JsonValue.parse(c.body())
+let name stored.value.get("name").item(0)
+say(c, "read", "family ", name.get("family").text())
+
+; update, if the resource still has the version that was created
+patient(&amp;body, id.as_slice(), "\"Ada\",\"Augusta\"")
+let who id.as_slice()
+let was version.as_slice()
+if c.update_version("Patient", who, was, body.as_slice()) = false
+{
+    say(c, "update failed", "", c.diagnostics())
+    return 1
+}
+say(c, "update", "version ", c.version())
+
+; once more: the version it names is no longer the resource's
+if c.update_version("Patient", who, was, body.as_slice())
+    return 1
+say(c, "update with the old version", "", c.diagnostics())</programlisting>
+    <para><function>patient</function> und <function>say</function> sind
+      Hilfsfunktionen des Beispiels: Die erste schreibt den Patienten als
+      JSON, mit einer ID, wenn ihr eine übergeben wird; die zweite gibt
+      ihr erstes Argument, den Status der letzten Antwort und zwei
+      weitere Texte aus. Vier Dinge verdienen einen Blick:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Eine Anfrage liefert <literal>true</literal>, wenn der
+          Server mit 2xx geantwortet hat. Danach liefert
+          <methodname>FhirClient.status</methodname> den Status,
+          <methodname>FhirClient.body</methodname> den Rumpf und
+          <methodname>FhirClient.version</methodname> die Version, die
+          das <literal>ETag</literal> nennt. Zu einer Ablehnung gehört
+          ein OperationOutcome, und
+          <methodname>FhirClient.diagnostics</methodname> liefert den
+          Text seines ersten Issues.</para>
+      </listitem>
+      <listitem>
+        <para>Die Antwort auf das Anlegen ist die Ressource, wie der
+          Server sie gespeichert hat. Das Programm parst sie, um die ID
+          zu erfahren, die der Server vergeben hat.</para>
+      </listitem>
+      <listitem>
+        <para>Rumpf, Kopfzeilen und Version sind Sichten auf die letzte
+          Antwort und gelten bis zur nächsten Anfrage. Was länger
+          gebraucht wird, wird kopiert, wie hier die ID und die
+          Version.</para>
+      </listitem>
+      <listitem>
+        <para><methodname>FhirClient.update_version</methodname>
+          aktualisiert nur, wenn die Ressource noch die genannte Version
+          hat. Der zweite Aufruf nennt wieder Version 1, die Ressource
+          hat dann aber schon Version 2, und der Server lehnt ab.</para>
+      </listitem>
+    </itemizedlist>
+    <para>In der zweiten Hälfte wird gesucht und gelöscht:</para>
+    <programlisting language="scaly">; a search of typed criteria
+var q SearchQuery()
+q.begin("Patient")
+q.where(patient_family().exact("Lovelace"))
+q.where(patient_birthdate().lt("1900-01-01"))
+q.sort("-birthdate")
+q.count(10)
+print(q.query())
+if c.search(&amp;q) = false
+{
+    say(c, "search failed", "", c.diagnostics())
+    return 1
+}
+let found JsonValue.parse(c.body())
+if found.ok()
+    say(c, "search", "total ", found.value.get("total").number_text())
+
+; delete, and what a read answers then
+if c.remove("Patient", who) = false
+{
+    say(c, "delete failed", "", c.diagnostics())
+    return 1
+}
+say(c, "delete", "", "")
+if c.read("Patient", who)
+    return 1
+say(c, "read of what is deleted", "", c.diagnostics())</programlisting>
+    <para>Das Programm wird in der Wurzel des Repositorys gebaut, denn
+      der Build sucht die Pakete, die ein Programm nennt, neben denen der
+      Toolchain im Verzeichnis
+      <filename role="made">packages/</filename> des Verzeichnisses, in
+      dem er läuft. Dort muss das erzeugte Paket liegen, also muss
+      <command>tools/generate.sh</command> schon gelaufen sein
+      (<xref linkend="install-building"/>):</para>
+    <programlisting language="sh">mkdir -p server/build
+scaly build book/examples/user-clients/client.scaly -o server/build/client</programlisting>
+    <para>Mit einem Server auf Port 5080 und einer leeren Datenbank gibt
+      es Folgendes aus:</para>
+    <programlisting language="sh">server/build/client 5080</programlisting>
+    <screen>create: 201 version 1
+read: 200 family Lovelace
+update: 200 version 2
+update with the old version: 409 Version conflict
+family%3Aexact=Lovelace&amp;birthdate=lt1900-01-01&amp;_sort=-birthdate&amp;_count=10
+search: 200 total 1
+delete: 204
+read of what is deleted: 410 Resource has been deleted</screen>
+    <para>Die fünfte Zeile ist der Query-String, der aus den beiden
+      Kriterien und den beiden Aufrufen dahinter entstanden ist: Der
+      Doppelpunkt von <literal>:exact</literal> ist kodiert, das Präfix
+      <literal>lt</literal> steht vor seinem Datum. Die Suche findet
+      einen Patienten, weil die Datenbank leer war; in einer Datenbank
+      mit weiteren Patienten dieses Namens und Alters findet sie mehr.
+      Wenn auf dem Port kein Server lauscht, liefert die erste Anfrage
+      <literal>false</literal>, und der Status ist 0. Dann gibt es keine
+      Antwort und deshalb auch keinen Diagnosetext; was geschehen ist,
+      sagt <methodname>FhirClient.failure</methodname>. Das Programm gibt
+      diesen Text aus, bevor es mit Status 1 endet:</para>
+    <screen>create failed: 0
+no connection to the server; nothing was sent</screen>
+    <para><indexterm><primary><filename>book/examples/user-clients/client.sh</filename></primary></indexterm>Das Skript
+      <filename>book/examples/user-clients/client.sh</filename> erledigt
+      das alles selbst: Es baut das Programm, startet einen Server mit
+      einer eigenen Datenbank, führt das Programm aus, beendet den Server
+      und führt das Programm noch einmal aus.</para>
+
+    <section xml:id="user-clients-own">
+      <title>Ein Programm in einem eigenen Verzeichnis</title>
+      <para><indexterm><primary>Client für Scaly-Programme</primary><secondary>wo ein Build seine Pakete findet</secondary></indexterm>Ein Programm muss nicht in diesem Repository liegen. Dort, wo
+        es gebaut wird, braucht es nur ein Verzeichnis
+        <filename role="made">packages/</filename>, das die beiden Pakete
+        enthält, und Links genügen:</para>
+      <programlisting language="sh">mkdir -p myclient/packages
+ln -s <replaceable>fire</replaceable>/packages/fhirclient myclient/packages/fhirclient
+ln -s <replaceable>fire</replaceable>/packages/fireclient myclient/packages/fireclient
+cd myclient
+scaly build client.scaly -o client</programlisting>
+      <para>Dabei ist <replaceable>fire</replaceable> der Pfad des
+        Repositorys. Wird das Programm anderswo gebaut, meldet das
+        Werkzeug für jedes der beiden Pakete, dass es nicht gefunden
+        wurde und dass in der Installation und <quote>in ./packages of
+        the directory this runs in</quote> (in ./packages des
+        Verzeichnisses, in dem es läuft) gesucht wurde. Ein Paket ist ein
+        Verzeichnis
+        <filename role="made">packages/<replaceable>Name</replaceable>/<replaceable>Version</replaceable>/</filename>,
+        in dem eine Datei
+        <filename role="made"><replaceable>Name</replaceable>.scaly</filename>
+        liegt; beide Pakete haben hier die Version
+        <literal>0.1.0</literal>.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-clients-requests">
+    <title>Die Verbindung und die Anfragen</title>
+    <para><indexterm significance="preferred"><primary><classname>FhirClient</classname></primary></indexterm><indexterm significance="preferred"><primary><filename>packages/fhirclient/0.1.0/fhirclient/Client.scaly</filename></primary></indexterm>Ein
+      <classname>FhirClient</classname>
+      (<filename>packages/fhirclient/0.1.0/fhirclient/Client.scaly</filename>)
+      ist eine einzelne Verbindung zu einem einzelnen Server, über
+      HTTP/1.1. Er hält die Verbindung von Anfrage zu Anfrage offen und
+      stellt sie neu her, wenn der Server sie geschlossen hat. Jede
+      Anfrage verlangt JSON
+      (<literal>Accept: application/fhir+json</literal>) und sendet das,
+      was sie sendet, als JSON.</para>
+    <variablelist>
+      <varlistentry>
+        <term><methodname>connect</methodname>(Host, Port, Pfad)</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.connect</methodname></primary></indexterm>Nennt den Server: seinen Host, seinen Port und den Pfad
+            seiner Basisadresse, <literal>"/fire"</literal>. Ein
+            Schrägstrich am Ende des Pfads wird weggelassen. Eine offene
+            Verbindung wird geschlossen; die neue stellt die nächste
+            Anfrage her.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>close</methodname>()</term>
+        <listitem>
+          <para>Schließt die Verbindung.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>read</methodname>(Typ, ID),
+          <methodname>vread</methodname>(Typ, ID, Version)</term>
+        <listitem>
+          <para>Eine Ressource und eine bestimmte Version davon. Wurde die
+            Ressource gelöscht, antwortet der Server mit 410; kennt er
+            die ID nicht, mit 404.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>create</methodname>(Typ, Ressource),
+          <methodname>create_unless</methodname>(Typ, Ressource, Suche)</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.create_unless</methodname></primary></indexterm>Legt die Ressource an; die Antwort ist 201 mit der Ressource,
+            wie sie gespeichert ist, und die Kopfzeile
+            <literal>Location</literal>
+            (<literal>field("location")</literal>) enthält die Adresse
+            der angelegten Version.
+            <methodname>create_unless</methodname> sendet die Suche,
+            einen Query-String wie
+            <literal>identifier=urn:example|42</literal>, als Kopfzeile
+            <literal>If-None-Exist</literal>: Die Antwort ist 201, wenn
+            die Ressource angelegt wurde, und 200 mit der vorhandenen
+            Ressource, wenn die Suche eine gefunden hat. In beiden Fällen
+            ist das Ergebnis <literal>true</literal>; unterscheiden
+            lassen sie sich am Status. Findet eine Suche mehr als eine
+            Ressource, wird die Anfrage mit 412 abgelehnt, eine leere
+            Suche mit 400, und angelegt wird nichts.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>update</methodname>(Typ, ID, Ressource),
+          <methodname>update_version</methodname>(Typ, ID, Version, Ressource)</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.update_version</methodname></primary></indexterm>Ersetzt die Ressource.
+            <methodname>update_version</methodname> sendet die Version
+            als Kopfzeile <literal>If-Match</literal>, und der Server
+            antwortet mit 409, wenn die Ressource inzwischen eine andere
+            Version hat, und mit 412, wenn es keine Ressource mit dieser
+            ID gibt.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>patch</methodname>(Typ, ID, Operationen)</term>
+        <listitem>
+          <para>Ändert die Ressource mit einem JSON-Patch-Dokument, zum
+            Beispiel
+            <literal>[{"op":"replace","path":"/gender","value":"other"}]</literal>.
+            Die Antwort ist die geänderte Ressource.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>remove</methodname>(Typ, ID)</term>
+        <listitem>
+          <para>Löscht die Ressource. Die Antwort ist 204 und hat keinen
+            Rumpf.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>history</methodname>(Typ, ID, Query-String)</term>
+        <listitem>
+          <para>Die Versionen einer Ressource als Bundle; mit leerer ID
+            die eines Typs, und wenn auch der Typ leer ist, die aller
+            Ressourcen. Der Query-String, zum Beispiel
+            <literal>"_count=2"</literal>, darf leer sein.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>submit</methodname>(Bundle)</term>
+        <listitem>
+          <para>Sendet ein Bundle vom Typ Batch oder Transaktion an die
+            Basisadresse. Die Antwort ist das Bundle mit den
+            Ergebnissen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>search</methodname>(Abfrage),
+          <methodname>search_text</methodname>(Typ, Text),
+          <methodname>next_page</methodname>(),
+          <methodname>autocomplete</methodname>(Abfrage, Parameter)</term>
+        <listitem>
+          <para>Eine gebaute Suche
+            (<xref linkend="user-clients-search"/>); eine Suche mit einem
+            Query-String, den das Programm selbst geschrieben hat; die
+            Seite, die auf die letzte Antwort folgt; und die Werte, die
+            ein Parameter in den Ressourcen hat, die eine Suche
+            findet.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Über die letzte Antwort geben Auskunft:</para>
+    <variablelist>
+      <varlistentry>
+        <term><methodname>status</methodname>(),
+          <methodname>ok</methodname>()</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.status</methodname></primary></indexterm>Der Status, und ob er 2xx ist. Der Status ist 0, wenn keine
+            Antwort kam: Der Server wurde nicht erreicht, oder die
+            Verbindung endete, bevor die Antwort vollständig war. Dann
+            sind der Rumpf und alle Kopfzeilen leer, auch wenn ein Teil
+            einer Antwort schon angekommen war.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>failure</methodname>(),
+          <methodname>may_have_arrived</methodname>()</term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary><methodname>FhirClient.failure</methodname></primary></indexterm><indexterm significance="preferred"><primary><methodname>FhirClient.may_have_arrived</methodname></primary></indexterm>Für
+            eine Anfrage ohne Antwort: der Grund, als Satz, und ob der
+            Server sie trotzdem ausgeführt haben kann
+            (<xref linkend="user-clients-unanswered"/>). Gab es eine
+            Antwort, ist der Grund leer und der zweite Wert
+            <literal>false</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>body</methodname>()</term>
+        <listitem>
+          <para>Der Rumpf, in den Bytes, die der Server gesendet
+            hat.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>field</methodname>(Name)</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.field</methodname></primary></indexterm>Eine Kopfzeile. Der Name wird in Kleinbuchstaben geschrieben,
+            in welcher Schreibweise auch immer der Server ihn sendet:
+            <literal>"location"</literal>,
+            <literal>"last-modified"</literal>. Leer, wenn die Antwort
+            keine Kopfzeile dieses Namens hat.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>version</methodname>()</term>
+        <listitem>
+          <para>Die Version aus der Kopfzeile <literal>ETag</literal>:
+            <literal>3</literal> bei <literal>W/"3"</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><methodname>diagnostics</methodname>()</term>
+        <listitem>
+          <para><indexterm><primary><methodname>FhirClient.diagnostics</methodname></primary></indexterm>Der Text <literal>diagnostics</literal> des ersten Issues,
+            wenn der Rumpf ein OperationOutcome ist, sonst leer. Es ist
+            das, was der Server sagt, und deshalb leer, wenn keine
+            Antwort kam: Dann hat <methodname>failure</methodname> etwas
+            zu sagen.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Die Methoden, die einen Text liefern, liefern eine Sicht, keine
+      Kopie. Sie gilt bis zur nächsten Anfrage; der Diagnosetext gilt
+      länger, nämlich bis <methodname>diagnostics</methodname> wieder
+      aufgerufen wird.</para>
+    <para>Typ und ID werden so in die Adresse geschrieben, wie sie
+      übergeben wurden, ebenso der Query-String von
+      <methodname>search_text</methodname> und
+      <methodname>history</methodname> und die Suche von
+      <methodname>create_unless</methodname>: Wer sie schreibt, muss sie
+      selbst kodieren. Eine gebaute Suche kodiert von selbst.</para>
+
+    <section xml:id="user-clients-unanswered">
+      <title>Wenn keine Antwort kommt</title>
+      <para><indexterm significance="preferred"><primary>Anfrage ohne Antwort</primary></indexterm>Es
+        kann vorkommen, dass eine Anfrage gesendet wird und ihre Antwort
+        nie ankommt; dann weiß nur der Server, ob die Anfrage ausgeführt
+        wurde. Von sich aus sendet der Client eine Anfrage nur dann ein
+        zweites Mal, wenn das keinen Schaden anrichten kann:</para>
+      <itemizedlist>
+        <listitem>
+          <para>Es ließ sich keine Verbindung herstellen: Der Client
+            versucht es nach einer Viertelsekunde noch einmal. Gesendet
+            war noch nichts, deshalb gilt das für jede Anfrage.</para>
+        </listitem>
+        <listitem>
+          <para>Der Server hat die Verbindung geschlossen, die der Client
+            seit der vorigen Anfrage offen gehalten hatte. Der Client
+            sieht nach, bevor er sendet, und stellt dann eine neue
+            Verbindung her. Das gilt für jede Anfrage.</para>
+        </listitem>
+        <listitem>
+          <para>Eine offen gehaltene Verbindung endet, nachdem die Anfrage
+            gesendet war, und von einer Antwort kam kein einziges Byte.
+            Lesen, Suchen, Aktualisieren und Löschen werden über eine
+            neue Verbindung noch einmal gesendet, denn die Ressource ist
+            nach dem zweiten Mal dieselbe wie nach dem ersten. Die
+            Antwort kann anders ausfallen, wenn die erste Anfrage doch
+            angekommen war: Eine Aktualisierung mit Version wird dann mit
+            409 beantwortet, eine Löschung mit 404, und eine
+            Aktualisierung hat eine Version mehr geschrieben. Anlegen,
+            Patch und Bundle werden nicht noch einmal gesendet.</para>
+        </listitem>
+      </itemizedlist>
+      <para>In jedem anderen Fall – ein Teil einer Antwort kam an, oder
+        eine neue Verbindung endete ohne Antwort – wird nichts noch
+        einmal gesendet. Die Anfrage liefert <literal>false</literal>,
+        der Status ist 0, <methodname>FhirClient.failure</methodname>
+        sagt, was geschehen ist, und
+        <methodname>FhirClient.may_have_arrived</methodname> sagt, ob die
+        Anfrage oder ein Teil davon gesendet wurde. Liefert diese Methode
+        <literal>false</literal>, kann die Anfrage ohne Bedenken
+        wiederholt werden. Liefert sie nach dem Anlegen
+        <literal>true</literal>, sieht das Programm zuerst nach: Es sucht
+        nach dem, was es angelegt hat, oder es legt mit
+        <methodname>FhirClient.create_unless</methodname> an, oder es
+        verwendet eigene IDs mit
+        <methodname>FhirClient.update</methodname>, das beliebig
+        wiederholt werden darf: Eine Wiederholung ergibt eine Version
+        mehr, nie eine zweite Ressource.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-clients-search">
+    <title>Eine Suche aus Kriterien</title>
+    <para><indexterm significance="preferred"><primary><classname>SearchQuery</classname></primary></indexterm><indexterm significance="preferred"><primary><filename>packages/fhirclient/0.1.0/fhirclient/Search.scaly</filename></primary></indexterm><indexterm><primary>Client für Scaly-Programme</primary><secondary>eine Suche aus Kriterien</secondary></indexterm>Eine
+      <classname>SearchQuery</classname>
+      (<filename>packages/fhirclient/0.1.0/fhirclient/Search.scaly</filename>)
+      besteht aus einem Ressourcentyp und dem Query-String, soweit er
+      schon gebaut ist. <methodname>SearchQuery.begin</methodname> nennt
+      den Typ und leert den Query-String, sodass eine
+      <classname>SearchQuery</classname> für viele Suchen genügt.
+      <methodname>SearchQuery.where</methodname> fügt ein Kriterium
+      hinzu; mehrere Kriterien müssen alle erfüllt sein.
+      <methodname>SearchQuery.query</methodname> liefert den
+      Query-String ohne das Fragezeichen, für alle, die ihn sehen oder
+      protokollieren wollen.</para>
+
+    <section xml:id="user-clients-parameters">
+      <title>Die Parameter und ihre Vergleiche</title>
+      <para><indexterm significance="preferred"><primary><filename role="made">packages/fireclient/</filename></primary></indexterm><indexterm><primary>Client für Scaly-Programme</primary><secondary>eine Funktion für jeden Suchparameter</secondary></indexterm>Das
+        erzeugte Paket hat eine Funktion für jeden Suchparameter jeder
+        aktiven Ressource. Ihr Name besteht aus der Ressource und dem
+        Parameter in Kleinbuchstaben, mit Unterstrichen verbunden; aus
+        einem Großbuchstaben im Inneren eines Namens werden ein
+        Unterstrich und der Kleinbuchstabe, aus einem Bindestrich wird
+        ein Unterstrich:</para>
+      <programlisting language="scaly">patient_family()                       ; Patient, family
+observation_code_value_quantity()      ; Observation, code-value-quantity
+activity_definition_composed_of()      ; ActivityDefinition, composed-of
+patient_last_updated()                 ; Patient, _lastUpdated</programlisting>
+      <para>Nachschlagen lässt sich ein Name in der Datei
+        <filename role="made">packages/fireclient/0.1.0/fireclient/Parameters.scaly</filename>,
+        Ressource für Ressource. Eine Funktion liefert den Parameter in
+        einem von sieben Typen, und der Typ hat die Vergleiche, von denen
+        jeder ein Kriterium für <methodname>where</methodname>
+        liefert:</para>
+      <variablelist>
+        <varlistentry>
+          <term>string (<classname>StringParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname>,
+              <methodname>exact</methodname>
+              (<literal>:exact</literal>),
+              <methodname>contains</methodname>
+              (<literal>:contains</literal>)</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>token (<classname>TokenParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname>,
+              <methodname>ne</methodname> (<literal>:not</literal>) und,
+              mit einem System und einem Code,
+              <methodname>coded</methodname> und
+              <methodname>not_coded</methodname></para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>date (<classname>DateParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname> und, mit dem Präfix, das
+              ihr Name nennt, <methodname>ne</methodname>,
+              <methodname>gt</methodname>,
+              <methodname>lt</methodname>,
+              <methodname>ge</methodname>,
+              <methodname>le</methodname>,
+              <methodname>sa</methodname>,
+              <methodname>eb</methodname>,
+              <methodname>ap</methodname></para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>quantity (<classname>QuantityParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname>,
+              <methodname>ne</methodname>,
+              <methodname>gt</methodname>,
+              <methodname>lt</methodname>,
+              <methodname>ge</methodname>,
+              <methodname>le</methodname></para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>uri (<classname>UriParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname>,
+              <methodname>above</methodname>
+              (<literal>:above</literal>),
+              <methodname>below</methodname>
+              (<literal>:below</literal>)</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>composite (<classname>CompositeParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname> mit den beiden Teilen des
+              Werts, die im Query-String mit <literal>$</literal>
+              verbunden werden</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>reference (<classname>ReferenceParam</classname>)</term>
+          <listitem>
+            <para><methodname>eq</methodname> mit einer Referenz wie
+              <literal>Patient/p1</literal>;
+              <methodname>chain</methodname> und
+              <methodname>chain_to</methodname>, die über die Referenz
+              suchen (siehe unten)</para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <para>Ein Wert ist Text, geschrieben wie in einem Query-String: ein
+        Datum als <literal>1990-01-01</literal>, eine Zahl als
+        <literal>72</literal>. Ein Wert mit Kommas nennt Alternativen,
+        ebenfalls wie in einem Query-String:
+        <literal>patient_gender().eq("male,female")</literal> findet
+        beide. Auf welche Werte ein Parameter des jeweiligen Typs passt,
+        entscheidet der Server; es steht in
+        <xref linkend="user-search"/>. Die Typen haben die Vergleiche,
+        die FHIR dieser Art von Parametern gibt, und nicht jeder davon
+        wirkt beim Server: Ein Datum mit dem Präfix
+        <literal>ap</literal> etwa ist dort keine Bedingung und findet
+        jede Ressource, die einen Wert für den Parameter hat
+        (<xref linkend="user-not-here"/>).</para>
+      <para>Ein Kriterium kopiert die Texte nicht, aus denen es besteht.
+        Ein Wert, der kein Literal ist, muss leben, bis
+        <methodname>where</methodname> das Kriterium hinzugefügt hat;
+        danach ist er Teil des Query-Strings.</para>
+    </section>
+
+    <section xml:id="user-clients-references">
+      <title>Über eine Referenz</title>
+      <para><indexterm><primary><methodname>ReferenceParam.chain_to</methodname></primary></indexterm><indexterm><primary><methodname>SearchQuery.include</methodname></primary></indexterm>Ein Referenzparameter sucht auf zwei Arten über die Referenz.
+        <methodname>chain</methodname> nimmt den Namen eines Parameters
+        der Ressource, auf die verwiesen wird, und einen Wert.
+        <methodname>chain_to</methodname> nimmt einen Typ, auf den die
+        Referenz eingeschränkt wird, und ein Kriterium dieses Typs, das
+        wie jedes andere gebildet wird:</para>
+      <programlisting language="scaly">q.begin("Observation")
+q.where(observation_subject().chain("identifier", "42"))
+; subject.identifier=42
+
+q.begin("Observation")
+let by_name patient_family().exact("Lovelace")
+q.where(observation_subject().chain_to("Patient", by_name))
+q.include(observation_subject())
+; subject%3APatient.family%3Aexact=Lovelace
+;   &amp;_include=Observation%3Asubject</programlisting>
+      <para>Eine Kette hat genau einen Schritt: Ein Kriterium, das selbst
+        verkettet ist, lässt sich nicht weiter verketten.
+        <methodname>SearchQuery.include</methodname> verlangt zu den
+        gefundenen Ressourcen auch die, auf die eine Referenz des
+        gesuchten Typs verweist;
+        <methodname>SearchQuery.revinclude</methodname> verlangt die
+        Ressourcen, die ihrerseits mit einer Referenz ihres Typs auf die
+        gefundenen verweisen:</para>
+      <programlisting language="scaly">q.begin("Patient")
+q.where(patient_family().exact("Lovelace"))
+q.revinclude(observation_subject())
+; family%3Aexact=Lovelace&amp;_revinclude=Observation%3Asubject</programlisting>
+    </section>
+
+    <section xml:id="user-clients-other">
+      <title>Jeder andere Parameter</title>
+      <para><indexterm><primary><methodname>SearchQuery.param</methodname></primary></indexterm>Was keine Funktion hat, wird mit seinem Namen hinzugefügt:
+        <methodname>SearchQuery.param</methodname> nimmt einen Namen und
+        einen Wert, <methodname>SearchQuery.number</methodname> einen
+        Namen und eine Zahl. <methodname>SearchQuery.sort</methodname>,
+        <methodname>SearchQuery.count</methodname> und
+        <methodname>SearchQuery.offset</methodname> sind kürzere
+        Schreibweisen für <literal>_sort</literal>,
+        <literal>_count</literal> und <literal>_offset</literal>. Mit dem
+        Namen werden angegeben:</para>
+      <itemizedlist>
+        <listitem>
+          <para>was zu jeder Ressource gehört und kein Suchparameter des
+            Modells ist: <literal>_id</literal>,
+            <literal>_summary</literal>, <literal>_elements</literal>,
+            <literal>_total</literal>
+            (<literal>_lastUpdated</literal> hat eine eigene
+            Funktion);</para>
+        </listitem>
+        <listitem>
+          <para>ein Zahlenparameter. Für Zahlenparameter schreibt der
+            Generator keine Funktion; bei den aktiven Ressourcen des
+            Modells sind es vier, darunter
+            <literal>probability</literal> von RiskAssessment:
+            <literal>q.param("probability", "gt0.5")</literal>. Auch die
+            beiden Parameter vom Typ special,
+            <literal>near</literal> von Location und
+            <literal>section-text</literal> von Composition, haben keine
+            Funktion, und der Server lehnt sie ab
+            (<xref linkend="user-not-here"/>);</para>
+        </listitem>
+        <listitem>
+          <para>ein Modifikator, den die Typen nicht haben, hinter den
+            Namen geschrieben: <literal>q.param("birthdate:missing",
+            "true")</literal>;</para>
+        </listitem>
+        <listitem>
+          <para>eine umgekehrte Kette:
+            <literal>q.param("_has:Observation:subject:code",
+            "8867-4")</literal>.</para>
+        </listitem>
+      </itemizedlist>
+      <para><indexterm><primary>Client für Scaly-Programme</primary><secondary>was eine Suche kodiert</secondary></indexterm>Namen und Werte werden beim Bauen des Query-Strings kodiert,
+        gleich, auf welchem Weg sie hineinkommen: Jedes Byte, das kein
+        Buchstabe aus ASCII, keine Ziffer und keines der Zeichen
+        <literal>-</literal>, <literal>.</literal>,
+        <literal>_</literal>, <literal>~</literal> ist, wird als
+        Prozentzeichen mit zwei Hexadezimalziffern geschrieben. So wird
+        ein Familienname mit einem Et-Zeichen oder einem Umlaut gesucht,
+        wie er ist. Doppelpunkte, senkrechte Striche und Kommas eines
+        Query-Strings kommen kodiert an; der Server liest sie, als wären
+        sie es nicht.</para>
+    </section>
+
+    <section xml:id="user-clients-pages">
+      <title>Seiten, und die Werte eines Parameters</title>
+      <para><indexterm><primary><methodname>FhirClient.next_page</methodname></primary></indexterm>Die Antwort auf eine Suche ist ein Bundle, das das Programm
+        parst. Hat das Bundle einen Link <literal>next</literal>, fragt
+        <methodname>FhirClient.next_page</methodname> die Adresse ab, die
+        er nennt, und liefert <literal>true</literal>; der Rumpf ist dann
+        die nächste Seite. Ohne einen solchen Link sendet die Methode
+        nichts, liefert <literal>false</literal>, und der Status ist 0.
+        Daran lässt sich das Ende der Seiten von einer Seite
+        unterscheiden, die der Server abgelehnt hat. Kam auf die Anfrage
+        nach einer Seite keine Antwort, ist der Status ebenfalls 0, aber
+        dann ist <methodname>FhirClient.failure</methodname> nicht leer:</para>
+      <programlisting language="scaly">q.begin("Patient")
+q.where(patient_family().eq("Lovelace"))
+q.sort("birthdate")
+q.count(50)
+var pages 0
+if c.search(&amp;q)
+{
+    pages := 1              ; the first page is in c.body()
+    while c.next_page()
+        pages := pages + 1  ; and the next
+    if c.status() &lt;&gt; 0
+        print("a page was refused")
+    else if c.failure().length > 0
+        print("a page did not come")
+}</programlisting>
+      <para><indexterm><primary><methodname>FhirClient.autocomplete</methodname></primary></indexterm><methodname>FhirClient.autocomplete</methodname> nimmt eine Suche
+        und den Namen eines Parameters und fragt die Autovervollständigung
+        des Servers (<xref linkend="user-bundles"/>): Die Antwort ist ein
+        JSON-Array der Werte, die dieser Parameter in den Ressourcen hat,
+        die die Suche findet. Von den Bedingungen der Suche beachtet der
+        Server nur die erste.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-clients-test">
+    <title>Der eigene Test des Clients</title>
+    <para><indexterm significance="preferred"><primary><filename>tools/client-test/client-test.scaly</filename></primary></indexterm><indexterm><primary>Client für Scaly-Programme</primary><secondary>sein eigener Test</secondary></indexterm><filename>tools/client-test/client-test.scaly</filename> ist ein
+      zweites, längeres Beispiel: ein Programm, das jede Anfrage und jede
+      Art von Kriterium einmal verwendet und prüft, was zurückkommt.
+      Vorher prüft es, was der Client tut, wenn keine Antwort kommt; dazu
+      enthält es selbst einen kleinen Server, der Antworten abschneidet
+      und auf einem Port lauscht, den das System ihm gibt. Es wird gebaut
+      wie das erste und erwartet den Port und ein Kennzeichen:</para>
+    <programlisting language="sh">scaly build tools/client-test/client-test.scaly -o server/build/client-test
+server/build/client-test 5080 first</programlisting>
+    <screen>client: passed -- 54 checks</screen>
+    <para>Es legt Patienten an, deren Familienname aus dem Kennzeichen
+      gebildet ist, und eine Observation, und es zählt, was seine Suchen
+      finden. Ein Kennzeichen taugt deshalb in einer Datenbank nur für
+      einen Lauf: Ein zweiter Lauf mit demselben Kennzeichen findet die
+      Ressourcen des ersten und schlägt beim bedingten Anlegen fehl, das
+      mit 200 beantwortet wird, wo 201 erwartet ist. Der Test meldet, was
+      fehlgeschlagen ist, den Status und den Anfang des Rumpfs (die Zeile
+      ist hier gekürzt):</para>
+    <screen>client: FAILED -- conditional create (status 200) {"resourceType":"Patient","identifier":[{"system":"urn:client-test","value":"first-once"}], ...</screen>
+    <para>Die Ressourcen des Tests bleiben in der Datenbank; er ist für
+      eine gedacht, die danach weggeworfen wird.
+      <command>tools/measure.sh client</command> führt ihn so aus: Das
+      Skript baut beide Server und den Test und lässt den Test gegen den
+      Scaly-Server und gegen den C#-Server laufen, jeweils auf einer
+      frischen Datenbank (was das Skript braucht, steht in
+      <xref linkend="user-measuring"/>). Das ist aus dem Skript gelesen;
+      die Läufe, die dieses Kapitel zeigt, sind Läufe gegen den
+      Scaly-Server mit SQLite.</para>
+  </section>
+
+  <section xml:id="user-clients-not">
+    <title>Was der Client nicht tut</title>
+    <itemizedlist>
+      <listitem>
+        <para><indexterm><primary>Client für Scaly-Programme</primary><secondary>was er nicht tut</secondary></indexterm>Er spricht HTTP ohne TLS und sendet keine Zugangsdaten. Das
+          passt zum Server, wie er ist
+          (<xref linkend="install-configuring"/>); es passt nicht zu
+          einem Server, der hinter etwas steht, das eines von beidem
+          verlangt.</para>
+      </listitem>
+      <listitem>
+        <para>Er hat eine einzige Verbindung und wartet jede Antwort
+          ab.</para>
+      </listitem>
+      <listitem>
+        <para>Er versucht es nicht noch einmal, wenn der Server eine
+          Anfrage ablehnt, auch nicht bei 503. Was er tut, wenn keine
+          Antwort kommt, steht weiter oben
+          (<xref linkend="user-clients-unanswered"/>): Eine Anfrage, die
+          anlegt, sendet er nie zweimal, und er überlässt es dem
+          Programm, herauszufinden, ob die erste angekommen ist.</para>
+      </listitem>
+      <listitem>
+        <para>Er kennt Ressourcen nur als JSON-Text: Es gibt keine Typen
+          für Patient oder Observation und kein XML.</para>
+      </listitem>
+      <listitem>
+        <para>Er hat keinen Aufruf für bedingtes Aktualisieren oder
+          Löschen, für eine Suche per POST oder für eine Anfrage mit
+          einer Kopfzeile, die das Programm selbst bestimmt
+          (<literal>Prefer</literal>, <literal>If-None-Match</literal>).
+          Dafür lässt sich <methodname>FhirClient.send</methodname>
+          aufrufen, die Prozedur, durch die jeder Aufruf geht: Sie nimmt
+          die Methode, die Adresse hinter der Basisadresse, die Angabe,
+          ob diese Adresse vollständig ist, eine einzelne Kopfzeile als
+          Namen und Wert und einen Rumpf.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Kette hat genau einen Schritt, und die
+          Zahlenparameter haben keine Funktion
+          (<xref linkend="user-clients-other"/>).</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+</chapter>

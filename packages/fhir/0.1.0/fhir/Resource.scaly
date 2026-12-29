@@ -16,7 +16,9 @@ define REFUSED: int 5
 define BROKEN: int 6
 
 ; How a write or a read ended (STORED, NOT_FOUND, CONFLICT -- the version
-; an If-Match named is not the current one --, FAILED: the database did not
+; an If-Match named is not the current one, a rollback has no earlier
+; version to go back to, a search table to make holds rows already --,
+; REFUSED: the request asks what is not done, FAILED: the database did not
 ; answer, UNREADABLE: the data of a type that keeps it apart is no
 ; base64), and the version it wrote or found with the second it is from.
 define StoreResult (status: int, version_id: i64, seconds: i64)

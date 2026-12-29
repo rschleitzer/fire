@@ -11,39 +11,104 @@ define SqliteProvider
 {
     ; From a connection string of the form upstream takes
     ; (Microsoft.Data.Sqlite's): Data Source=fire.db. The keywords are read
-    ; without regard to case, DataSource and Filename say the same; what
-    ; else it names is passed over.
-    procedure parse(page: ref[Page], text: Slice[u8]) returns SqliteProvider
+    ; without regard to case and blanks, Filename says the same.
+    procedure parse(page: ref[Page], connection_string: Slice[u8]) returns SqliteProvider
+    {
+        var buffer Array[u8]()
+        var cells Array[i64]()
+        connection_parts(connection_string, &buffer, &cells)
+        SqliteProvider(String^page(SqliteProvider.file_of(buffer.as_slice(), cells.as_slice())))
+    }
+
+    function names_file(key: Slice[u8]) returns bool
+        connection_keyword(key, "datasource") or connection_keyword(key, "filename")
+
+    ; The database file the parts of a connection string name, empty when
+    ; they name none.
+    function file_of(text: Slice[u8], cells: Slice[i64]) returns Slice[u8]
     {
         var path text.slice_to(0)
-        var at: size_t 0
-        while at < text.length
+        var i: size_t 0
+        while i < pair_count(cells)
         {
-            var end at
-            while end < text.length and text[end] <> 59
-                end := end + 1
-            let part text.subslice(at, end)
-            var eq: size_t 0
-            while eq < part.length and part[eq] <> 61
-                eq := eq + 1
-            if eq < part.length
-            {
-                let key trimmed(part.slice_to(eq))
-                if keyword_is(key, "data source") or keyword_is(key, "datasource") or keyword_is(key, "filename")
-                    path := trimmed(part.slice_from(eq + 1))
-            }
-            at := end + 1
+            if SqliteProvider.names_file(pair_key(text, cells, i))
+                path := pair_value(text, cells, i)
+            i := i + 1
         }
-        SqliteProvider(String^page(path.data as pointer[const_char], path.length))
+        path
+    }
+
+    ; Can the server do what the connection string (its parts) asks? It
+    ; must name a FILE: every thread has a connection of its own, and a
+    ; database in memory or without a name is another one for each. A file
+    ; that is to be encrypted (Password), only read (Mode=ReadOnly) or there
+    ; already when it is not (Mode=ReadWrite) is refused. A keyword that is
+    ; not read is named.
+    procedure taken(text: Slice[u8], cells: Slice[i64]) returns bool
+    {
+        let path SqliteProvider.file_of(text, cells)
+        if path.length = 0
+        {
+            Console.println("ConnectionString names no SQLite database: it is Data Source=FILE, as in Data Source=fire.db.")
+            return false
+        }
+        if keyword_is(path, ":memory:") or (path.length >= 5 and keyword_is(path.slice_to(5), "file:"))
+        {
+            Console.println("ConnectionString's Data Source must be the path of a file: `String(path)` is none.")
+            return false
+        }
+        var i: size_t 0
+        while i < pair_count(cells)
+        {
+            let key pair_key(text, cells, i)
+            let value pair_value(text, cells, i)
+            i := i + 1
+            if connection_keyword(key, "password")
+            {
+                if value.length = 0
+                    continue
+                Console.println("The connection string has a Password, and this server cannot encrypt a SQLite database: leave it out to have the file as it is.")
+                return false
+            }
+            if connection_keyword(key, "mode")
+            {
+                if keyword_is(value, "readwritecreate")
+                    continue
+                if keyword_is(value, "readwrite")
+                {
+                    var file String(path)
+                    if File.exists(file)
+                        continue
+                    Console.println("The connection string asks for Mode=ReadWrite, and there is no SQLite database `String(path)`: Mode=ReadWriteCreate makes one.")
+                    return false
+                }
+                Console.println("The connection string asks for Mode=`String(value)`, and this server writes its database, a file: Mode is ReadWriteCreate or ReadWrite.")
+                return false
+            }
+            if SqliteProvider.names_file(key) = false
+                say_not_read(key)
+        }
+        true
     }
 
     ; The work at the server's start: the file opens (it is made when it is
-    ; not there) and has the schema at a version this software knows. Every
-    ; thread's connection is told where the file is, and to keep the
-    ; foreign keys -- the library upstream ships has them on, the system's
-    ; own has not, and the search rows of a deleted resource go by them.
+    ; not there), has the schema at a version this software knows, and can
+    ; be written. Every thread's connection is told where the file is, and to
+    ; keep the foreign keys -- the library upstream ships has them on, the
+    ; system's own has not, and the search rows of a deleted resource go by
+    ; them.
     procedure initialize(this, software_version: Slice[u8]) returns bool mutable sqlite_thread
     {
+        ; (a connection of its own first: it says why it does not open)
+        var reason Array[u8]()
+        let first SqliteConn.open(path.as_slice(), &reason)
+        if first = null
+        {
+            Console.println("Cannot open the SQLite database `path`: `String(reason.as_slice())` (is its directory there, and may the server write in it?)")
+            return false
+        }
+        var f first as ref[SqliteConn]
+        f.close()
         configure(path.as_slice(), "PRAGMA foreign_keys = ON")
         let got thread_connection()
         if got = null
@@ -56,9 +121,21 @@ define SqliteProvider
         held.finish()
         if ok = false
         {
-            let m held.error_message()
-            Console.println("SQLite refused: `String(m.data as pointer[const_char], m.length)`")
+            say_refusal(&held, "SQLite", software_version)
+            held.finish()
+            return false
         }
-        ok
+        ; a file that can only be read opens and answers: a table made and
+        ; taken back shows that it can be written
+        var c got as ref[SqliteConn]
+        if c.execute("BEGIN IMMEDIATE; CREATE TABLE fire_start_probe (x); ROLLBACK") = false
+        {
+            var said Array[u8]()
+            put_bytes(&said, c.error_message())
+            c.execute("ROLLBACK")
+            Console.println("Cannot write the SQLite database `path`: `String(said.as_slice())`")
+            return false
+        }
+        true
     }
 }

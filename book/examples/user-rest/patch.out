@@ -1,0 +1,42 @@
+== replace
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"2"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 206
+
+{"resourceType":"Patient","id":"pat4","name":[{"family":"Chalmers","given":["Peter"]}],"gender":"female","birthDate":"1974-12-25","meta":{"versionId":"2","lastUpdated":"<time>"}}
+== all six operations
+{"resourceType":"Patient","id":"pat4","name":[{"family":"Windsor","given":["Peter","James"]},{"family":"Chalmers","given":["Peter","James"]}],"gender":"female","meta":{"versionId":"3","lastUpdated":"<time>"},"active":true}
+== a test that fails: nothing is changed
+HTTP/1.1 400 Bad Request
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 122
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Test failed at /active"}]}
+ETag: W/"3"
+== If-Match with a version that is not the current one
+HTTP/1.1 409 Unknown
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 139
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"Version conflict: current version is 3"}]}
+== what is refused
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Invalid JSON Patch"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Unknown patch operation: increment"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Path not found: /nothing"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Invalid JSON Pointer: gender"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Array index out of bounds: 7"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Missing \u0027value\u0027 in patch operation"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/nobody not found"}]}
+== what comes out is not validated
+{"resourceType":"Patient","id":"pat4","name":[{"family":"Windsor","given":["Peter","James"]},{"family":"Chalmers","given":["Peter","James"]}],"gender":"m","meta":{"versionId":"4","lastUpdated":"<time>"},"active":true}
+== but the type stays
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Resource type mismatch: expected Patient, got Group"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Missing required field: resourceType"}]}

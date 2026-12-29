@@ -25,7 +25,7 @@
                 <listitem><para><link linkend="deployment">deploying</link>,</para></listitem>
                 <listitem><para><link linkend="maintenance">supporting</link>,</para>
                 <para>and</para></listitem>
-                <listitem><para><link linkend="working">using</link> it in projects, </para></listitem>
+                <listitem><para><link linkend="working">using</link> it, </para></listitem>
             </itemizedlist>
 
             <para>as well as for <link linkend="development">developing it further</link>. In the following sections, the
@@ -346,7 +346,7 @@
                 <sect2 xml:id="codegen"><title>The Code Generator</title>
 
                     <para>The entire FHIR server is generated from <link linkend="fhirspec">fhir.xml</link> using
-                    <olink targetdoc="https://github.com/nickreserworked/dazzle">Dazzle</olink>, a DSSSL processor. DSSSL is the
+                    <olink targetdoc="https://github.com/rschleitzer/dazzle">Dazzle</olink>, a DSSSL processor. DSSSL is the
                     <olink targetdoc="ftp://ftp.jclark.com/pub/dsssl/dsssl96b.pdf.gz">Document Style Semantics and Specification Language</olink>.
                     Much valuable information about DSSSL processors can be found on the home page of
                     <olink targetdoc="http://www.jclark.com/jade/">Jade</olink>. Generating both the code and the
@@ -408,15 +408,15 @@
                     <para><command>./fire.sh</command></para></listitem>
 
                     <listitem><para>Build the project:</para>
-                    <para><command>dotnet build Fire/Fire.csproj</command></para></listitem>
+                    <para><command>dotnet build server/Fire.csproj</command></para></listitem>
 
                     <listitem><para>Run the server:</para>
-                    <para><command>dotnet run --project Fire/Fire.csproj</command></para></listitem>
+                    <para><command>dotnet run --project server/Fire.csproj</command></para></listitem>
 
                 </orderedlist>
 
                 <para>The full nuke test regenerates everything from scratch:</para>
-                <para><command>rm -rf Fire/ sql/ &amp;&amp; ./fire.sh &amp;&amp; dotnet build Fire/Fire.csproj</command></para>
+                <para><command>rm -rf server/ model/ client/ &amp;&amp; ./fire.sh &amp;&amp; dotnet build server/Fire.csproj</command></para>
 
             </sect1>
 
@@ -691,7 +691,9 @@
 
                     <varlistentry>
                         <term><parameter>ConnectionString</parameter></term>
-                            <listitem><para>The connection string to your database.</para></listitem></varlistentry>
+                            <listitem><para>The connection string to your database. The default is for PostgreSQL:
+                            with <parameter>SqlServer</parameter> or <parameter>Sqlite</parameter> the server does not
+                            start (exit status 2) until you set one.</para></listitem></varlistentry>
 
                     <varlistentry>
                         <term><parameter>Origins</parameter></term>
@@ -754,6 +756,7 @@
                     <para>To create a search table and populate it with index data from all existing resources:</para>
                     <para><literal>/admin/createsearch/{Resource}/{parameter}/{PurgeKey}</literal></para>
                     <para>Example: <olink targetdoc="/admin/createsearch/Patient/family/c522382c-8656-463e-8277-b913e4466f53">/admin/createsearch/Patient/family/c522382c-8656-463e-8277-b913e4466f53</olink></para>
+                    <para>If the table already contains data, the server answers 409 and does not populate it again.</para>
 
                     <para>To drop a search table:</para>
                     <para><literal>/admin/dropsearch/{Resource}/{parameter}/{PurgeKey}</literal></para>
@@ -776,6 +779,7 @@
                     <para>For resources with history enabled, you can roll back to a previous version.
                     This restores the content of the specified version as the current version of the resource:</para>
                     <para><literal>/fire/{Resource}/{id}/_rollback/{vid}</literal></para>
+                    <para>If the resource has only one version, the server answers 409 and changes nothing.</para>
 
                 </sect2>
 
@@ -835,7 +839,8 @@
                     <itemizedlist>
 
                         <listitem><para>delete selected resources or all of the resources which match the search
-                        that you have entered in the URL field of the browser,
+                        that you have entered in the URL field of the browser (the server refuses to delete all
+                        resources if the URL has no search criterion),
                         </para></listitem>
 
                         <listitem><para>download the results of the search as a JSON bundle file,</para></listitem>
@@ -897,7 +902,9 @@
                     and edit the reference. To display the reference as a link, select <command>link</command>.
                     To remove the reference, select <command>-</command>.</para></listitem>
 
-                    <listitem><para>To save the changed contents of the resource, click <command>Save</command>.</para></listitem>
+                    <listitem><para>To save the changed contents of the resource, click <command>Save</command>.
+                    If the resource has been changed since you opened it, you are asked whether to save over the newer
+                    version.</para></listitem>
 
                 </orderedlist>
 

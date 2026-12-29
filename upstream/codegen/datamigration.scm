@@ -8,9 +8,8 @@
 ; The cast has to match the column, and the column type is (db-inline-type prop-type PostgreSql),
 ; which on PostgreSql is postgres-type - so the cast is derived from the same function instead of
 ; being enumerated here. Only the text-ish types need no cast, because ->> already yields text.
-; Until 2026-09 this listed boolean and instant and let everything else fall through to text, so
-; the copy of a resource with an inline INTEGER or DECIMAL search column (Medium.length, say) died
-; with "column is of type integer but expression is of type text" and took the whole migration
+; Without the cast the copy of a resource with an inline INTEGER or DECIMAL search column ends
+; with "column is of type integer but expression is of type text", and the whole migration
 ; with it.
 (define (dm-inline-extract-from search col)
     (let* ((prop (search-property search))
@@ -296,11 +295,9 @@ public static class DataMigration
         }
         if (!hasOldSchema) return;
 
-        // A completed migration is recorded by a marker in fire_meta.dbinfo. Until 2026-09 the
-        // marker was the dropping of the old schemas - which meant the only way back to the
-        // previous image was gone the moment the copy succeeded. The old schemas are kept now,
-        // so the run needs a record of its own: without one it would copy again on every
-        // server start.
+        // A completed migration is recorded by a marker in fire_meta.dbinfo. The old schemas are
+        // kept - they are the only way back to the previous version - and so do not say whether
+        // the run is done: without the marker it would copy again on every server start.
         var migrationState = await ReadDbInfoAsync(dataSource, MigrationStateKey);
         if (migrationState == StateDone)
         {
@@ -451,8 +448,8 @@ public static class DataMigration
     }
 
     // Row count per type: source (current, undeleted version) against the target main table.
-    // A difference is not necessarily an error - migrations deliberately discard resources, test
-    // cases for instance - but it has to be visible in the log.
+    // A difference is not necessarily an error - a migration may discard resources on
+    // purpose - but it has to be visible in the log.
     private static async Task ReportBalanceAsync(Npgsql.NpgsqlDataSource dataSource)
     {
         Console.WriteLine(\"Data migration: balance source -> target\");

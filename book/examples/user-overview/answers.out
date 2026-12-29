@@ -1,0 +1,45 @@
+== a type the server does not store
+HTTP/1.1 404 Not Found
+Date: <time>
+Content-Length: 0
+
+== the name of a type in other letters
+HTTP/1.1 404 Not Found
+Date: <time>
+Content-Length: 0
+
+== an id that is not there
+HTTP/1.1 404 Not Found
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 121
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/1 not found"}]}
+== the base address is asked with POST alone
+HTTP/1.1 405 Method Not Allowed
+Date: <time>
+Allow: POST
+Content-Length: 0
+
+== a method a path does not take
+HTTP/1.1 405 Method Not Allowed
+Date: <time>
+Allow: GET, PUT, DELETE, PATCH, POST, HEAD
+Content-Length: 0
+
+== the head alone
+HTTP/1.1 200 OK
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 123917
+
+== a status 503 for a request that is wrong
+HTTP/1.1 503 Service Unavailable
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 162
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"transient","diagnostics":"The data store is currently unavailable. Please retry later."}]}

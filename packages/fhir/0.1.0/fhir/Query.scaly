@@ -14,23 +14,94 @@ function hex_value(c: u8) returns int
 }
 
 ; s without its percent escapes, a `+` read as a blank; appended to out.
+; What comes out is text: bytes that are no UTF-8 are not decoded -- an
+; escape of such a byte stays as it was written (%FF), as upstream's
+; decoding leaves it, and such a byte that came unescaped is U+FFFD. (A
+; database that holds text refuses bytes that are none.)
 procedure put_decoded(mutable out: ref[Array[u8]], s: Slice[u8])
 {
+    ; the bytes, and for each where its escape began (-1: it was written)
+    var bytes Array[u8]()
+    var origins Array[i64]()
     var i: size_t 0
     while i < s.length
     {
         let c s[i]
         if c = 37 and i + 2 < s.length + 0 and hex_value(s[i + 1]) >= 0 and hex_value(s[i + 2]) >= 0
         {
-            out.add((hex_value(s[i + 1]) * 16 + hex_value(s[i + 2])) as u8)
+            bytes.add((hex_value(s[i + 1]) * 16 + hex_value(s[i + 2])) as u8)
+            origins.add(i as i64)
             i := i + 3
             continue
         }
         if c = 43
-            out.add(32 as u8)
+            bytes.add(32 as u8)
         else
-            out.add(c)
+            bytes.add(c)
+        origins.add(-1 as i64)
         i := i + 1
+    }
+    i := 0
+    while i < bytes.length
+    {
+        let b bytes[i] as int
+        if b < 128
+        {
+            out.add(bytes[i])
+            i := i + 1
+            continue
+        }
+        ; how many bytes follow the first, and where the second must lie
+        var more 0
+        var low 128
+        var high 191
+        if b >= 194 and b <= 223
+            more := 1
+        else if b >= 224 and b <= 239
+        {
+            more := 2
+            if b = 224
+                low := 160
+            if b = 237
+                high := 159
+        }
+        else if b >= 240 and b <= 244
+        {
+            more := 3
+            if b = 240
+                low := 144
+            if b = 244
+                high := 143
+        }
+        var end i + 1
+        var whole more > 0
+        var k 0
+        while whole and k < more
+        {
+            if end >= bytes.length or (bytes[end] as int) < low or (bytes[end] as int) > high
+                whole := false
+            else
+            {
+                end := end + 1
+                low := 128
+                high := 191
+                k := k + 1
+            }
+        }
+        while i < end
+        {
+            if whole
+                out.add(bytes[i])
+            else if origins[i] >= 0
+                out.add(s.subslice(origins[i] as size_t, (origins[i] + 3) as size_t))
+            else
+            {
+                out.add(239 as u8)
+                out.add(191 as u8)
+                out.add(189 as u8)
+            }
+            i := i + 1
+        }
     }
 }
 
@@ -59,6 +130,13 @@ procedure parse_pairs(raw: Slice[u8], mutable text: ref[Array[u8]], mutable cell
         cells.add((text.length as i64) - cells[cells.length - 1])
     }
 }
+
+; Is key a parameter that says how the answer is made -- how much of it,
+; in what order, with what beside it, in what form -- and not what is
+; searched for? A search does not take it for a criterion, and the
+; criteria of a conditional interaction are what is left without it.
+function result_parameter(key: Slice[u8]) returns bool
+    key.equals("_count") or key.equals("_offset") or key.equals("_total") or key.equals("_sort") or key.equals("_include") or key.equals("_revinclude") or key.equals("_include:iterate") or key.equals("_revinclude:iterate") or key.equals("_summary") or key.equals("_elements") or key.equals("_format") or key.equals("_pretty")
 
 ; How many pairs the cells hold.
 function pair_count(cells: Slice[i64]) returns size_t

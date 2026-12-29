@@ -1,0 +1,146 @@
+== JSON
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 321
+
+{"resourceType":"Patient","id":"px","extension":[{"url":"http://example.org/ext","valueString":"a \u003C b"}],"name":[{"id":"n1","family":"Chalmers"}],"birthDate":"1974-12-25","contained":[{"resourceType":"Organization","id":"o1","name":"Org"}],"meta":{"versionId":"1","lastUpdated":"<time>"}}
+== XML, by the Accept field
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: application/fhir+xml
+Content-Length: 539
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Patient xmlns="http://hl7.org/fhir">
+  <id value="px"/>
+  <extension>
+    <url value="http://example.org/ext"/>
+    <valueString value="a &lt; b"/>
+  </extension>
+  <name>
+    <id value="n1"/>
+    <family value="Chalmers"/>
+  </name>
+  <birthDate value="1974-12-25"/>
+  <contained>
+    <Organization>
+      <id value="o1"/>
+      <name value="Org"/>
+    </Organization>
+  </contained>
+  <meta>
+    <versionId value="1"/>
+    <lastUpdated value="<time>"/>
+  </meta>
+</Patient>
+== XML, by _format
+Content-Type: application/fhir+xml
+== _format decides, not the Accept field
+Content-Type: application/fhir+json
+== a media type in _format: the plus sign as %2B
+Content-Type: application/fhir+xml
+Content-Type: application/fhir+json
+== a page of HTML
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: text/html
+Content-Length: 1060
+
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Patient</title>
+    <meta http-equiv='Content-Type' content='text/html; charset=UTF-8'/>
+    <script src='/js/Elements.js'></script>
+    <script src='/js/Patient.js'></script>
+    <meta name='viewport' content='width=device-width, initial-scale=1.0'/>
+    <link rel='stylesheet' href='/css/fhir.css'/>
+    <link rel='stylesheet' href='/css/fhir-pub.css'/>
+    <link rel='stylesheet' href='/css/bootstrap.css'/>
+    <link rel='stylesheet' href='/css/bootstrap-fhir.css'/>
+    <link rel='stylesheet' href='/css/project.css'/>
+    <link rel='stylesheet' href='/css/jquery-ui.css'/>
+  </head>
+  <body id='body'>
+    <div id='json'><!--{"resourceType":"Patient","id":"px","extension":[{"url":"http://example.org/ext","valueString":"a \u003C b"}],"name":[{"id":"n1","family":"Chalmers"}],"birthDate":"1974-12-25","contained":[{"resourceType":"Organization","id":"o1","name":"Org"}],"meta":{"versionId":"1","lastUpdated":"<time>"}}--></div>
+    <script>buildResource();</script>
+  </body>
+</html>
+== an error in XML
+HTTP/1.1 404 Not Found
+Date: <time>
+Vary: Accept
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: application/fhir+xml
+Content-Length: 239
+
+<?xml version="1.0" encoding="UTF-8"?>
+<OperationOutcome xmlns="http://hl7.org/fhir">
+  <issue>
+    <severity value="error"/>
+    <code value="not-found"/>
+    <diagnostics value="Patient/nobody not found"/>
+  </issue>
+</OperationOutcome>
+== a Bundle in XML
+<?xml version="1.0" encoding="UTF-8"?>
+<Bundle xmlns="http://hl7.org/fhir">
+  <type value="searchset"/>
+  <link>
+    <relation value="self"/>
+    <url value="http://localhost:<port>/fire/Patient?_id=px&amp;_format=xml"/>
+  </link>
+  <total value="1"/>
+  <entry>
+    <fullUrl value="http://localhost:<port>/fire/Patient/px"/>
+    <resource>
+      <id value="px"/>
+      <extension>
+        <url value="http://example.org/ext"/>
+        <valueString value="a &lt; b"/>
+      </extension>
+      <name>
+        <id value="n1"/>
+        <family value="Chalmers"/>
+      </name>
+      <birthDate value="1974-12-25"/>
+      <contained>
+        <Organization>
+          <id value="o1"/>
+          <name value="Org"/>
+        </Organization>
+      </contained>
+      <meta>
+        <versionId value="1"/>
+        <lastUpdated value="<time>"/>
+      </meta>
+    </resource>
+    <search>
+      <mode value="match"/>
+    </search>
+  </entry>
+</Bundle>
+== a Binary as its bytes
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"1"
+Last-Modified: <time>
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: text/plain
+Content-Length: 5
+
+hello

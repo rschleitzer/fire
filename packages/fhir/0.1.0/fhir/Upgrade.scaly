@@ -1,12 +1,15 @@
 ; The upgrade steps at the server's start, as upstream's Database runs them:
 ; every step of the model the database is behind, in the model's order, each
 ; in ONE transaction -- its SQL, what it does beside (a type's seed data, a
-; search parameter's table made and filled, a bundle applied), the new
-; version written. A step that fails leaves the database where it was, and
-; the server does not start.
+; search parameter's table made and filled), the new version written. A
+; step that fails leaves the database where it was, and the server does not
+; start; so does a list of steps whose versions do not rise or go beyond
+; the model's own.
 ;
-; A step that names a data migration cannot run here: those are classes
-; written by hand in C# for upstream's server.
+; Some steps cannot run here and fail with a line that says so: one that
+; names a data migration (those are classes written by hand in C# for
+; upstream's server), one that applies a bundle of the seed directory, and
+; one with an action this server does not know.
 
 ; Is the version a behind b?
 function version_behind(a: Slice[u8], b: Slice[u8]) returns bool
@@ -39,6 +42,11 @@ procedure upgrade_step(version: Slice[u8]) returns bool mutable pg_pool, sqlite_
         {
             var totals Array[i64]()
             seed_load(scope, entry(action, 32, 1), &totals)
+            if totals[2] > 0
+            {
+                Console.println("The seed data of `String(entry(action, 32, 1))` did not go in: `totals[2]` resources failed.")
+                ok := false
+            }
         }
         else if what.equals("applybundle")
         {
@@ -48,6 +56,11 @@ procedure upgrade_step(version: Slice[u8]) returns bool mutable pg_pool, sqlite_
         else if what.equals("datamigration")
         {
             Console.println("Data migration `String(entry(action, 32, 1).data as pointer[const_char], entry(action, 32, 1).length)` cannot run: it is a class of the C# server.")
+            ok := false
+        }
+        else if what.length > 0
+        {
+            Console.println("The upgrade's action `String(what)` is not known to this server.")
             ok := false
         }
     }
@@ -65,14 +78,36 @@ procedure upgrade_step(version: Slice[u8]) returns bool mutable pg_pool, sqlite_
     true
 }
 
-; Every step the database is behind. False when one fails.
+; Every step the database is behind. False when one fails, or when the
+; steps' versions do not rise: the database's version is read once, and a
+; lower step behind a higher one would write its version over the higher.
 procedure upgrade_database() returns bool mutable pg_pool, sqlite_thread, tds_pool
 {
     var current Array[u8]()
     if database_version(&current) = false
+    {
+        Console.println("The database's version cannot be read.")
         return false
+    }
     let steps model_value(61, "upgrades")
-    var i: size_t 0
+    var i: size_t 1
+    while entry(steps, 32, i).length > 0
+    {
+        if version_behind(entry(steps, 32, i - 1), entry(steps, 32, i)) = false
+        {
+            Console.println("The model's upgrade steps are not in order: `String(entry(steps, 32, i))` stands behind `String(entry(steps, 32, i - 1))`. Nothing is upgraded.")
+            return false
+        }
+        i := i + 1
+    }
+    let last entry(steps, 32, i - 1)
+    if last.length > 0 and version_newer(last, model_version())
+    {
+        ; (the database would be newer than the software at the next start)
+        Console.println("The model's upgrade step `String(last)` is beyond its own version `String(model_version())`. Nothing is upgraded.")
+        return false
+    }
+    i := 0
     while entry(steps, 32, i).length > 0
     {
         let step entry(steps, 32, i)

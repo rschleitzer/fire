@@ -1,0 +1,28 @@
+== the history of a resource
+HTTP/1.1 200 OK
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 1123
+
+{"resourceType":"Bundle","type":"history","total":3,"link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient/pat1/_history"}],"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/pat1","resource":{"resourceType":"Patient","id":"pat1","gender":"other","meta":{"versionId":"3","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200","lastModified":"<time>"}},{"fullUrl":"http://localhost:<port>/fire/Patient/pat1","resource":{"resourceType":"Patient","id":"pat1","gender":"male","meta":{"versionId":"2","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200","lastModified":"<time>"}},{"fullUrl":"http://localhost:<port>/fire/Patient/pat1","resource":{"resourceType":"Patient","id":"pat1","gender":"female","meta":{"versionId":"1","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200","lastModified":"<time>"}}]}
+== two of it
+{"resourceType":"Bundle","type":"history","total":3,"link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient/pat1/_history?_count=2"},{"relation":"next","url":"http://localhost:<port>/fire/Patient/pat1/_history?_count=2\u0026_offset=2"}],"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/pat1","resource":{"resourceType":"Patient","id":"pat1","gender":"other","meta":{"versionId":"3","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200","lastModified":"<time>"}},{"fullUrl":"http://localhost:<port>/fire/Patient/pat1","resource":{"resourceType":"Patient","id":"pat1","gender":"male","meta":{"versionId":"2","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200","lastModified":"<time>"}}]}
+== the next two
+{"resourceType":"Bundle","type":"history","total":3,"link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient/pat1/_history?_count=2\u0026_offset=2"},{"relation":"previous","url":"http://localhost:<port>/fire/Patient/pat1/_history?_count=2\u0026_offset=0"}],"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/pat1","resource":{"resourceType":"Patient","id":"pat1","gender":"female","meta":{"versionId":"1","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200","lastModified":"<time>"}}]}
+== _since is not looked at
+{"resourceType":"Bundle","type":"history","total":3,"link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient/pat1/_history?_since=2099-01-01T00:00:00Z\u0026_count=1"},{"relation":"next","url":"http://localhost:<port>/fire/Patient/pat1/_history?_since=2099-01-01T00%3a00%3a00Z\u0026_count=1\u0026_offset=1"}],"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/pat1","resource":{"resourceType":"Patient","id":"pat1","gender":"other","meta":{"versionId":"3","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200","lastModified":"<time>"}}]}
+== the total alone
+{"resourceType":"Bundle","type":"history","total":3,"link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient/pat1/_history?_count=0"}]}
+== the history of a type
+{"resourceType":"Bundle","type":"history","total":4,"link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient/_history?_count=2"},{"relation":"next","url":"http://localhost:<port>/fire/Patient/_history?_count=2\u0026_offset=2"}],"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/pat2","resource":{"resourceType":"Patient","id":"pat2","gender":"unknown","meta":{"versionId":"1","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat2"},"response":{"status":"200","lastModified":"<time>"}},{"fullUrl":"http://localhost:<port>/fire/Patient/pat1","resource":{"resourceType":"Patient","id":"pat1","gender":"other","meta":{"versionId":"3","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200","lastModified":"<time>"}}]}
+== the history of everything
+{"resourceType":"Bundle","type":"history","total":5,"link":[{"relation":"self","url":"http://localhost:<port>/fire/_history?_count=2"},{"relation":"next","url":"http://localhost:<port>/fire/_history?_count=2\u0026_offset=2"}],"entry":[{"fullUrl":"http://localhost:<port>/fire/Practitioner/gp1","resource":{"resourceType":"Practitioner","id":"gp1","active":true,"meta":{"versionId":"1","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Practitioner/gp1"},"response":{"status":"200","lastModified":"<time>"}},{"fullUrl":"http://localhost:<port>/fire/Patient/pat2","resource":{"resourceType":"Patient","id":"pat2","gender":"unknown","meta":{"versionId":"1","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat2"},"response":{"status":"200","lastModified":"<time>"}}]}
+== of a resource that never was
+HTTP/1.1 404 Not Found
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 126
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/nobody not found"}]}

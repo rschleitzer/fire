@@ -1,0 +1,546 @@
+<chapter xml:id="install-databases">
+  <title>Eine Datenbank bereitstellen</title>
+  <para>Der Server speichert seine Ressourcen in einer von drei
+    Datenbanken: in einer SQLite-Datei, in einer Datenbank eines
+    PostgreSQL-Servers oder in einer eines SQL Servers. Dieses Kapitel
+    sagt für jede, was vorhanden sein muss, bevor der Server startet, was
+    er von einer Verbindungszeichenfolge versteht und was er selbst
+    anlegt; danach, wo die Daten liegen und was zu einer Sicherung gehört.
+    Was die Tabellen enthalten und wie sie gepflegt werden, steht in <xref
+    linkend="user-databases"/>; wie der Server sie schreibt, steht in
+    <xref linkend="dev-storage"/>.</para>
+  <para>Was in den Teilen über SQLite und PostgreSQL steht, wurde für
+    dieses Buch ausgeführt. Die Befehle für den SQL Server stammen aus den
+    Quellen und aus <filename>tools/measure.sh</filename> und wurden für
+    das Buch nicht ausgeführt.</para>
+
+  <section xml:id="install-databases-start">
+    <title>Was der Server beim Start mit einer Datenbank tut</title>
+    <para><indexterm significance="preferred"><primary>Schema</primary></indexterm><indexterm><primary>Datenbank</primary><secondary>beim Start</secondary></indexterm>Der
+      Start verläuft bei jeder Datenbank gleich, und der Server lauscht
+      erst, wenn alles gelungen ist:</para>
+    <orderedlist>
+      <listitem>
+        <para>Er beurteilt seine Einstellungen, darunter die
+          Verbindungszeichenfolge, und probiert seinen Port aus. Eine
+          Einstellung, die er nicht annimmt, beendet ihn mit Status 2, ein
+          belegter Port mit Status 4 (<xref
+          linkend="install-configuring"/>), und bis dahin ist keine
+          Datenbank angetastet.</para>
+      </listitem>
+      <listitem>
+        <para>Er stellt die Verbindung zur Datenbank her. Bei SQLite wird
+          die Datei angelegt, wenn es sie nicht gibt, bei PostgreSQL und
+          beim SQL Server die Datenbank, soweit der Benutzer das
+          darf.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm significance="preferred"><primary>Version</primary><secondary>einer Datenbank</secondary></indexterm>Er
+          fragt die Datenbank nach ihrer Version. Eine Datenbank, in die der
+          Server schon einmal geschrieben hat, hat eine, und wenn diese
+          neuer ist als die des Servers, beendet er sich (<xref
+          linkend="install-updating"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Eine Datenbank, die weder eine Version noch sonst etwas vom
+          Server enthält, ist neu: Der Server legt das ganze Schema an, für
+          jeden Ressourcentyp des Modells, und schreibt seine eigene
+          Version hinein. Dabei meldet er
+          <literal>Creating database schema...</literal> (das Schema der
+          Datenbank wird angelegt) und
+          <literal>Database initialized at version 5.0.0.</literal> (die
+          Datenbank ist mit Version 5.0.0 eingerichtet).</para>
+      </listitem>
+      <listitem>
+        <para>Eine Datenbank mit einer älteren Version wird durch die
+          Upgrade-Schritte des Modells angehoben (<xref
+          linkend="install-updating"/>).</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>Anfangsdaten</primary></indexterm>In
+          eine Datenbank, in der er das Schema gerade angelegt hat, lädt
+          der Server die Anfangsdaten, wenn es ein Verzeichnis damit
+          gibt (<xref linkend="install-configuring"/>).</para>
+      </listitem>
+    </orderedlist>
+    <para>Das Schema ist groß, weil das Modell groß ist: Der Server
+      dieses Buchs, bei dem alle 146 Ressourcentypen des Modells aktiv
+      waren, legte in einer SQLite-Datei 1826 Tabellen an und in PostgreSQL
+      1827, dazu mehr als 4000 Indizes. Das dauert einige Sekunden: bei den
+      Starts für dieses Buch zwischen drei und fünfzehn. Bei einer
+      Datenbank, die ihr Schema schon hat, meldet ein Start nur, wo der
+      Server lauscht.</para>
+    <para>Tritt vom Herstellen der Verbindung zur Datenbank bis
+      einschließlich der Upgrade-Schritte ein Fehler auf, so endet der
+      Server mit Status 3, nach einer oder mehreren Zeilen, die sagen, was
+      schiefgegangen ist. Anfangsdaten, die sich in eine neue
+      Datenbank nicht laden lassen, beenden ihn nicht: Der Server nennt die
+      Datei, zählt, was gescheitert ist, und startet (<xref
+      linkend="user-loading-seed"/>).</para>
+  </section>
+
+  <section xml:id="install-databases-string">
+    <title>Die Verbindungszeichenfolge</title>
+    <para><indexterm significance="preferred"><primary>Verbindungszeichenfolge</primary><secondary>Schreibweise</secondary></indexterm>Eine
+      Verbindungszeichenfolge besteht aus Teilen, zwischen denen
+      Semikolons stehen. Jeder Teil besteht aus einem Schlüsselwort, einem
+      Gleichheitszeichen und einem Wert, so wie die .NET-Treiber der drei
+      Datenbanken sie lesen. Bei einem Schlüsselwort kommt es auf Groß- und
+      Kleinschreibung nicht an und auch nicht darauf, ob es Leerzeichen
+      enthält: <literal>User Id</literal> und <literal>userid</literal>
+      sind dasselbe. Leerzeichen um ein Schlüsselwort und um einen Wert
+      zählen nicht. Ein Wert, der ein Semikolon enthält oder an dessen
+      Anfang oder Ende ein Leerzeichen von Bedeutung ist, steht in
+      einfachen oder doppelten Anführungszeichen, und das Anführungszeichen
+      selbst wird darin doppelt geschrieben:</para>
+    <programlisting language="sh">ConnectionString='Data Source="/srv/fire/a;b.db"'
+ConnectionString="Host=localhost;Database=Fire;Username=fire;Password='it''s;long'"</programlisting>
+    <para>Besteht ein Teil nicht aus Schlüsselwort und Wert, so bricht der
+      Start mit Status 2 ab, und die Meldung lautet
+      <literal>ConnectionString cannot be read</literal> (die
+      Verbindungszeichenfolge kann nicht gelesen werden). Ein
+      Schlüsselwort, das richtig aufgebaut ist und das der Server nicht
+      liest – eines des Treibers, das hier nichts bedeutet,
+      oder ein falsch geschriebenes –, wird in einer Zeile genannt und hat
+      keine Wirkung. Der Wert wird nicht ausgegeben, weil er ein Geheimnis
+      sein kann:</para>
+    <screen>The connection string's Pasword is not read by this server: it has no effect.</screen>
+    <para>Einige wenige Schlüsselwörter verlangen etwas, was der Server
+      nicht hat, vor allem eine verschlüsselte Sitzung mit PostgreSQL. Sie
+      brechen den Start mit Status 2 ab; die folgenden Abschnitte nennen
+      sie für jede Datenbank.</para>
+  </section>
+
+  <section xml:id="install-databases-sqlite">
+    <title>SQLite</title>
+    <para><indexterm significance="preferred"><primary>SQLite</primary></indexterm><indexterm><primary>Verbindungszeichenfolge</primary><secondary>SQLite</secondary></indexterm>SQLite
+      ist eine Datei und kein Datenbankserver: Bereitzustellen ist nichts.
+      Die Einstellungen lauten</para>
+    <programlisting language="sh">DatabaseType=Sqlite ConnectionString="Data Source=fire.db"</programlisting>
+    <para>Den Namen der Datei liest der Server aus der
+      Verbindungszeichenfolge, unter dem Schlüsselwort <literal>Data
+      Source</literal> oder <literal>Filename</literal>, und er beachtet
+      zwei weitere Schlüsselwörter:</para>
+    <itemizedlist>
+      <listitem>
+        <para><literal>Mode</literal> darf
+          <literal>ReadWriteCreate</literal> lauten; so öffnet der Server
+          die Datei auch ohne das Schlüsselwort. Möglich ist auch
+          <literal>ReadWrite</literal>, für eine Datei, die es schon geben
+          muss. <literal>ReadOnly</literal> und <literal>Memory</literal>
+          werden abgelehnt: Der Server schreibt in seine Datenbank, und die
+          Datenbank ist eine Datei.</para>
+      </listitem>
+      <listitem>
+        <para><literal>Password</literal> wird abgelehnt: Der Server kann
+          eine SQLite-Datenbank nicht verschlüsseln.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Eine Verbindungszeichenfolge, die keine Datei nennt, wird
+      ebenfalls abgelehnt, und ebenso der Name <literal>:memory:</literal>
+      und jeder, bei dem hinter <literal>file:</literal> noch etwas steht.
+      In all diesen Fällen bricht der Start mit Status 2 ab, bevor eine
+      Datei angelegt wird.</para>
+    <para>Ein Name, der nicht an der Wurzel beginnt, gilt von dem
+      Verzeichnis aus, in dem der Server gestartet wird. Die Datei wird
+      angelegt, wenn es sie nicht gibt; ihr Verzeichnis muss vorhanden
+      sein. Stimmt mit einer Datei etwas nicht, so zeigt sich das, wenn der
+      Server sie öffnet, und der Start bricht mit Status 3 ab:</para>
+    <screen>Cannot open the SQLite database nowhere/fire.db: unable to open database file (is its directory there, and may the server write in it?)</screen>
+    <para>Ist die Datei keine Datenbank, sondern etwas anderes, so lautet
+      die Meldung <literal>SQLite refused: file is not a
+      database</literal> (SQLite hat abgelehnt: Die Datei ist keine
+      Datenbank). Der Server muss in die Datei schreiben können, und SQLite
+      muss im selben Verzeichnis neben ihr Dateien anlegen können. Ist eines von beidem nicht erlaubt, so
+      meldet der Server <literal>Cannot write the SQLite
+      database</literal> (in die SQLite-Datenbank kann nicht geschrieben
+      werden) mit dem Grund, den SQLite angibt: Er probiert es bei jedem
+      Start aus, indem er eine Tabelle anlegt und das wieder
+      zurücknimmt.</para>
+    <para>Das Beispiel
+      <filename>book/examples/install-databases/sqlite.sh</filename>
+      startet einen Server mit einer neuen Datei, sieht mit
+      <command>sqlite3</command> in die Datei hinein und startet den Server
+      noch einmal:</para>
+    <programlisting language="sh">sqlite3 fire.db "select name, value from fire_meta_dbinfo"
+sqlite3 fire.db "select count(*) from sqlite_master where type = 'table'"
+sqlite3 fire.db "select name from sqlite_master where type = 'table' and (name = 'Flag' or name like 'Flag\_%' escape '\') order by name"</programlisting>
+    <screen>== the first start makes the file and the schema
+Creating database schema...
+Database initialized at version 5.0.0.
+Now listening on: http://localhost:&lt;port&gt;
+== the version the database is at
+version|5.0.0
+== tables, and those of one resource type
+1826
+Flag
+Flag_resource_history
+Flag_search_author
+Flag_search_category
+Flag_search_date
+Flag_search_encounter
+Flag_search_identifier
+Flag_search_patient
+Flag_search_subject
+== a second start with the same file
+Now listening on: http://localhost:&lt;port&gt;</screen>
+    <para><indexterm><primary>Tabellen</primary><secondary>Namen in SQLite</secondary></indexterm>Ein
+      Ressourcentyp hat eine Tabelle, die so heißt wie er selbst, für die
+      Ressourcen in ihrem jetzigen Stand, eine für deren Historie und
+      weitere für seine Suchparameter; die Version ist die einzige Zeile
+      von <literal>fire_meta_dbinfo</literal>. Die Datei mit dem leeren
+      Schema war im Lauf für dieses Buch 27 MB groß.</para>
+    <para>Der Server braucht das Programm <command>sqlite3</command>
+      nicht. Wer damit in die Datei hineinsieht, während der Server läuft,
+      sollte nur lesen.</para>
+  </section>
+
+  <section xml:id="install-databases-postgresql">
+    <title>PostgreSQL</title>
+    <para><indexterm significance="preferred"><primary>PostgreSQL</primary></indexterm><indexterm><primary>Verbindungszeichenfolge</primary><secondary>PostgreSQL</secondary></indexterm>Vorhanden
+      sein müssen ein PostgreSQL-Server, den der Rechner erreicht, und ein
+      Benutzer mit einem Passwort. Die Einstellungen lauten</para>
+    <programlisting language="sh">DatabaseType=PostgreSql
+ConnectionString="Host=localhost;Port=55820;Database=Handbook;Username=postgres;Password=throwaway"</programlisting>
+    <para>Wo das alles zu finden ist, sagt die Verbindungszeichenfolge mit
+      diesen Schlüsselwörtern:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="35*"/>
+        <colspec colwidth="65*"/>
+        <thead>
+          <row>
+            <entry>Schlüsselwort</entry>
+            <entry>Was es angibt</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>Host</literal> oder
+              <literal>Server</literal></entry>
+            <entry>den Rechner, auf dem PostgreSQL läuft. Eine
+              Zeichenfolge, die keinen nennt, wird mit Status 2
+              abgelehnt</entry>
+          </row>
+          <row>
+            <entry><literal>Port</literal></entry>
+            <entry>seinen Port; 5432, wenn die Zeichenfolge keinen nennt.
+              Ein Wert, der keine Portnummer ist, wird mit Status 2
+              abgelehnt</entry>
+          </row>
+          <row>
+            <entry><literal>Database</literal> oder
+              <literal>DB</literal></entry>
+            <entry>die Datenbank</entry>
+          </row>
+          <row>
+            <entry><literal>Username</literal>, <literal>User
+              Id</literal> oder <literal>UID</literal></entry>
+            <entry>den Benutzer</entry>
+          </row>
+          <row>
+            <entry><literal>Password</literal>, <literal>PWD</literal>
+              oder <literal>PSW</literal></entry>
+            <entry>sein Passwort</entry>
+          </row>
+          <row>
+            <entry><literal>SSL Mode</literal></entry>
+            <entry><literal>Disable</literal>,
+              <literal>Allow</literal> oder <literal>Prefer</literal>;
+              jeder andere Wert wird abgelehnt</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para><indexterm><primary>TLS</primary><secondary>zu PostgreSQL</secondary></indexterm><indexterm><primary><literal>SSL Mode</literal></primary></indexterm>Die
+      Sitzung mit PostgreSQL ist nicht verschlüsselt: Der Server beherrscht
+      gegenüber PostgreSQL kein TLS. Eine Verbindungszeichenfolge, die eine
+      verschlüsselte Sitzung verlangt, wird deshalb abgelehnt, mit Status 2
+      und bevor irgendetwas gesendet wird:</para>
+    <screen>The connection string asks for SSL Mode=Require, and this server cannot encrypt its session with PostgreSQL. SSL Mode=Disable takes a session that is not encrypted (Prefer and Allow do, too).</screen>
+    <para>Ebenso werden <literal>VerifyCA</literal> und
+      <literal>VerifyFull</literal> beantwortet, auch <literal>Channel
+      Binding=Require</literal>, <literal>GSS Encryption
+      Mode=Require</literal> und jedes <literal>Require Auth</literal>.
+      <literal>Prefer</literal> und <literal>Allow</literal> überlassen die
+      Wahl den beiden Programmen; der Server nimmt sie an und meldet, was
+      dabei herausgekommen ist. Dasselbe meldet er bei jedem Host, der
+      nicht dieser Rechner ist, was auch immer die Zeichenfolge über
+      Verschlüsselung sagt:</para>
+    <screen>The session with PostgreSQL at localhost is not encrypted: this server has no TLS towards PostgreSQL.</screen>
+    <para>Ein Schlüsselwort, das ein Zertifikat nennt, etwa <literal>Root
+      Certificate</literal>, gehört zu denen, die nicht gelesen werden. Ein
+      PostgreSQL auf einem anderen Rechner ist über ein Netz zu erreichen,
+      dem man vertraut, oder durch einen Tunnel, der auf diesem Rechner
+      endet.</para>
+
+    <section xml:id="install-databases-postgresql-made">
+      <title>Die Datenbank wird angelegt, wenn es sie nicht gibt</title>
+      <para><indexterm><primary>Datenbank</primary><secondary>vom Server angelegt</secondary></indexterm>Bevor
+        der Server sich mit der Datenbank verbindet, die die Zeichenfolge
+        nennt, fragt er als derselbe Benutzer die Datenbank
+        <literal>postgres</literal> desselben PostgreSQL, ob es eine
+        dieses Namens gibt, und legt sie an, wenn es sie nicht gibt. Ein
+        gerade erst installiertes PostgreSQL genügt also, wenn der Benutzer
+        Datenbanken anlegen darf.</para>
+      <para>Für dieses Buch lief ein PostgreSQL 18 in einem Container, und
+        der Server wurde mit einer Datenbank gestartet, die es dort nicht
+        gab:</para>
+      <programlisting language="sh">docker run -d --rm --name fire-postgres -e POSTGRES_PASSWORD=throwaway \
+  -e POSTGRES_DB=Fire -p 127.0.0.1:55820:5432 postgres:18
+
+DatabaseType=PostgreSql \
+ConnectionString="Host=localhost;Port=55820;Database=Handbook;Username=postgres;Password=throwaway" \
+Kestrel__Endpoints__MyHttpEndpoint__Url=http://localhost:5823 \
+ASPNETCORE_WEBROOT=server/wwwroot server/build/fire</programlisting>
+      <screen>Creating database Handbook...
+Creating database schema...
+Database initialized at version 5.0.0.
+Now listening on: http://localhost:5823</screen>
+      <para>Ein Benutzer, der keine Datenbanken anlegen darf, bekommt eine
+        Warnung und danach den Fehler der Verbindung selbst:</para>
+      <screen>Creating database Missing...
+Warning: Could not check/create database: permission denied to create database
+Cannot connect to PostgreSQL at localhost:55820, database Missing: database "Missing" does not exist</screen>
+      <para>Ein solcher Benutzer braucht eine Datenbank, die es schon gibt
+        und die ihm gehört: Mit einer Datenbank, die ein Administrator
+        angelegt hatte (<literal>create database "Owned" owner
+        fire</literal>), konnte derselbe Benutzer den Server starten, und
+        der Server legte das Schema darin an. Dieselben zwei Zeilen, mit
+        einem anderen Grund, erscheinen auch bei einem falschen Passwort
+        und bei einem PostgreSQL, das nicht antwortet: <literal>password
+        authentication failed for user "postgres"</literal> (die Anmeldung
+        mit Passwort ist für den Benutzer „postgres“ gescheitert),
+        <literal>the server cannot be reached</literal> (der Server ist
+        nicht zu erreichen).</para>
+      <para>Bei einer Verbindungszeichenfolge ohne
+        <literal>Database</literal> wird keine Datenbank angelegt: Die
+        Sitzung geht zu der Datenbank, die PostgreSQL diesem Benutzer als
+        Vorgabe gibt, also zu der mit dem Namen des Benutzers, und dort
+        wird das Schema angelegt.</para>
+    </section>
+
+    <section xml:id="install-databases-postgresql-inside">
+      <title>Was danach in der Datenbank ist</title>
+      <para><indexterm><primary>Tabellen</primary><secondary>Namen in PostgreSQL</secondary></indexterm><indexterm><primary><command>psql</command></primary></indexterm>Ein
+        Blick mit <command>psql</command> in die Datenbank, die der Server
+        angelegt hat:</para>
+      <programlisting language="sh">docker exec fire-postgres psql -U postgres -d Handbook \
+  -c "select name, value from fire_meta.dbinfo" \
+  -c "select table_schema, count(*) as tables from information_schema.tables
+      where table_schema in ('public', 'Flag', 'fire_meta') group by 1 order by 1" \
+  -c "select table_schema, table_name from information_schema.tables
+      where table_name = 'Flag' or table_schema = 'Flag' order by 1, 2"</programlisting>
+      <screen>  name   | value
+---------+-------
+ version | 5.0.0
+(1 row)
+
+ table_schema | tables
+--------------+--------
+ Flag         |      8
+ fire_meta    |      1
+ public       |    146
+(3 rows)
+
+ table_schema |    table_name
+--------------+-------------------
+ Flag         | resource_history
+ Flag         | search_author
+ Flag         | search_category
+ Flag         | search_date
+ Flag         | search_encounter
+ Flag         | search_identifier
+ Flag         | search_patient
+ Flag         | search_subject
+ public       | Flag
+(9 rows)</screen>
+      <para>Die Ressourcen in ihrem jetzigen Stand liegen im Schema
+        <literal>public</literal>, je Ressourcentyp in einer Tabelle, die
+        so heißt wie der Typ, mit dessen Großbuchstaben – ein Name, der in
+        SQL in Anführungszeichen geschrieben wird,
+        <literal>"Flag"</literal>. Daneben hat jeder Typ ein Schema, das so
+        heißt wie er, für seine Historie und seine Suchtabellen, und die
+        Version ist die einzige Zeile von
+        <literal>fire_meta.dbinfo</literal>. Das ergibt 148 Schemas und
+        1827 Tabellen; für eine Datenbank, die nur das Schema und sonst
+        nichts enthält, meldete PostgreSQL 78 MB.</para>
+    </section>
+  </section>
+
+  <section xml:id="install-databases-sqlserver">
+    <title>SQL Server</title>
+    <para><indexterm significance="preferred"><primary>SQL Server</primary></indexterm><indexterm><primary>Verbindungszeichenfolge</primary><secondary>SQL Server</secondary></indexterm>Dieser
+      Abschnitt ist aus
+      <filename>packages/fhir/0.1.0/fhir/sqlserver/DatabaseProvider.scaly</filename>
+      gelesen und aus den Werkzeugen, die beide Server mit einem SQL Server
+      laufen lassen; für dieses Buch wurde keine Sitzung mit einem SQL
+      Server eröffnet. Was der Server ablehnt, lehnt er ab, bevor er sich
+      verbindet, und das wurde ausgeführt. Diese Einstellungen übergibt
+      <filename>tools/measure.sh</filename> einem Server für den SQL
+      Server, den das Skript in einem Container gestartet hat:</para>
+    <programlisting language="sh">DatabaseType=SqlServer
+ConnectionString="Server=localhost,51433;Database=Fire;User Id=sa;Password=Throwaway!1;TrustServerCertificate=True"</programlisting>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="42*"/>
+        <colspec colwidth="58*"/>
+        <thead>
+          <row>
+            <entry>Schlüsselwort</entry>
+            <entry>Was es angibt</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>Server</literal>, <literal>Data
+              Source</literal>, <literal>Address</literal>,
+              <literal>Addr</literal> oder <literal>Network
+              Address</literal></entry>
+            <entry>den Rechner und hinter einem Komma den Port; 1433, wenn
+              keiner dasteht. Ein <literal>tcp:</literal> vor dem Namen
+              wird weggelassen. Steht hinter dem Komma etwas, das keine
+              Portnummer ist, so wird es abgelehnt.</entry>
+          </row>
+          <row>
+            <entry><literal>Database</literal> oder <literal>Initial
+              Catalog</literal></entry>
+            <entry>die Datenbank</entry>
+          </row>
+          <row>
+            <entry><literal>User Id</literal>, <literal>UID</literal>
+              oder <literal>User</literal></entry>
+            <entry>den Benutzer</entry>
+          </row>
+          <row>
+            <entry><literal>Password</literal> oder
+              <literal>PWD</literal></entry>
+            <entry>sein Passwort</entry>
+          </row>
+          <row>
+            <entry><literal>Encrypt</literal></entry>
+            <entry><literal>True</literal>, <literal>Yes</literal> oder
+              <literal>Mandatory</literal>, und ebenso ohne das
+              Schlüsselwort: Die Sitzung läuft über TLS.
+              <literal>False</literal>, <literal>No</literal> oder
+              <literal>Optional</literal>: Sie läuft nicht über TLS. Jeder
+              andere Wert, auch <literal>Strict</literal>, wird
+              abgelehnt</entry>
+          </row>
+          <row>
+            <entry><literal>TrustServerCertificate</literal></entry>
+            <entry><literal>True</literal> oder <literal>Yes</literal>:
+              Das Zertifikat wird ungeprüft angenommen. Jeder andere Wert
+              wird abgelehnt, wenn die Sitzung verschlüsselt ist</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Der Server meldet sich mit Benutzer und Passwort an; für die
+      Anmeldung mit einem Windows-Konto gibt es kein Schlüsselwort
+      (<literal>Integrated Security</literal> wird als eines genannt, das
+      nicht gelesen wird, wie jedes andere, das nicht in der Tabelle
+      steht).</para>
+    <para><indexterm><primary>TLS</primary><secondary>zum SQL Server</secondary></indexterm><indexterm><primary>Zertifikat</primary></indexterm>Die
+      Sitzung ist verschlüsselt, wenn die Zeichenfolge nichts anderes sagt,
+      aber der Server überprüft das Zertifikat, das der SQL Server
+      vorzeigt, nie. Eine Zeichenfolge, die diese Überprüfung ausdrücklich
+      verlangt, wird mit Status 2 abgelehnt:
+      <literal>TrustServerCertificate=False</literal> in einer
+      verschlüsselten Sitzung, <literal>Encrypt=Strict</literal>, ein
+      <literal>Host Name In Certificate</literal>, ein <literal>Server
+      Certificate</literal>. Abgelehnt wird auch <literal>Column Encryption
+      Setting=Enabled</literal>, weil der Server keine verschlüsselten
+      Spalten kennt. Eine Zeichenfolge, die nichts über das Zertifikat
+      sagt, wird angenommen, und der Server sagt beim Start, was das
+      bedeutet, in einer Zeile, die mit <literal>Warning: the SQL Server's
+      certificate is not verified</literal> (Warnung: Das Zertifikat des
+      SQL Servers wird nicht überprüft) beginnt. Bei
+      <literal>Encrypt=False</literal> und einem SQL Server auf einem
+      anderen Rechner meldet er, dass die Sitzung nicht verschlüsselt
+      ist.</para>
+    <para>Die Datenbank wird wie bei PostgreSQL angelegt, wenn es sie nicht
+      gibt; der Server fragt dafür die Datenbank
+      <literal>master</literal>. Anders als bei PostgreSQL bricht der Start
+      sofort ab, wenn <literal>master</literal> nicht zu erreichen ist
+      (gemeldet wird <literal>Cannot connect to SQL Server at</literal>,
+      „keine Verbindung zum SQL Server“, und dahinter der Rechner und der
+      Port).</para>
+  </section>
+
+  <section xml:id="install-databases-choosing">
+    <title>Welche der drei</title>
+    <para><indexterm><primary>Datenbank</primary><secondary>Wahl</secondary></indexterm>Der
+      Server tut mit allen dreien dasselbe, und die Werkzeuge des
+      Quellbaums prüfen ihn mit jeder am C#-Server
+      (<envar>FIRE_DATABASE</envar>, <xref linkend="user-measuring"/>).
+      Verschieden ist, was darum herum steht. Für SQLite muss nichts
+      installiert sein, niemand muss es pflegen, und alle
+      Daten einer Installation sind eine einzige Datei; es gibt aber keinen
+      Datenbankserver, den sich mehrere Rechner teilen könnten, und SQLite
+      lässt immer nur einen Schreibvorgang zu. PostgreSQL verwendet der
+      Server, wenn nichts angegeben ist, und mit PostgreSQL wurden die
+      Messwerte des README ermittelt. Der SQL Server ist für alle da, die
+      schon einen haben.</para>
+  </section>
+
+  <section xml:id="install-databases-backup">
+    <title>Wo die Daten liegen und was zu sichern ist</title>
+    <para><indexterm significance="preferred"><primary>Sicherung</primary></indexterm><indexterm><primary>Daten, wo sie liegen</primary></indexterm>Alles,
+      was der Server aufbewahrt, liegt in der Datenbank: die Ressourcen,
+      ihre Historie, die Suchtabellen, die Version. Er schreibt daneben
+      keine eigene Datei, kein Protokoll außer dem, was er ausgibt, und
+      nichts in den Quellbaum, in dem er gebaut wurde. Eine Sicherung der
+      Datenbank ist eine Sicherung der Installation; das Programm und das
+      Web-Verzeichnis lassen sich aus den Quellen wiedergewinnen (<xref
+      linkend="install-building"/>), und die Einstellungen stehen in dem
+      Befehl, der den Server startet.</para>
+    <variablelist>
+      <varlistentry>
+        <term>SQLite</term>
+        <listitem>
+          <para>Die Datei, die die Verbindungszeichenfolge nennt. Ist der
+            Server beendet, so ist eine Kopie der Datei die Sicherung.
+            Während er läuft, erstellt ein Befehl von SQLite selbst eine
+            vollständige Kopie:</para>
+          <programlisting language="sh">sqlite3 fire.db ".backup backup.db"</programlisting>
+          <para>Für dieses Buch wurde der Befehl neben einem laufenden
+            Server ausgeführt; er schrieb eine gleich große Datei, die
+            <literal>pragma integrity_check</literal> mit
+            <literal>ok</literal> beurteilte.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>PostgreSQL</term>
+        <listitem>
+          <para>Die eine Datenbank, die die Verbindungszeichenfolge nennt,
+            mit den Werkzeugen von PostgreSQL. Für dieses Buch wurde von
+            der Datenbank aus dem Abschnitt oben ein Dump geschrieben und
+            unter einem anderen Namen zurückgespielt, und ein Server, der
+            mit der Kopie gestartet wurde, fand die Ressource, die der
+            erste gespeichert hatte:</para>
+          <programlisting language="sh">docker exec fire-postgres pg_dump -U postgres -Fc -d Handbook -f /tmp/handbook.dump
+docker exec fire-postgres psql -U postgres -c 'create database "Restored"'
+docker exec fire-postgres pg_restore -U postgres -d Restored /tmp/handbook.dump</programlisting>
+          <para>Der Server mit <literal>Database=Restored</literal> meldete
+            nur, wo er lauscht: Die Kopie hatte ihr Schema und ihre
+            Version.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SQL Server</term>
+        <listitem>
+          <para>Die eine Datenbank, mit den Anweisungen <literal>BACKUP
+            DATABASE</literal> und <literal>RESTORE DATABASE</literal> des
+            SQL Servers selbst; <filename>tools/upgrade-test.sh</filename>
+            kopiert eine Datenbank auf diese Weise. Für dieses Buch nicht
+            ausgeführt.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Bevor ein neuerer Server mit einer Datenbank gestartet wird, ist
+      eine Sicherung fällig: Ein Start kann das Schema ändern, und ein
+      älterer Server nimmt die Datenbank danach nicht mehr an (<xref
+      linkend="install-updating"/>).</para>
+  </section>
+</chapter>

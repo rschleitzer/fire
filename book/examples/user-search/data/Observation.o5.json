@@ -1,0 +1,5 @@
+{"resourceType":"Observation","id":"o5","status":"final",
+ "code":{"coding":[{"system":"urn:example:codes","code":"mood"}]},
+ "subject":{"reference":"http://example.org/fhir/Patient/p1"},
+ "effectivePeriod":{"start":"2026-03-01","end":"2026-03-07"},
+ "valueCodeableConcept":{"coding":[{"system":"urn:example:answers","code":"good"}],"text":"Fairly good"}}

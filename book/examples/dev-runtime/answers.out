@@ -1,0 +1,76 @@
+== a create: the head, and the body as it is stored
+HTTP/1.1 201 Created
+Date: <time>
+Location: http://localhost:<port>/fire/Patient/<id>/_history/1
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 298
+
+{"resourceType":"Patient","name":[{"family":"O\u0027Brien \u0026 Sons \u003C\u002B\u003E","given":["Zo\u00EB"]}],"extension":[{"url":"http://example.org/x","valueDecimal":1.50}],"id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== the same resource as XML
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: application/fhir+xml
+Content-Length: 447
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Patient xmlns="http://hl7.org/fhir">
+  <name>
+    <family value="O&apos;Brien &amp; Sons &lt;+&gt;"/>
+    <given value="Zoë"/>
+  </name>
+  <extension>
+    <url value="http://example.org/x"/>
+    <valueDecimal value="1.50"/>
+  </extension>
+  <id value="<id>"/>
+  <meta>
+    <versionId value="1"/>
+    <lastUpdated value="<time>"/>
+  </meta>
+</Patient>
+== a handler refuses: an OperationOutcome
+HTTP/1.1 404 Not Found
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 124
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/nope not found"}]}
+== the same, _format decides alone
+<?xml version="1.0" encoding="UTF-8"?>
+<OperationOutcome xmlns="http://hl7.org/fhir">
+  <issue>
+    <severity value="error"/>
+    <code value="not-found"/>
+    <diagnostics value="Patient/nope not found"/>
+  </issue>
+</OperationOutcome>
+== no route: the router answers, without a body
+HTTP/1.1 404 Not Found
+Date: <time>
+Content-Length: 0
+
+== a route, not this method
+HTTP/1.1 405 Method Not Allowed
+Date: <time>
+Allow: GET, HEAD
+Content-Length: 0
+
+== a file of the web root
+HTTP/1.1 200 OK
+Date: <time>
+Content-Type: text/css
+Content-Length: 15153
+
+== a path that leaves it, a name without an ending, a directory
+404
+404
+404

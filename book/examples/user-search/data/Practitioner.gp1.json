@@ -1,0 +1,5 @@
+{"resourceType":"Practitioner","id":"gp1","active":true,
+ "identifier":[{"system":"urn:example:staff","value":"S-1"}],
+ "name":[{"family":"Schmidt","given":["Anna"],"prefix":["Dr."]}],
+ "gender":"female",
+ "qualification":[{"code":{"text":"Physician"},"period":{"start":"1999-10-01"}}]}

@@ -1,0 +1,17 @@
+== GET Patient?_id=p1,p2,nope
+200 application/fhir+json
+{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient?_id=p1,p2,nope"}],"total":2,"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/p2","resource":{"resourceType":"Patient","id":"p2","identifier":[{"system":"urn:mrn","value":"P-2"}],"active":false,"name":[{"family":"Taylor","given":["\u00C9mile"]}],"gender":"male","birthDate":"1985-12-31","deceasedBoolean":true,"generalPractitioner":[{"reference":"Practitioner/gp2"}],"meta":{"versionId":"1","lastUpdated":"<time>"}},"search":{"mode":"match"}},{"fullUrl":"http://localhost:<port>/fire/Patient/p1","resource":{"resourceType":"Patient","id":"p1","identifier":[{"system":"urn:mrn","value":"P-1"}],"active":true,"name":[{"family":"Brown","given":["Emma","Ann"]}],"gender":"female","birthDate":"1990-04-05","generalPractitioner":[{"reference":"Practitioner/gp1"}],"link":[{"other":{"reference":"Patient/p2"},"type":"seealso"}],"meta":{"versionId":"1","lastUpdated":"<time>"}},"search":{"mode":"match"}}]}
+== AS text/html Patient/p1
+200 text/html
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Patient</title>
+== FILE /healthz
+200 text/plain
+healthy
+== PUT Patient?identifier=urn:steps|zz{S}-cu steps/patient-cu.json
+201 application/fhir+json
+{"resourceType":"Patient","identifier":[{"system":"urn:steps","value":"zzs-cu"}],"gender":"other","name":[{"family":"Conditional"}],"id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== and what is compared of it
+{"resourceType":"Patient","identifier":[{"system":"urn:steps","value":"zz?-cu"}],"gender":"other","name":[{"family":"Conditional"}],"id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}

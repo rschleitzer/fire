@@ -1315,7 +1315,7 @@ procedure build_searches(mutable m: ref[Model], search_bundle: JsonValue)
                 if begins_with(one_lower.as_slice(), base_lower.as_slice())
                     parse_path(m, one, base, parameter)
             }
-            if type.equals("composite") and (m.paths.length / 7) as i64 = paths_from and expression.equals(base)
+            if type.equals("composite") and ((m.paths.length / 7) as i64 = paths_from) and expression.equals(base)
             {
                 let parts_from m.parts.length / 9
                 add_part(m, base_lower.as_slice())

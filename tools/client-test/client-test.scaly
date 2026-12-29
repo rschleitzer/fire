@@ -1,7 +1,9 @@
 ; tools/client-test -- the client packages against a running server: every
 ; interaction of fhirclient and the generated search parameters, on
 ; resources of its own. tools/measure.sh client runs it against both
-; servers.
+; servers. Before that, what the client does when an answer does not come,
+; against a server of its own that cuts answers off (on a port the system
+; gives it).
 ;
 ;   client-test PORT [MARK]   the server on 127.0.0.1, its base /fire; MARK
 ;                             sets this run's resources apart
@@ -15,6 +17,220 @@ package fireclient 0.1.0
 use json.Value.JsonValue
 use fhirclient.Client.FhirClient
 use fhirclient.Search.SearchQuery
+
+; How many requests the stand-in server has read.
+shared atomic arrived: u64 0
+; The port of the stand-in that begins to listen late.
+shared atomic late_port: u64 0
+
+function contains(text: Slice[u8], part: Slice[u8]) returns bool
+{
+    var i: size_t 0
+    while i + part.length <= text.length
+    {
+        if text.subslice(i, i + part.length).equals(part)
+            return true
+        i := i + 1
+    }
+    false
+}
+
+; One connection of the stand-in: every request is read (its body ends with
+; the brace that closes the resource; a request without one with its head),
+; counted, and answered by the name in its address:
+;   Cut      half an answer, then the end
+;   Dumb     the end, without a byte
+;   Second   the end without a byte where the connection had a request
+;            before, else an answer
+;   Last     an answer that does not say so, then the end
+; anything else an answer.
+procedure stand_in()
+{
+    var c TcpStream.of_task()
+    var before false
+    var text Array[u8]()
+    repeat
+    {
+        text.clear()
+        var whole false
+        while whole = false
+        {
+            var chunk u8[4096]
+            let got c.read(Slice[u8](4096, &chunk[0]))
+            if got <= 0
+                break
+            text.append(Slice[u8](got as size_t, &chunk[0]))
+            if contains(text.as_slice(), "Content-Length: ")
+                whole := text[text.length - 1] = 125
+            else
+                whole := contains(text.as_slice(), "\r\n\r\n")
+        }
+        if whole = false
+            break
+        scaly_atomic_add_u64(&arrived, 1 as u64)
+        let asked text.as_slice()
+        if contains(asked, "/Cut")
+        {
+            c.write("HTTP/1.1 201 Created\r\nContent-Length: 100\r\n\r\n{\"resourceType\":")
+            break
+        }
+        if contains(asked, "/Dumb") or (before and contains(asked, "/Second"))
+            break
+        c.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+        if contains(asked, "/Last")
+            break
+        before := true
+    }
+    c.close()
+}
+
+; The stand-in that is not there yet: it listens a moment after the start.
+procedure late_stand_in(mutable arg: pointer[void]) returns pointer[void]
+{
+    Scheduler.sleep(60)
+    var l TcpListener.listen(scaly_atomic_load_u64(&late_port) as int)
+    if l.is_open()
+    {
+        let server l.start(&stand_in)
+        Scheduler.sleep(1500)
+        server.stop()
+        server.wait()
+        l.close()
+    }
+    null
+}
+
+; How often the last request arrived at the stand-in; counts anew.
+procedure arrivals() returns int
+{
+    let n scaly_atomic_load_u64(&arrived) as int
+    scaly_atomic_store_u64(&arrived, 0 as u64)
+    n
+}
+
+; What the client does without an answer: a request is sent again only where
+; it cannot have been carried out, or where a second time changes nothing.
+; How many checks passed, or -1.
+procedure unanswered() returns int
+{
+    var l TcpListener.listen(0)
+    if l.is_open() = false
+    {
+        say("client: FAILED -- no port for the stand-in server")
+        return 0 - 1
+    }
+    let at l.port()
+    let server l.start(&stand_in)
+    var c FhirClient()
+    let result unanswered_by(&c, at)
+    c.close()
+    server.stop()
+    server.wait()
+    l.close()
+    result
+}
+
+procedure wrong(mutable c: ref[FhirClient], what: Slice[u8], times: int) returns int
+{
+    var line Array[u8]()
+    line.append(what)
+    line.append("; it arrived ")
+    put_count(&line, times as i64)
+    line.append(" times")
+    failed(c, line.as_slice())
+    0 - 1
+}
+
+procedure unanswered_by(mutable c: ref[FhirClient], at: int) returns int
+{
+    let resource "{\"resourceType\":\"Patient\"}"
+    c.connect("127.0.0.1", at, "/fire")
+
+    ; an answer that is cut off: a create, on a new and on a kept connection
+    var done c.create("Cut", resource)
+    var times arrivals()
+    if done or times <> 1 or c.status() <> 0 or c.body().length <> 0
+        return wrong(c, "a create with half an answer", times)
+    if c.may_have_arrived() = false or c.failure().length = 0
+        return wrong(c, "a create with half an answer: it is not said", times)
+    c.read("Good", "1")
+    arrivals()
+    done := c.create("Cut", resource)
+    times := arrivals()
+    if done or times <> 1 or c.may_have_arrived() = false
+        return wrong(c, "a create with half an answer on a kept connection", times)
+    done := c.read("Cut", "1")
+    times := arrivals()
+    if done or times <> 1 or c.may_have_arrived() = false
+        return wrong(c, "a read with half an answer", times)
+
+    ; no byte of an answer: on a kept connection a read and an update are
+    ; sent again, a create and a patch are not
+    c.read("Good", "1")
+    arrivals()
+    done := c.create("Second", resource)
+    times := arrivals()
+    if done or times <> 1 or c.may_have_arrived() = false
+        return wrong(c, "a create without an answer on a kept connection", times)
+    c.read("Good", "1")
+    arrivals()
+    done := c.patch("Second", "1", resource)
+    times := arrivals()
+    if done or times <> 1 or c.may_have_arrived() = false
+        return wrong(c, "a patch without an answer on a kept connection", times)
+    c.read("Good", "1")
+    arrivals()
+    done := c.read("Second", "1")
+    times := arrivals()
+    if done = false or times <> 2 or c.may_have_arrived() or c.failure().length <> 0
+        return wrong(c, "a read without an answer on a kept connection", times)
+    done := c.update("Second", "1", resource)
+    times := arrivals()
+    if done = false or times <> 2
+        return wrong(c, "an update without an answer on a kept connection", times)
+    c.close()
+    done := c.read("Dumb", "1")
+    times := arrivals()
+    if done or times <> 1 or c.may_have_arrived() = false
+        return wrong(c, "a read without an answer on a new connection", times)
+
+    ; a kept connection the server has closed since: nothing was sent on
+    ; it, and a new one takes any request, a create too
+    c.read("Last", "1")
+    Scheduler.sleep(200)
+    arrivals()
+    done := c.create("Good", resource)
+    times := arrivals()
+    if done = false or times <> 1
+        return wrong(c, "a create after the server closed the kept connection", times)
+    c.read("Last", "1")
+    Scheduler.sleep(200)
+    arrivals()
+    done := c.read("Good", "1")
+    times := arrivals()
+    if done = false or times <> 1
+        return wrong(c, "a read after the server closed the kept connection", times)
+
+    ; nobody listens: not sent, and said so
+    var gone TcpListener.listen(0)
+    let port gone.port()
+    gone.close()
+    c.connect("127.0.0.1", port, "/fire")
+    done := c.create("Good", resource)
+    if done or c.status() <> 0 or c.may_have_arrived() or c.failure().length = 0
+        return wrong(c, "a create where nobody listens", arrivals())
+    ; nobody listens at the first try, somebody at the second
+    scaly_atomic_store_u64(&late_port, port as u64)
+    let late Thread.spawn(&late_stand_in, null)
+    arrivals()
+    done := c.create("Good", resource)
+    times := arrivals()
+    c.close()
+    Thread.join(late)
+    if done = false or times <> 1
+        return wrong(c, "a create where somebody listens at the second try", times)
+    13
+}
 
 ; The number an argument holds.
 function number_of(text: Slice[u8]) returns int
@@ -94,9 +310,9 @@ procedure patient(mutable out: ref[Array[u8]], mark: Slice[u8], family: Slice[u8
     out.append("\"}")
 }
 
-procedure run(mutable c: ref[FhirClient], mark: Slice[u8]) returns int
+procedure run(mutable c: ref[FhirClient], mark: Slice[u8], before: int) returns int
 {
-    var checks 0
+    var checks before
     var body Array[u8]()
     var id Array[u8]()
     var other Array[u8]()
@@ -140,9 +356,15 @@ procedure run(mutable c: ref[FhirClient], mark: Slice[u8]) returns int
         return failed(c, "update with an old version is not 409")
     if c.diagnostics().length = 0
         return failed(c, "a refusal without diagnostics")
+    let refusal c.diagnostics()
+    text.clear()
+    text.append(refusal)
+    c.read("Patient", id.as_slice())
+    if refusal.equals(text.as_slice()) = false
+        return failed(c, "the diagnostics changed with the next request")
     if c.update("Patient", id.as_slice(), body.as_slice()) = false or c.version().equals("3") = false
         return failed(c, "update")
-    checks := checks + 4
+    checks := checks + 5
 
     ; patch
     if c.patch("Patient", id.as_slice(), "[{\"op\":\"replace\",\"path\":\"/gender\",\"value\":\"other\"}]") = false
@@ -348,9 +570,12 @@ procedure main(argc: int, argv: pointer[pointer[const_char]]) returns int
     var mark String("m")
     if argc > 2
         mark := String(*(argv + 2))
+    let before unanswered()
+    if before < 0
+        return 1
     var c FhirClient()
     c.connect("127.0.0.1", number_of(port.as_slice()), "/fire")
-    let result run(&c, mark.as_slice())
+    let result run(&c, mark.as_slice(), before)
     c.close()
     result
 }

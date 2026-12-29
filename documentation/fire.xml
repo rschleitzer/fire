@@ -333,6 +333,9 @@
 
                     </variablelist>
 
+                    <para>What was there before is replaced only when the whole run has succeeded: a run that
+                    fails says why, ends with a status other than 0 and changes nothing.</para>
+
                     <para>The stylesheet is <filename>codegen/scaly.dsl</filename>. The parts that do not depend
                     on the language of the server (the names, the schema, the scripts, the pages) are the files
                     of <filename>upstream/codegen</filename>, included and not copied.</para>
@@ -351,7 +354,7 @@
                     <para><command>tools/generate.sh</command></para></listitem>
 
                     <listitem><para>Build, from the root of the repository:</para>
-                    <para><command>scaly build server/fire.scaly -o server/build/fire</command></para></listitem>
+                    <para><command>mkdir -p server/build &amp;&amp; scaly build server/fire.scaly -o server/build/fire</command></para></listitem>
 
                     <listitem><para>Run, with the <link linkend="configuring">settings</link> in the environment:</para>
                     <para><command>DatabaseType=Sqlite ConnectionString="Data Source=fire.db" ASPNETCORE_WEBROOT=server/wwwroot server/build/fire</command></para></listitem>
@@ -363,7 +366,8 @@
 
                 <sect2 xml:id="testing"><title>Testing</title>
 
-                    <para>The tests put the Scaly server beside the C# server. They start their own database: a
+                    <para>Most tests put the Scaly server beside the C# server; <literal>checks</literal> and the
+                    test of the pages need no C# server. They start their own database: a
                     container for PostgreSQL and SQL Server, a file for SQLite. <parameter>FIRE_DATABASE</parameter>
                     chooses it (<literal>postgresql</literal>, <literal>sqlite</literal>, <literal>sqlserver</literal>).</para>
 
@@ -380,7 +384,20 @@
                             <filename>tools/turns/steps.txt</filename>; a new piece of behaviour gets its lines
                             there.</para></listitem></varlistentry>
 
-                        <varlistentry><term><command>tools/variant-test.sh</command>, <command>tools/upgrade-test.sh</command></term>
+                        <varlistentry><term><command>tools/measure.sh checks</command></term>
+                            <listitem><para>What the Scaly server must hold whatever the other one does: a request
+                            that is refused, a start that fails, a process that goes on. The checks are the scripts
+                            of <filename>tools/checks</filename>, each with a server and a database of its own; names
+                            behind <literal>checks</literal> choose among them. They run on SQLite unless
+                            <parameter>FIRE_DATABASE</parameter> says <literal>postgresql</literal>; there are none for
+                            SQL Server. <command>tools/checks/run.sh</command> runs them against the server that was
+                            built.</para></listitem></varlistentry>
+
+                        <varlistentry><term><command>tools/pages-test.sh</command></term>
+                            <listitem><para>Runs the scripts of the HTML pages under node, without a server or a
+                            browser, on resources whose values try to be markup.</para></listitem></varlistentry>
+
+                        <varlistentry><term><command>tools/variant-test.sh nohistory</command>, <command>tools/upgrade-test.sh</command></term>
                             <listitem><para>The same comparison for a changed model: resources without history,
                             and a database lifted by upgrade steps.</para></listitem></varlistentry>
 
@@ -440,7 +457,7 @@
                 installed beside it. It has been built and tested on macOS on ARM; Scaly also builds for Linux
                 and for Intel processors. It has not been run on Windows.</para>
 
-                <para>The libraries it loads are OpenSSL (for a connection to the database inside TLS) and
+                <para>The libraries it loads are OpenSSL (for a session with SQL Server inside TLS) and
                 SQLite.</para>
 
             </sect1>
@@ -452,8 +469,15 @@
 
                 <sect2 xml:id="postgresql"><title>PostgreSQL</title>
 
-                    <para>The first choice, and the one with the most experience behind it. The database named
-                    in the connection string must exist; the server creates everything inside it.</para>
+                    <para>The first choice, and the one with the most experience behind it. The server creates
+                    the database named in the connection string if it is not there and the user may create
+                    one, and everything inside it.</para>
+
+                    <para>The session with PostgreSQL is not encrypted. A connection string that asks for
+                    encryption (<literal>SSL Mode=Require</literal>, <literal>VerifyCA</literal> or
+                    <literal>VerifyFull</literal>) is refused at the start; <literal>Prefer</literal> and
+                    <literal>Allow</literal> are taken, and the server says at its start that the session is
+                    not encrypted.</para>
 
                 </sect2>
 
@@ -461,14 +485,19 @@
 
                     <para>The server logs in with a user and a password; Windows authentication is not
                     supported. It creates the database if it is not there. The session is encrypted unless the
-                    connection string says <literal>Encrypt=False</literal>, but the server's certificate is
-                    not verified.</para>
+                    connection string says <literal>Encrypt=False</literal>, but the certificate of
+                    the SQL Server is not verified. A connection string that asks for that
+                    (<literal>TrustServerCertificate=False</literal>, <literal>Encrypt=Strict</literal>,
+                    <literal>HostNameInCertificate</literal>, <literal>ServerCertificate</literal>) is refused at
+                    the start.</para>
 
                 </sect2>
 
                 <sect2 xml:id="sqlite"><title>SQLite</title>
 
-                    <para>A file, and no database server: for development, tests and small installations. Only
+                    <para>A file, and no database server: for development, tests and small installations. The
+                    server creates the file if it is not there; its directory must be there, and the server
+                    must be able to write the file. Only
                     one write happens at a time. Searching without regard to case knows the letters of
                     ASCII only for what is stored: a stored upper-case umlaut is not found.</para>
 
@@ -482,7 +511,9 @@
                 authenticate anyone, the <link linkend="schemas">administrative routes</link> included. It is meant to
                 stand behind a proxy that terminates TLS and decides who may ask.</para>
 
-                <para>A request's body may be 16 MB at most.</para>
+                <para>A request's body may be 16 MB at most; a larger one is refused with 413. A client that
+                sends <literal>Expect: 100-continue</literal> gets the server's word before it sends the body:
+                <literal>100 Continue</literal>, or the refusal.</para>
 
             </sect1>
 
@@ -496,10 +527,13 @@
             <sect1 xml:id="running"><title>Running</title>
 
                 <para>Start the executable in the directory that holds <filename>wwwroot</filename>, or name the
-                web root with <parameter>ASPNETCORE_WEBROOT</parameter>. At its start the server reaches the
-                database, creates or <link linkend="schemas">lifts the schema</link>, and then listens. It ends
-                with a status other than 0 when the database type is unknown (2), the database cannot be
-                reached or prepared (3), or the port cannot be listened on (4).</para>
+                web root with <parameter>ASPNETCORE_WEBROOT</parameter>. At its start the server looks at its
+                settings and at the port, reaches the database, creates or
+                <link linkend="schemas">lifts the schema</link>, and then listens. It says why and ends with a
+                status other than 0 when it cannot do what a <link linkend="configuring">setting</link> asks (2),
+                the database cannot be reached, written or prepared, or is of a newer version than the server
+                (3), or the port cannot be listened on (4). With status 2 or 4 the database has not been
+                touched.</para>
 
                 <para><literal>/healthz</literal> says that the process is up, <literal>/readyz</literal> that
                 the database answers.</para>
@@ -513,7 +547,10 @@
             <sect1 xml:id="replacing"><title>In Place of the C# Server</title>
 
                 <para>The settings have the names the C# server reads them by, so the same environment starts
-                either. The database needs no conversion in either direction. The C# server reads
+                either, unless it asks for what the Scaly server does not do: an
+                <link linkend="postgresql">encrypted session with PostgreSQL</link>, a
+                <link linkend="mssqlserver">verified certificate of SQL Server</link>, an endpoint with
+                <literal>https</literal>. That is refused at the start. The database needs no conversion in either direction. The C# server reads
                 <filename>appsettings.json</filename> as well; the Scaly server reads the environment
                 alone.</para>
 
@@ -528,19 +565,29 @@
                     <varlistentry>
                         <term><parameter>DatabaseType</parameter></term>
                             <listitem><para><literal>PostgreSql</literal> (the default), <literal>SqlServer</literal>
-                            or <literal>Sqlite</literal>.</para></listitem></varlistentry>
+                            or <literal>Sqlite</literal>. Any other value is refused at the start.</para></listitem></varlistentry>
 
                     <varlistentry>
                         <term><parameter>ConnectionString</parameter></term>
                             <listitem><para>In the form the .NET drivers read, the keywords without regard to
                             case. PostgreSQL: <literal>Host=localhost;Port=5432;Database=Fire;Username=postgres;Password=…</literal>.
                             SQL Server: <literal>Server=localhost,1433;Database=Fire;User Id=sa;Password=…;TrustServerCertificate=True</literal>.
-                            SQLite: <literal>Data Source=fire.db</literal>.</para></listitem></varlistentry>
+                            SQLite: <literal>Data Source=fire.db</literal>.</para>
+                            <para>It must be set for SQL Server and SQLite; the default,
+                            <literal>Host=localhost;Database=Fire;Username=postgres</literal>, is for PostgreSQL. A
+                            value that holds a semicolon stands in quotes. A keyword the server does not read is
+                            named at the start and has no effect; one that asks for what the server cannot do is
+                            refused: for PostgreSQL and SQL Server see <link linkend="database">Database</link>, for
+                            SQLite a <literal>Password</literal>, a <literal>Mode</literal> other than
+                            <literal>ReadWriteCreate</literal> and <literal>ReadWrite</literal>, and a database in
+                            memory.</para></listitem></varlistentry>
 
                     <varlistentry>
                         <term><parameter>Kestrel__Endpoints__MyHttpEndpoint__Url</parameter></term>
-                            <listitem><para>The address to listen on; its port is used. The default is
-                            5080.</para></listitem></varlistentry>
+                            <listitem><para>The address to listen on, as <literal>http://localhost:5080</literal>,
+                            which is the default. Its port is used; the server listens on the loopback address
+                            whatever host it names. An address with <literal>https</literal> or without a port is
+                            refused at the start.</para></listitem></varlistentry>
 
                     <varlistentry>
                         <term><parameter>ASPNETCORE_WEBROOT</parameter></term>
@@ -581,7 +628,9 @@
                 <para>On a database of an earlier version of the model it carries out the model's upgrade
                 steps, each in a transaction of its own: the step's SQL, the search tables it adds filled from
                 the stored resources, and then the new version. A step that needs a program of its own (a data
-                migration) is not supported; the server names it and does not start.</para>
+                migration) is not supported; the server names it and does not start. Neither does it when a
+                step fails, which leaves the database at the version before that step, when it does not know
+                a step's action, or when the steps' versions do not rise up to the model's own.</para>
 
                 <para>The routes of this section are not protected by the server; see
                 <link linkend="surroundings">In Front of the Server</link>.</para>
@@ -599,6 +648,7 @@
 
                     <para>To create the table of a search parameter and fill it from all stored resources:</para>
                     <para><literal>GET /admin/createsearch/{Resource}/{parameter}</literal></para>
+                    <para>A table that has rows already is left as it is, and the answer is 409.</para>
 
                     <para>To drop it:</para>
                     <para><literal>GET /admin/dropsearch/{Resource}/{parameter}</literal></para>
@@ -619,7 +669,9 @@
                     <para>For a resource with history, the current version can be taken back. The version before
                     it is the current one again, as if the last write had not happened:</para>
                     <para><literal>POST /fire/{Resource}/{id}/_rollback/{vid}</literal></para>
-                    <para><literal>{vid}</literal> is the version to take back, which must be the current one.</para>
+                    <para><literal>{vid}</literal> is the version to take back, which must be the current one;
+                    any other is answered with 404. The only version of a resource cannot be taken back: the
+                    answer is 409, and nothing is changed.</para>
 
                 </sect2>
 
@@ -646,6 +698,10 @@
                     schema. To load them again:</para>
                     <para><literal>GET /admin/seed</literal></para>
 
+                    <para>What does not go in is said in the server's output: a file that cannot be read or is
+                    no Bundle, how many resources of a file were refused, and at the end the count of all. The
+                    answer of <literal>/admin/seed</literal> does not tell it.</para>
+
                     <para>To remove everything of a type and load its seed data anew:</para>
                     <para><literal>GET /admin/{ReseedSecret}/reseed/{Resource}</literal></para>
 
@@ -669,7 +725,7 @@
 
                         <listitem><para>delete selected resources, or all that match the search,</para></listitem>
 
-                        <listitem><para>download the result as a JSON bundle,</para></listitem>
+                        <listitem><para>download the page as a Bundle in JSON or XML,</para></listitem>
 
                         <listitem><para>go through the pages of the result,</para>
                         <para>and</para></listitem>
@@ -677,6 +733,11 @@
                         <listitem><para>go to a <link linkend="resourcepage">resource</link> by its link.</para></listitem>
 
                     </itemizedlist>
+
+                    <para><command>Delete all</command> is a <link linkend="rest">conditional delete</link> with the
+                    search of the page: it deletes every match, not only the rows shown. On a page without a
+                    condition, such as the one above, the server refuses it. What the server refuses is shown
+                    at the top of the page.</para>
 
                 </sect2>
 
@@ -702,6 +763,10 @@
                     current resource, with a link for each of its reference search parameters. A link searches
                     for the resources of that type which refer to the current one.</para>
 
+                    <para>The values of a resource are shown as text, whatever they hold. Its narrative, which
+                    is markup, stands in a frame of its own that runs no script and loads no picture but those
+                    it holds itself and those the server has as a Binary.</para>
+
                 </sect2>
 
             </sect1>
@@ -725,11 +790,15 @@
 
                 </orderedlist>
 
+                <para>If the resource has been changed since the page was opened, the page asks whether to save
+                over the newer version. If the server refuses the resource, the page shows why and
+                stays.</para>
+
                 <para>To create a resource, click <command>New</command>, enter its data and click
                 <command>Save</command>.</para>
 
                 <para>To take back the current version of a resource, click <command>Rollback</command> and
-                confirm.</para>
+                confirm. The only version of a resource <link linkend="rollback">cannot be taken back</link>.</para>
 
             </sect1>
 
@@ -762,22 +831,28 @@
                             <listitem><para>Read of a version.</para></listitem></varlistentry>
 
                         <varlistentry><term><literal>POST /fire/{Resource}</literal></term>
-                            <listitem><para>Create. With <literal>If-None-Exist</literal> only when the search it
-                            holds finds nothing.</para></listitem></varlistentry>
+                            <listitem><para>Create. With <literal>If-None-Exist</literal> only when the
+                            conditions it holds find nothing: one match is the answer, with 200, and several
+                            answer 412.</para></listitem></varlistentry>
 
                         <varlistentry><term><literal>PUT /fire/{Resource}/{id}</literal></term>
                             <listitem><para>Update, or create under the given id. With
-                            <literal>If-Match</literal> only when the version is the one named.</para></listitem></varlistentry>
+                            <literal>If-Match</literal> only when the version is the one named: another version
+                            answers 409, and an id that is not there 412.</para></listitem></varlistentry>
 
                         <varlistentry><term><literal>PUT /fire/{Resource}?{search}</literal></term>
-                            <listitem><para>Conditional update.</para></listitem></varlistentry>
+                            <listitem><para>Conditional update. One match is replaced, without a match the resource
+                            is created, and several answer 412. An id in the resource must be that of the
+                            match.</para></listitem></varlistentry>
 
                         <varlistentry><term><literal>PATCH /fire/{Resource}/{id}</literal></term>
                             <listitem><para>A change by
-                            <olink targetdoc="https://datatracker.ietf.org/doc/html/rfc6902">JSON Patch</olink>.</para></listitem></varlistentry>
+                            <olink targetdoc="https://datatracker.ietf.org/doc/html/rfc6902">JSON Patch</olink>. It
+                            cannot change the resource's type.</para></listitem></varlistentry>
 
                         <varlistentry><term><literal>DELETE /fire/{Resource}/{id}</literal>, <literal>DELETE /fire/{Resource}?{search}</literal></term>
-                            <listitem><para>Delete, and conditional delete.</para></listitem></varlistentry>
+                            <listitem><para>Delete, and conditional delete, which deletes every match: the
+                            CapabilityStatement says <literal>multiple</literal>.</para></listitem></varlistentry>
 
                         <varlistentry><term><literal>GET /fire/{Resource}/{id}/_history</literal>, <literal>/fire/{Resource}/_history</literal>, <literal>/fire/_history</literal></term>
                             <listitem><para>The history of a resource, of a type and of everything.</para></listitem></varlistentry>
@@ -786,9 +861,22 @@
                             <listitem><para><link linkend="querying">Search</link>.</para></listitem></varlistentry>
 
                         <varlistentry><term><literal>POST /fire</literal></term>
-                            <listitem><para>A Bundle of type batch or transaction.</para></listitem></varlistentry>
+                            <listitem><para>A Bundle of type batch or transaction. An entry's address is a type or a
+                            type and an id; one with more, such as a version, is refused. The resource of a PUT entry must
+                            be of the type its address names and, where it has an id, have that id. Of the
+                            conditional interactions an entry can be a create, by its
+                            <literal>ifNoneExist</literal>.</para></listitem></varlistentry>
 
                     </variablelist>
+
+                    <para>The conditions of a conditional interaction are those of a
+                    <link linkend="querying">search</link>, chains, reverse chains and composites included, but none
+                    is passed over. An empty value, an unknown parameter or modifier, a value that cannot be
+                    read, <literal>:not</literal> with several values: the answer is 400, and nothing is written.
+                    Parameters that only shape a result (<parameter>_count</parameter>,
+                    <parameter>_sort</parameter>, <parameter>_include</parameter>, <parameter>_format</parameter>
+                    and the like) are no conditions, and without a condition the answer is 400 as well. A
+                    reverse chain counts only references that name the type searched.</para>
 
                     <para>A write answers with the resource; the <literal>Prefer</literal> header
                     (<literal>return=minimal</literal>, <literal>return=OperationOutcome</literal>) changes
@@ -797,7 +885,11 @@
                     <literal>X-Provenance</literal> header stores a Provenance for the write.</para>
 
                     <para>A read of a Binary answers its bytes under their own content type unless the request
-                    asks for FHIR.</para>
+                    asks for FHIR. A stored content type that cannot stand in a header is answered as
+                    <literal>application/octet-stream</literal>. These answers, and those in XML, carry
+                    <literal>Content-Security-Policy: sandbox</literal> and
+                    <literal>X-Content-Type-Options: nosniff</literal>: a browser shows a stored document, but
+                    runs no script in it.</para>
 
                 </sect2>
 
@@ -833,14 +925,8 @@
                         extension and the <literal>id</literal> of an element are written as child elements. Use
                         JSON to exchange data.</para></listitem>
 
-                        <listitem><para>In the HTML form, a <literal>--&gt;</literal> inside the data is shown
-                        as <literal>-/-&gt;</literal>.</para></listitem>
-
                         <listitem><para>The <parameter>_since</parameter> parameter of a history is not
                         looked at.</para></listitem>
-
-                        <listitem><para>The addresses in the history of everything
-                        (<literal>/fire/_history</literal>) begin with <literal>/fhir</literal>.</para></listitem>
 
                         <listitem><para>There are no subscriptions, no terminology services and no
                         authentication.</para></listitem>
@@ -885,7 +971,8 @@
 
                         <listitem><para><parameter>_sort</parameter>, <parameter>_count</parameter> and
                         <parameter>_offset</parameter> for paging, <parameter>_total</parameter>,
-                        <parameter>_summary</parameter> and <parameter>_elements</parameter>.</para></listitem>
+                        <parameter>_summary</parameter> and <parameter>_elements</parameter>, and
+                        <link linkend="formats"><parameter>_format</parameter></link>.</para></listitem>
 
                     </itemizedlist>
 
@@ -902,9 +989,11 @@
                         passed over. That includes <parameter>_text</parameter>, <parameter>_content</parameter>
                         and <parameter>_filter</parameter>, which are not implemented.</para></listitem>
 
-                        <listitem><para><parameter>_format</parameter> in the query of a search is refused the
-                        same way. Ask for XML or HTML of a search with the <literal>Accept</literal>
-                        header.</para></listitem>
+                        <listitem><para>A search passes over a condition with an empty value and an unknown
+                        modifier, and by a date that is none it finds whatever has that date at all
+                        (<parameter>_lastUpdated</parameter> refuses it): it finds more than was asked for. The
+                        <link linkend="rest">conditional interactions</link> refuse all of
+                        them.</para></listitem>
 
                         <listitem><para>The search parameter <literal>phonetic</literal> does no phonetic
                         matching. It is answered exactly like <literal>name</literal>: a search for
@@ -968,8 +1057,10 @@
                 <sect2 xml:id="importing"><title>Importing</title>
 
                     <para><literal>PUT /fire/{Resource}/_history/{id}</literal> stores a resource under the given
-                    id without the checks of an update: it is not validated and no version is asked for. It is
-                    meant for moving data in from another system.</para>
+                    id, as its first version or its next one. Its content is not validated and no version is
+                    asked for. It must be of the type the address names and, where it has an id, have that id,
+                    and the id must be one an update takes; anything else is answered with 400. The answer to
+                    an import is empty. It is meant for moving data in from another system.</para>
 
                 </sect2>
 
@@ -1003,6 +1094,15 @@ if c.read("Patient", "p1")
                 <literal>body()</literal>, <literal>field(name)</literal> (a header), <literal>version()</literal>
                 (from the ETag) and <literal>diagnostics()</literal> (of an OperationOutcome) are those of the
                 last answer.</para>
+
+                <para>Without an answer <literal>status()</literal> is 0, <literal>failure()</literal> says what
+                happened, and <literal>may_have_arrived()</literal> whether the server may have carried the
+                request out all the same. A request is sent again by itself, once, only where that does no
+                harm: any request whose connection could not be opened, for nothing of it was sent, and a
+                <literal>GET</literal>, a <literal>PUT</literal> or a <literal>DELETE</literal> when a connection
+                that served earlier requests ends without a byte of an answer. A
+                <literal>POST</literal> or a <literal>PATCH</literal> that was sent is never sent again: a
+                create would create twice.</para>
 
                 <variablelist>
 

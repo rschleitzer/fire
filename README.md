@@ -62,18 +62,23 @@ cent; compare within a row.
 model/fhir.xml          HL7's definitions as one XML model (tools/fhir-to-xml)
 codegen/                the generator, DSSSL, run by dazzle
 packages/fhir/          the runtime: a Scaly package, written by hand, that
-                        knows no resource type
+                        serves the model it is handed
 server/                 GENERATED: the program, the model as records, the SQL
                         of the schema, the web root with pages and scripts
 packages/fhirclient/    a client for Scaly programs
 documentation/          the server's documentation (DocBook)
+book/                   the handbooks (DocBook): Installation, User's Guide,
+                        Developer's Guide
 tools/                  generating, measuring, the converter
 upstream/               the C# side: its generator and what builds its server
 ```
 
-The generator writes no code that knows a resource: it writes the model as
-data, and the runtime serves whatever model it is handed. Nothing generated
-is kept in git.
+The generator writes no server code that knows a resource: it writes the
+model as data, and the runtime serves whatever model it is handed, naming
+only the types the protocol itself is about (Binary, Bundle,
+OperationOutcome, Provenance, SearchParameter). For the client it writes a
+function for each search parameter, for the web root a page and a script for
+each resource. Nothing generated is kept in git.
 
 ## Building and running
 
@@ -82,6 +87,7 @@ and [dazzle](https://github.com/rschleitzer/dazzle), the DSSSL processor.
 
 ```bash
 tools/generate.sh
+mkdir -p server/build
 scaly build server/fire.scaly -o server/build/fire
 
 DatabaseType=Sqlite ConnectionString="Data Source=fire.db" \
@@ -109,15 +115,22 @@ for the C# server and, for the first, a checkout of
 | | |
 |---|---|
 | `tools/measure.sh both` | pyrtest, 259 black-box tests over HTTP, against each server |
-| `tools/measure.sh turns` | the servers take turns on ONE database: more than 400 requests and 239 writing steps must be answered alike (status, content type, body), and every row either writes must be the same |
+| `tools/measure.sh turns` | the servers take turns on ONE database: more than 460 requests and 319 writing steps must be answered alike (status, content type, body), and every row either writes must be the same |
 | `tools/measure.sh client` | the client's test against each server, and each server's orderly end on SIGTERM |
-| `tools/variant-test.sh`, `tools/upgrade-test.sh` | the same comparison for a changed model, and for a database lifted by upgrade steps |
+| `tools/measure.sh checks` | `tools/checks/`: what the Scaly server alone must hold |
+| `tools/variant-test.sh nohistory`, `tools/upgrade-test.sh` | the same comparison for a changed model, and for a database lifted by upgrade steps |
 | `tools/throughput.sh` | the table above |
 
 Passing pyrtest does not mean answering alike — the turns found differences
 the suite had not —, and where the C# server does something it should not,
 the Scaly server does the same as long as an answer or a stored row would
 differ otherwise. The documentation lists what a user can see of that.
+
+What the Scaly server must hold whatever the other one does — a request that
+is refused, a start that fails, a process that goes on — is checked by the
+scripts of `tools/checks/`. They need no C# server and run on SQLite, or on
+PostgreSQL with `FIRE_DATABASE=postgresql`. `tools/pages-test.sh` runs the
+scripts of the generated pages under node, on values that try to be markup.
 
 ## upstream/
 
@@ -134,11 +147,11 @@ here and nowhere else.
 - `documentation/` — the server's documentation in DocBook; the generator
   writes its pages into the server's `wwwroot`.
 - `test/`, `fire.sln`, `Dockerfile`, `docker_build` — the test
-  project and what builds and ships the server.
+  project and what builds the server and an image of it.
 
 `upstream/fire.sh` runs all of it: it fetches the definitions, writes
-`fhir.xml`, and generates `server/`, `model/` and `client/` — 322 files,
-none of them kept in git (`upstream/.gitignore`). The directories are made
+`fhir.xml`, and generates `server/`, `model/` and `client/` — some fifteen
+hundred files, none of them kept in git (`upstream/.gitignore`). The directories are made
 by the generator's directory flow objects; `dotnet build fire.sln` builds
 what it wrote. It needs dotnet 10 and dazzle (`DAZZLE` names one that is not
 on the PATH).
@@ -147,11 +160,14 @@ Licence of `upstream/`: MIT, `upstream/LICENSE`.
 
 ## model/
 
-The input both generators read: `fhir.xml`, made of HL7's FHIR R5
+The input of the Scaly server's generator: `fhir.xml`, made of HL7's FHIR R5
 definitions by `tools/fhir-to-xml`, with the DTD it is valid against. It is
 held fast, so a build needs neither the definitions nor a converter;
 `tools/pin-model.sh` makes it anew, and `tools/pin-model.sh --check` says
-whether the converter still writes it byte for byte.
+whether the converter still writes it byte for byte. `upstream/fire.sh` does
+not read it but the `fhir.xml` it has just converted itself;
+`tools/variant-test.sh` and `tools/upgrade-test.sh` hand both generators one
+model made of it.
 
 `tools/fhir-to-xml` is upstream's converter (`upstream/tools/fhir-to-xml`,
 C#) ported to Scaly, routine for routine; both write the same file.
@@ -168,6 +184,41 @@ A client of the server for Scaly programs: the requests of the RESTful API
 and searches built of typed criteria. The search parameters of the model's
 resources are generated beside it (`packages/fireclient`, not in git).
 `tools/measure.sh client` runs its test against both servers.
+
+## book/
+
+The fire Book: one DocBook document, a set of three books
+(`book/fire-book.xml`), every chapter a file under `book/chapters/`; and
+the same three in German (`book/fire-book.de.xml`, `book/chapters/de/`).
+
+- **Installation** -- what fire needs, generating and building the server,
+  the first start, every setting it reads, the three databases, a newer
+  fire on an older database.
+- **User's Guide** -- asking the server over HTTP (the interactions,
+  search, bundles) and running one (its pages, the databases, loading
+  data, the client, measuring).
+- **Developer's Guide** -- how fire is made, for whoever changes it: the
+  model, the generator, upstream, the runtime, the client, and what must
+  hold in each, a rule a section with an ID of its own.
+
+They are set by dazzle with the outfit for DocBook of
+[dazy](https://github.com/rschleitzer/dazy), a copy of which the books
+name beside themselves (`book/docbook/`, not in git):
+
+```bash
+python3 <a dazy checkout>/docbook/outfit.py book/docbook
+DAZZLE=<the program dazzle> book/tools/set.sh pdf <out-dir>
+DAZZLE=<the program dazzle> book/tools/set.sh html <out-dir>
+DAZZLE=<the program dazzle> book/tools/set.sh pdf <out-dir> de
+```
+
+`pdf` writes `fire-install.pdf`, `fire-user.pdf` and `fire-developer.pdf`;
+`html` writes the pages of all three into one directory, each named after
+the ID of its element; with `de` behind the directory either sets the German
+books, into `<out-dir>/de/`. `python3 book/tools/build.py --check` holds the
+books without an engine, and `book/examples/run.sh` runs the commands they
+show against a server that was built and compares what it answers.
+`book/README.md` says the rest.
 
 ## Licence
 

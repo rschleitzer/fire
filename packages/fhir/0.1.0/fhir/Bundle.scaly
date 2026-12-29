@@ -98,6 +98,31 @@ procedure put_entry(scope: u64, type: Slice[u8], id: Slice[u8], has_id: bool, re
         return error_entry(e, "400", "Missing resource")
     if has_id = false
         return error_entry(e, "400", "PUT requires resource ID in URL")
+    if valid_id(id) = false
+        return error_entry(e, "400", "Invalid resource ID format")
+    ; the resource is the one the address names: its type, and its id
+    ; where it says one
+    if resource.get("resourceType").is_text() = false
+        return error_entry(e, "400", "Missing resourceType")
+    if resource.get("resourceType").text().equals(type) = false
+    {
+        var message Array[u8]()
+        put_bytes(&message, "Resource type mismatch: expected ")
+        put_bytes(&message, type)
+        put_bytes(&message, ", got ")
+        put_bytes(&message, resource.get("resourceType").text())
+        return error_entry(e, "400", message.as_slice())
+    }
+    if resource.get("id").is_text() and resource.get("id").text().equals(id) = false
+    {
+        var message Array[u8]()
+        put_bytes(&message, "Resource ID in body (")
+        put_bytes(&message, resource.get("id").text())
+        put_bytes(&message, ") does not match URL ID (")
+        put_bytes(&message, id)
+        put_bytes(&message, ")")
+        return error_entry(e, "400", message.as_slice())
+    }
     if known_type(type) = false
         return unknown_type_entry(e, type)
     var outcome Array[u8]()
@@ -156,6 +181,15 @@ procedure process_entry(scope: u64, entry: JsonValue, base: Slice[u8], mutable e
         while end < path.length and path[end] <> 47
             end := end + 1
         id := path.subslice(slash + 1, end)
+        ; an entry names a type or a resource: with more behind the id
+        ; (Patient/p1/_history/1) it would be done to the resource itself
+        if end < path.length
+        {
+            var message Array[u8]()
+            put_bytes(&message, "Invalid request URL: ")
+            put_bytes(&message, path)
+            return error_entry(e, "400", message.as_slice())
+        }
     }
     let resource entry.get("resource")
 
@@ -179,6 +213,9 @@ procedure process_entry(scope: u64, entry: JsonValue, base: Slice[u8], mutable e
         var outcome Array[u8]()
         if acceptable(type, resource, &outcome) = false
             return answer_entry(e, "400", "", outcome.as_slice())
+        ; (an ifNoneExist that is no string holds no criteria)
+        if request.get("ifNoneExist").is_null() = false and request.get("ifNoneExist").is_text() = false
+            return error_entry(e, "400", "Conditional create requires search parameters")
         if request.get("ifNoneExist").is_text()
         {
             var text Array[u8]()
@@ -190,7 +227,7 @@ procedure process_entry(scope: u64, entry: JsonValue, base: Slice[u8], mutable e
             var found Array[u8]()
             var rows Array[i64]()
             var problem Array[u8]()
-            let matches resource_search(scope, type, text.as_slice(), cells.as_slice(), 2, 0, &found, &rows, &problem)
+            let matches conditional_matches(scope, type, text.as_slice(), cells.as_slice(), 2, "Conditional create", &found, &rows, &problem)
             if matches.status = REFUSED
                 return error_entry(e, "400", problem.as_slice())
             if matches.status <> STORED
@@ -220,20 +257,23 @@ procedure process_entry(scope: u64, entry: JsonValue, base: Slice[u8], mutable e
         {
             var content Array[u8]()
             let read resource_select(scope, type, id, 0, &content)
+            if read.status = NOT_FOUND and resource_is_deleted(scope, type, id)
+                return error_entry(e, "410", "Resource has been deleted")
             if read.status = NOT_FOUND
                 return missing_entry(e, type, id)
             if read.status <> STORED
                 return failed_entry(e, read.status)
             return answer_entry(e, "200", "", content.as_slice())
         }
-        ; a search: its first ten, as a searchset
+        ; a search, with its chains and composites as the search
+        ; interaction resolves them: its first ten, as a searchset
         var text Array[u8]()
         var cells Array[i64]()
         parse_pairs(query, &text, &cells)
         var found Array[u8]()
         var rows Array[i64]()
         var problem Array[u8]()
-        let result resource_search(scope, type, text.as_slice(), cells.as_slice(), 10, 0, &found, &rows, &problem)
+        let result search_matches(scope, type, text.as_slice(), cells.as_slice(), 10, 0, false, &found, &rows, &problem)
         if result.status = REFUSED
             return error_entry(e, "400", problem.as_slice())
         if result.status <> STORED

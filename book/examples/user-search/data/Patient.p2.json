@@ -1,0 +1,7 @@
+{"resourceType":"Patient","id":"p2","active":true,
+ "identifier":[{"system":"urn:example:mrn","value":"P-2"},{"system":"urn:example:insurance","value":"P-1"}],
+ "name":[{"family":"Brownlow","given":["Liam"]}],
+ "gender":"male","birthDate":"1985-12-31",
+ "address":[{"use":"work","line":["Ring 12"],"city":"Hamburg","postalCode":"20095","country":"DE"}],
+ "generalPractitioner":[{"reference":"Practitioner/gp1"}],
+ "link":[{"other":{"reference":"Patient/p1"},"type":"seealso"}]}

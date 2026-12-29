@@ -78,10 +78,16 @@ POST Patient/zz{S}-never/$undelete
 # a version taken in: PUT <Type>/_history/{id}
 PUT Patient/_history/zz{S}-imp steps/patient-imp.json
 GET Patient/zz{S}-imp
-PUT Patient/_history/zz{S}-imp steps/patient-undel2.json
+PUT Patient/_history/zz{S}-imp steps/patient-imp2.json
 GET Patient/zz{S}-imp
 PUT Patient/_history/zz{S}-imp steps/broken.json
 PUT Patient/_history/zz{S}-imp observation.json
+# (refused: another type, another id than its own, no type, an id no PUT takes)
+PUT Patient/_history/zz{S}-imp steps/chain-practitioner.json
+PUT Patient/_history/zz{S}-imp steps/patient-undel2.json
+PUT Patient/_history/zz{S}-imp steps/patch/object.json
+PUT Patient/_history/zz{S}-imp steps/patch/empty.json
+PUT Patient/_history/zz{S}_imp steps/patient-imp.json
 GET Patient/zz{S}-imp/_history
 
 # _rollback: the current version undone
@@ -111,8 +117,14 @@ PUT Patient/zz{S}-rb steps/patient-rb1.json
 DELETE Patient/zz{S}-rb
 PUT Patient/zz{S}-rb steps/patient-rb2.json
 POST Patient/zz{S}-rb/_rollback/2
+POST Patient/zz{S}-rb/_rollback/3
 GET Patient/zz{S}-rb
 GET Patient/zz{S}-rb/_history
+# the only version stays, with what was written beside it
+PUT Patient/zz{S}-rb1 steps/patient-imp2.json
+POST Patient/zz{S}-rb1/_rollback/1
+GET Patient/zz{S}-rb1
+GET Patient/zz{S}-rb1/_history
 
 # the purge: /purgeschema/<Type>. (A line with ! is carried out and not
 # compared: the two servers find different leftovers of the turns before.)
@@ -259,3 +271,87 @@ POST Patient?_format=xml refused/Patient.calendar.json
 DELETE Patient/zz{S}-form?_format=xml
 GET Patient/zz{S}-form?_format=xml
 GET Patient/zz{S}-form?_format=html
+
+# The criteria of a conditional write: every one must narrow what it is
+# carried out on. What cannot be applied is refused, and nothing is written;
+# a chain, a reverse chain and a composite are applied.
+PUT Practitioner/zz{S}-cgp steps/chain-practitioner.json
+PUT Patient/zz{S}-cp steps/chain-patient.json
+PUT Patient/zz{S}-cp2 steps/chain-patient3.json
+PUT Observation/zz{S}-co steps/chain-observation.json
+DELETE Patient?_count=1
+DELETE Patient?_format=json
+DELETE Patient?identifier=urn:steps|zz{S}-cp&birthdate=nonsense
+DELETE Patient?identifier=urn:steps|zz{S}-cp&gender=
+DELETE Patient?identifier=urn:steps|zz{S}-cp&gender
+DELETE Patient?identifier=urn:steps|zz{S}-cp&gender:not=
+DELETE Patient?identifier=urn:steps|zz{S}-cp&active=maybe
+DELETE Patient?identifier=urn:steps|zz{S}-cp&_foo.bar=1
+DELETE Patient?identifier=urn:steps|zz{S}-cp&general-practitioner.nonsense=x
+DELETE Patient?identifier=urn:steps|zz{S}-cp&general-practitioner.qualification-period=nonsense
+DELETE Patient?identifier=urn:steps|zz{S}-cp&_has:Observation:nonsense:code=x
+DELETE Patient?identifier=urn:steps|zz{S}-cp&_has:Observation:subject:nonsense=x
+DELETE Observation?code-value-quantity=urn:steps|zz{S}-co
+DELETE Patient?identifier=urn:steps|zz{S}-cp&gender:not=male,female
+DELETE Patient?identifier=urn:steps|zz{S}-cp&gender:missing=%20true
+DELETE Patient?identifier=|zz{S}-cp
+DELETE Patient?identifier=urn:steps|zz{S}-cp&family:below=Chained
+DELETE Patient?identifier=urn:steps|zz{S}-cp&gender:not=%E2%80%8Bmale
+DELETE Patient?identifier=urn:steps|zz{S}-cp&general-practitioner.family:not=Cha%C2%ADined
+DELETE Patient?identifier=urn:steps|zz{S}-cp&birthdate:missing=true&birthdate=ge2020-01-01-xyz
+DELETE Observation?code-value-quantity=urn:steps|zz{S}-co$5-
+DELETE Observation?code-value-quantity=urn:steps|zz{S}-co$5.0000000000000001
+DELETE Patient?identifier=urn:steps|zz{S}-cp&family=Cha%CC%88ined
+DELETE Patient?identifier=urn:steps|zz{S}-cp&family:not=Nobody-has-it
+# (an id of a form no PUT takes, in a reference that is stored, refuses
+# nothing; one with a comma would name two)
+PUT Observation/zz{S}-old steps/observation-old.json
+PUT Observation/zz{S}-comma steps/observation-comma.json
+GET Patient?_has:Observation:subject:code=urn:steps|zz{S}-old
+DELETE Patient?_has:Observation:subject:code=urn:steps|zz{S}-old
+GET Patient?_has:Observation:subject:code=urn:steps|zz{S}-comma
+DELETE Patient?_has:Observation:subject:code=urn:steps|zz{S}-comma
+PUT Patient?identifier=urn:steps|zz{S}-cp steps/patient-undel2.json
+PUT Patient?_count=1 steps/chain-patient2.json
+PUT Patient?identifier=urn:steps|zz{S}-cp&birthdate=nonsense steps/chain-patient2.json
+PUT Patient?identifier=urn:steps|zz{S}-cp&gender= steps/chain-patient2.json
+PUT Patient?identifier=urn:steps|zz{S}-none steps/patient-bad-id.json
+POST Patient steps/chain-patient2.json | If-None-Exist: _count=1
+POST Patient steps/chain-patient2.json | If-None-Exist: birthdate=nonsense
+POST Patient steps/chain-patient2.json | If-None-Exist: identifier=urn:steps|zz{S}-cp&gender=
+GET Patient/zz{S}-cp/_history
+GET Patient/zz{S}-cp2/_history
+GET Observation/zz{S}-co/_history
+PUT Patient?general-practitioner.identifier=urn:steps|zz{S}-cgp steps/chain-patient2.json
+POST Patient steps/chain-patient.json | If-None-Exist: general-practitioner.identifier=urn:steps|zz{S}-cgp
+DELETE Patient?_has:Observation:subject:code=urn:steps|zz{S}-none
+DELETE Patient?_has:Observation:subject:code=urn:steps|zz{S}-co
+GET Patient/zz{S}-cp2
+DELETE Patient?general-practitioner:Practitioner.identifier=urn:steps|zz{S}-cgp&_sort=family
+GET Patient/zz{S}-cp
+GET Patient/zz{S}-cp/_history
+DELETE Observation?code-value-quantity=urn:steps|zz{S}-co$5
+GET Observation/zz{S}-co
+
+# a version asked for where there is no resource; a resource without its type
+PUT Patient/zz{S}-none steps/small/patient-none.json | If-Match: W/"3"
+GET Patient/zz{S}-none
+PUT Patient/zz{S}-none steps/small/patient-none.json | If-Match: *
+PUT Patient/zz{S}-none steps/small/untyped.json
+PUT Patient?identifier=urn:steps|zz{S}-none steps/small/untyped.json
+PATCH Patient/zz{S}-none steps/small/type-remove.json
+PATCH Patient/zz{S}-none steps/small/type-replace.json
+PATCH Patient/zz{S}-none steps/small/type-number.json
+PATCH Patient/zz{S}-none steps/small/type-same.json
+GET Patient/zz{S}-none
+
+# a conditional create that finds its match says which it is
+POST Patient steps/small/patient-none.json | If-None-Exist: identifier=urn:steps|zz{S}-none
+
+# a deleted resource read in a Bundle is gone, not unknown
+DELETE Patient/zz{S}-none
+POST ../fire steps/small/bundle-gone.json
+
+# a search table there is already, and one that is a column
+GET ../admin/createsearch/Practitioner/family
+GET ../admin/dropsearch/Practitioner/active

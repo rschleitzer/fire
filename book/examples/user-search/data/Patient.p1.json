@@ -1,0 +1,7 @@
+{"resourceType":"Patient","id":"p1","active":true,
+ "identifier":[{"system":"urn:example:mrn","value":"P-1"}],
+ "name":[{"family":"Brown","given":["Emma","Louise"]}],
+ "telecom":[{"system":"phone","value":"+49 30 1234"},{"system":"email","value":"emma@example.org"}],
+ "gender":"female","birthDate":"1990-04-05",
+ "address":[{"use":"home","line":["Hauptstrasse 5"],"city":"Berlin","postalCode":"10115","country":"DE"}],
+ "generalPractitioner":[{"reference":"Practitioner/gp1"}]}

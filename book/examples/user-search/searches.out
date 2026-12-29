@@ -1,0 +1,400 @@
+PUT Encounter/e1 201
+PUT Encounter/e2 201
+PUT Observation/o1 201
+PUT Observation/o2 201
+PUT Observation/o3 201
+PUT Observation/o4 201
+PUT Observation/o5 201
+PUT Observation/o6 201
+PUT Patient/p1 201
+PUT Patient/p2 201
+PUT Patient/p3 201
+PUT Patient/p4 201
+PUT Practitioner/gp1 201
+PUT Practitioner/gp2 201
+# a search and its answer
+Patient?gender=female&_count=1
+{"resourceType":"Bundle","type":"searchset",
+"link":[{"relation":"self",
+"url":"http://localhost:<port>/fire/Patient?gender=female\u0026_count=1"},
+{"relation":"next",
+"url":"http://localhost:<port>/fire/Patient?gender=female\u0026_count=1\u0026_offset=1"}],
+"total":2,
+"entry":[
+{"fullUrl":"http://localhost:<port>/fire/Patient/p4",
+"resource":{"resourceType":"Patient","id":"p4",
+"name":[{"family":"\u00D6zdemir","given":["Ava"]}],
+"gender":"female","birthDate":"1990-11-20","deceasedBoolean":true,
+"meta":{"versionId":"1","lastUpdated":"<time>"}},
+"search":{"mode":"match"}}]}
+Patient?name=nobody
+{"resourceType":"Bundle","type":"searchset",
+"link":[{"relation":"self",
+"url":"http://localhost:<port>/fire/Patient?name=nobody"}],
+"total":0,
+"entry":[
+]}
+Patient?nonsense=1
+HTTP/1.1 400 Bad Request
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 134
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Unknown search parameter: nonsense"}]}
+# all of a type
+Patient => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Observation => 6: Observation/o6 Observation/o5 Observation/o4 Observation/o3 Observation/o2 Observation/o1
+# string
+Patient?name=brown => 3: Patient/p3 Patient/p2 Patient/p1
+Patient?name=BROWN => 3: Patient/p3 Patient/p2 Patient/p1
+Patient?family=brown => 3: Patient/p3 Patient/p2 Patient/p1
+Patient?given=lou => 1: Patient/p1
+Practitioner?name=dr => 1: Practitioner/gp1
+Patient?name:exact=Brown => 2: Patient/p3 Patient/p1
+Patient?name:exact=brown => 0: 
+Patient?name:contains=row => 3: Patient/p3 Patient/p2 Patient/p1
+Patient?address=haupt => 1: Patient/p1
+Patient?address=berlin => 0: 
+Patient?address:contains=berlin => 1: Patient/p1
+Patient?address-city=ber => 1: Patient/p1
+Patient?phonetic=brown => 3: Patient/p3 Patient/p2 Patient/p1
+Patient?name=b_own => 0: 
+Patient?name=%25ylo => 0: 
+Patient?name:contains=%25 => 0: 
+Patient?name=%C3%96zdemir => 1: Patient/p4
+Patient?name=%C3%B6zdemir => 0: 
+Patient?name:exact=%C3%96zdemir => 1: Patient/p4
+Patient?name:contains=zdemir => 1: Patient/p4
+# several values, several conditions
+Patient?name=brownl,taylor => 2: Patient/p3 Patient/p2
+Patient?name=brown&name=taylor => 1: Patient/p3
+Patient?name=brown&gender=male => 2: Patient/p3 Patient/p2
+Patient?name= => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+# token
+Patient?identifier=P-1 => 2: Patient/p2 Patient/p1
+Patient?identifier=p-1 => 0: 
+Patient?identifier=urn:example:mrn|P-1 => 1: Patient/p1
+Patient?identifier=urn:example:mrn| => 2: Patient/p2 Patient/p1
+Patient?identifier=|P-1 => 2: Patient/p2 Patient/p1
+Patient?identifier=| => 3: Patient/p3 Patient/p2 Patient/p1
+Patient?identifier=urn:example:mrn|P-1,urn:example:mrn|P-2 => 2: Patient/p2 Patient/p1
+Patient?identifier:contains=p- => 3: Patient/p3 Patient/p2 Patient/p1
+Patient?identifier:not=urn:example:mrn|P-1 => 3: Patient/p4 Patient/p3 Patient/p2
+Patient?telecom=phone|%2B49%2030%201234 => 1: Patient/p1
+Patient?telecom=phone|+49+30+1234 => 0: 
+Patient?email=emma@example.org => 1: Patient/p1
+Patient?deceased=true => 1: Patient/p4
+Observation?code=8867-4 => 2: Observation/o2 Observation/o1
+Observation?code=http://loinc.org|8867-4 => 2: Observation/o2 Observation/o1
+Observation?code=8480-6 => 0: 
+Observation?component-code=8480-6 => 1: Observation/o3
+Observation?combo-code=8480-6 => 1: Observation/o3
+Observation?value-concept=urn:example:answers|good => 1: Observation/o5
+Encounter?class=AMB => 1: Encounter/e1
+# token kept as a column of the resource
+Patient?gender=male => 2: Patient/p3 Patient/p2
+Patient?gender=MALE => 0: 
+Patient?gender=male,female => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?gender=http://hl7.org/fhir/administrative-gender|male => 0: 
+Patient?gender=|male => 0: 
+Patient?gender:not=male => 2: Patient/p4 Patient/p1
+Patient?gender:contains=ema => 2: Patient/p4 Patient/p1
+Observation?status=final => 5: Observation/o6 Observation/o5 Observation/o4 Observation/o2 Observation/o1
+Observation?status:not=final => 1: Observation/o3
+Patient?active=true => 2: Patient/p2 Patient/p1
+Patient?active=TRUE => 2: Patient/p2 Patient/p1
+Patient?active=false => 1: Patient/p3
+Patient?active:not=true => 2: Patient/p4 Patient/p3
+Patient?active=yes => 400 Invalid value 'yes' for boolean search parameter 'active'
+# missing, not
+Patient?active:missing=true => 1: Patient/p4
+Patient?identifier:missing=true => 1: Patient/p4
+Patient?general-practitioner:missing=true => 1: Patient/p4
+Observation?value-quantity:missing=false => 3: Observation/o4 Observation/o2 Observation/o1
+Encounter?end-date:missing=true => 1: Encounter/e2
+Patient?name:not=brown => 1: Patient/p4
+Patient?birthdate:not=1990 => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Observation?subject:not=Patient/p1 => 6: Observation/o6 Observation/o5 Observation/o4 Observation/o3 Observation/o2 Observation/o1
+# a modifier that is not known
+Patient?name:nonsense=brown => 3: Patient/p3 Patient/p2 Patient/p1
+Patient?identifier:text=P-1 => 2: Patient/p2 Patient/p1
+Observation?code:text=heart => 0: 
+Observation?subject:Practitioner=p1 => 4: Observation/o6 Observation/o5 Observation/o3 Observation/o1
+Observation?subject:identifier=urn:example:mrn|P-1 => 0: 
+# date
+Patient?birthdate=1990-04-05 => 1: Patient/p1
+Patient?birthdate=1990 => 2: Patient/p4 Patient/p1
+Patient?birthdate=2001 => 1: Patient/p3
+Patient?birthdate=2001-07-15 => 0: 
+Patient?birthdate=ne1990 => 2: Patient/p3 Patient/p2
+Patient?birthdate=gt1990 => 1: Patient/p3
+Patient?birthdate=ge1990 => 3: Patient/p4 Patient/p3 Patient/p1
+Patient?birthdate=lt1990 => 1: Patient/p2
+Patient?birthdate=le1990 => 3: Patient/p4 Patient/p2 Patient/p1
+Patient?birthdate=sa1990 => 1: Patient/p3
+Patient?birthdate=eb1990 => 1: Patient/p2
+Patient?birthdate=ge1986&birthdate=le2000 => 2: Patient/p4 Patient/p1
+Patient?birthdate=1990,2001 => 3: Patient/p4 Patient/p3 Patient/p1
+Observation?date=2026-03-04 => 2: Observation/o3 Observation/o1
+Observation?date=2026-03-04T09:30:00Z => 1: Observation/o1
+Observation?date=2026-03-04T10:30:00%2B01:00 => 1: Observation/o1
+Observation?date=2026-03-04T09:30 => 1: Observation/o1
+Observation?date=2026-03-02 => 0: 
+Observation?date=ge2026-03-02&date=le2026-03-03 => 1: Observation/o5
+Observation?date=lt2026 => 1: Observation/o4
+Encounter?date=2026-03-04 => 1: Encounter/e1
+Encounter?date=ge2026-03-06 => 1: Encounter/e2
+Encounter?date=gt2026-03-06 => 0: 
+Patient?birthdate=ap1990 => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?birthdate=xx1990 => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?birthdate=nonsense => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Observation?date=nonsense => 5: Observation/o5 Observation/o4 Observation/o3 Observation/o2 Observation/o1
+# _id and _lastUpdated
+Patient?_id=p1 => 1: Patient/p1
+Patient?_id=p1,p2,nope => 2: Patient/p2 Patient/p1
+Patient?_id=P1 => 0: 
+Patient?_id= => 0: 
+Patient?_id:not=p1 => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?_lastUpdated=gt2020-01-01 => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?_lastUpdated=lt2020-01-01 => 0: 
+Patient?_lastUpdated=gt2030 => 0: 
+Patient?_lastUpdated=sa2030 => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?_lastUpdated=nonsense => 400 Invalid value 'nonsense' for date search parameter '_lastUpdated'
+# quantity and number
+Observation?value-quantity=72 => 1: Observation/o1
+Observation?value-quantity=72.0 => 1: Observation/o1
+Observation?value-quantity=gt80 => 2: Observation/o4 Observation/o2
+Observation?value-quantity=le95.5 => 3: Observation/o4 Observation/o2 Observation/o1
+Observation?value-quantity=ne72 => 2: Observation/o4 Observation/o2
+Observation?value-quantity=ap80 => 2: Observation/o4 Observation/o1
+Observation?value-quantity=72|http://unitsofmeasure.org|/min => 1: Observation/o1
+Observation?value-quantity=72||/min => 1: Observation/o1
+Observation?value-quantity=72||beats/minute => 1: Observation/o1
+Observation?value-quantity=gt80||kg => 1: Observation/o4
+Observation?value-quantity=72,81.5 => 2: Observation/o4 Observation/o1
+Observation?component-value-quantity=gt100||mm[Hg] => 1: Observation/o3
+Observation?combo-value-quantity=120 => 1: Observation/o3
+Encounter?length=gt30||min => 1: Encounter/e1
+Observation?value-quantity=72|/min => 400 Invalid value '72|/min' for quantity search parameter: number or number|system|code
+Observation?value-quantity=abc => 400 Invalid value 'abc' for quantity search parameter
+Observation?value-quantity=sa72 => 400 Unsupported prefix 'sa' for quantity search parameter
+RiskAssessment?probability=gt0.5 => 0: 
+RiskAssessment?probability=ap0.5 => 400 Unsupported prefix 'ap' for number search parameter
+RiskAssessment?probability=abc => 400 Invalid value 'abc' for number search parameter
+# uri
+Observation?value-canonical=http://example.org/fhir/ValueSet/checkups/yearly => 1: Observation/o6
+Observation?value-canonical=http://example.org/fhir/ValueSet/checkups => 0: 
+Observation?value-canonical=HTTP://example.org/fhir/ValueSet/checkups/yearly => 0: 
+Observation?value-canonical:below=http://example.org/fhir/ValueSet => 1: Observation/o6
+Observation?value-canonical:below=http://example.org/fhir/Value => 0: 
+Observation?value-canonical:above=http://example.org/fhir/ValueSet/checkups/yearly/2026 => 1: Observation/o6
+# reference
+Observation?subject=Patient/p1 => 4: Observation/o6 Observation/o5 Observation/o3 Observation/o1
+Observation?subject=p1 => 4: Observation/o6 Observation/o5 Observation/o3 Observation/o1
+Observation?patient=p1 => 4: Observation/o6 Observation/o5 Observation/o3 Observation/o1
+Observation?subject=http://example.org/fhir/Patient/p1 => 4: Observation/o6 Observation/o5 Observation/o3 Observation/o1
+Observation?subject=Practitioner/p1 => 0: 
+Observation?subject=Patient/p1,Patient/p3 => 5: Observation/o6 Observation/o5 Observation/o4 Observation/o3 Observation/o1
+Observation?subject=Patient/p1/_history/1 => 0: 
+Observation?performer=Practitioner/gp1 => 2: Observation/o3 Observation/o1
+Observation?encounter=e1 => 2: Observation/o3 Observation/o1
+Observation?has-member=Observation/o1 => 1: Observation/o6
+Patient?link=Patient/p1 => 1: Patient/p2
+# chains
+Patient?general-practitioner.family=schmidt => 2: Patient/p2 Patient/p1
+Patient?general-practitioner:Practitioner.family=schmidt => 2: Patient/p2 Patient/p1
+Patient?general-practitioner:Organization.name=schmidt => 0: 
+Patient?general-practitioner.family:exact=schmidt => 0: 
+Patient?general-practitioner.family=schmidt,johnson => 3: Patient/p3 Patient/p2 Patient/p1
+Patient?general-practitioner.family=schmidt&general-practitioner.given=anna => 2: Patient/p2 Patient/p1
+Patient?general-practitioner.family=schmidt&general-practitioner.given=bo => 0: 
+Observation?subject.family=taylor => 1: Observation/o4
+Observation?encounter.status=completed => 2: Observation/o3 Observation/o1
+Observation?subject._id=p3 => 1: Observation/o4
+Observation?patient.general-practitioner.family=johnson => 1: Observation/o4
+Observation?patient.general-practitioner:Practitioner.identifier=urn:example:staff|S-1&code=8867-4 => 2: Observation/o2 Observation/o1
+Patient?general-practitioner.nonsense=x => 400 Unknown search parameter: nonsense
+Patient?general-practitioner:Nope.name=x => 0: 
+Patient?nonsense.family=x => 0: 
+Observation?has-member.code-value-quantity=8867-4$gt80 => 1: Observation/o6
+# reverse chains
+Patient?_has:Observation:subject:code=8867-4 => 2: Patient/p2 Patient/p1
+Patient?_has:Observation:patient:code=8867-4 => 2: Patient/p2 Patient/p1
+Patient?_has:Observation:subject:code=nope => 0: 
+Patient?_has:Observation:subject:value-quantity=gt80 => 2: Patient/p3 Patient/p2
+Patient?_has:Observation:subject:code=8867-4&_has:Observation:subject:status=preliminary => 1: Patient/p1
+Patient?_has:Observation:subject:code=8867-4&gender=male => 1: Patient/p2
+Patient?_has:Encounter:patient:status=completed => 1: Patient/p1
+Practitioner?_has:Patient:general-practitioner:_id=p3 => 1: Practitioner/gp2
+Practitioner?_has:Encounter:practitioner:patient=p1 => 1: Practitioner/gp1
+Patient?_has:Observation:subject:nonsense=1 => 400 Unknown search parameter: nonsense
+Patient?_has:Observation:subject:value-quantity=bogus => 400 Invalid value 'bogus' for quantity search parameter
+Patient?_has:Observation:nonsense:code=8867-4 => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?_has:Nope:subject:code=8867-4 => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?_has:Observation:subject:code=8867-4&_id=p2 => 2: Patient/p2 Patient/p1
+Patient?_has:Observation:patient:encounter.status=completed => 3: Patient/p3 Patient/p2 Patient/p1
+Patient?_has:Observation:subject:code-value-quantity=8867-4$gt80 => 3: Patient/p3 Patient/p2 Patient/p1
+Patient?_has:Observation:subject=x => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+# composite
+Observation?code-value-quantity=8867-4$gt80 => 1: Observation/o2
+Observation?code-value-quantity=http://loinc.org|8867-4$72 => 1: Observation/o1
+Observation?code-value-concept=mood$good => 1: Observation/o5
+Observation?code-value-concept=urn:example:codes|mood$urn:example:answers|good => 1: Observation/o5
+Observation?component-code-value-quantity=8480-6$gt100 => 1: Observation/o3
+Observation?component-code-value-quantity=8462-4$gt100 => 0: 
+Observation?component-code-value-quantity=8480-6$gt100&component-code-value-quantity=8462-4$lt90 => 1: Observation/o3
+Observation?code-value-quantity=8867-4$gt70&_sort=date&_count=1 => 2: Observation/o1
+Observation?code-value-quantity=8867-4$ap72 => 0: 
+Observation?code-value-quantity=8867-4$72||/min => 0: 
+Observation?code-value-quantity=8867-4$gt80,29463-7$gt80 => 0: 
+Observation?code-value-quantity=http://loinc.org|$gt80 => 0: 
+Observation?code-value-quantity=8867-4$abc => 0: 
+Observation?code-value-quantity=8867-4 => 6: Observation/o6 Observation/o5 Observation/o4 Observation/o3 Observation/o2 Observation/o1
+Observation?code-value-quantity=8867-4$gt70&code=29463-7 => 2: Observation/o2 Observation/o1
+Observation?combo-code-value-quantity=8480-6$gt100 => 400 Unknown search parameter: combo-code-value-quantity
+Device?code-value-concept=a$b => 0: 
+# _include
+Observation?_id=o1&_include=Observation:subject => 1: Observation/o1 Patient/p1(include)
+Observation?_id=o1&_include=Observation:subject&_include=Observation:performer => 1: Observation/o1 Patient/p1(include) Practitioner/gp1(include)
+Observation?_id=o1&_include=Observation:subject,Observation:performer => 1: Observation/o1 Patient/p1(include) Practitioner/gp1(include)
+Observation?_id=o1&_include=Observation:subject:Patient => 1: Observation/o1 Patient/p1(include)
+Observation?_id=o1&_include=Observation:subject:Group => 1: Observation/o1
+Observation?_id=o1&_include=Observation:* => 1: Observation/o1 Patient/p1(include) Encounter/e1(include) Practitioner/gp1(include)
+Observation?_id=o1,o3&_include=Observation:subject => 2: Observation/o3 Observation/o1 Patient/p1(include)
+Observation?_id=o5&_include=Observation:subject => 1: Observation/o5 Patient/p1(include)
+Observation?_id=o1&_include=* => 1: Observation/o1
+Observation?_id=o1&_include=Observation:nonsense => 1: Observation/o1
+Observation?_id=o1&_include=Patient:general-practitioner => 1: Observation/o1
+Observation?_id=o1&_include=Observation:subject&_include:iterate=Patient:general-practitioner => 1: Observation/o1 Patient/p1(include) Practitioner/gp1(include)
+Observation?_id=o6&_include=Observation:has-member&_include:iterate=Observation:subject => 1: Observation/o6 Observation/o1(include) Observation/o3(include) Patient/p1(include)
+Observation?_id=o1&_include:iterate=Observation:subject => 1: Observation/o1
+Observation?_id=o1&_include=Observation:encounter&_include:iterate=Encounter:patient&_include:iterate=Patient:general-practitioner => 1: Observation/o1 Encounter/e1(include) Patient/p1(include) Practitioner/gp1(include)
+Observation?_id=o1&_include=Observation:encounter&_include:iterate=Patient:general-practitioner&_include:iterate=Encounter:patient => 1: Observation/o1 Encounter/e1(include) Patient/p1(include)
+Observation?_id=o1&_include:recurse=Observation:subject => 400 Unknown search parameter: _include
+# _revinclude
+Patient?_id=p1&_revinclude=Observation:subject => 1: Patient/p1 Observation/o6(include) Observation/o5(include) Observation/o3(include) Observation/o1(include)
+Patient?_id=p1&_revinclude=Observation:subject&_revinclude=Encounter:patient => 1: Patient/p1 Observation/o6(include) Observation/o5(include) Observation/o3(include) Observation/o1(include) Encounter/e1(include)
+Patient?_id=p1&_revinclude=Patient:link => 1: Patient/p1 Patient/p2(include)
+Patient?_id=nope&_revinclude=Observation:subject => 0: 
+Patient?_id=p1&_revinclude=Nope:subject => 1: Patient/p1
+Patient?_id=p1&_revinclude=Encounter:patient&_revinclude:iterate=Observation:encounter => 1: Patient/p1 Encounter/e1(include) Observation/o3(include) Observation/o1(include)
+Patient?_id=p1&_revinclude=Encounter:patient&_include:iterate=Encounter:practitioner => 1: Patient/p1 Encounter/e1(include)
+Patient?_id=p1&_include=Patient:general-practitioner&_revinclude:iterate=Patient:general-practitioner => 1: Patient/p1 Practitioner/gp1(include)
+Patient?_count=2&_include=Patient:general-practitioner => 4: Patient/p4 Patient/p3 Practitioner/gp2(include)
+Patient?_id=p1&_revinclude=Observation:nonsense => 400 Unknown search parameter: nonsense
+Patient?_id=p1&_revinclude=Observation:* => 400 Unknown search parameter: *
+Patient?_id=nope&_revinclude=Observation:nonsense => 0: 
+# _sort
+Patient?_sort=birthdate => 4: Patient/p2 Patient/p1 Patient/p4 Patient/p3
+Patient?_sort=-birthdate => 4: Patient/p3 Patient/p4 Patient/p1 Patient/p2
+Patient?_sort=family => 4: Patient/p1 Patient/p2 Patient/p3 Patient/p4
+Patient?_sort=gender,-birthdate => 4: Patient/p4 Patient/p1 Patient/p3 Patient/p2
+Patient?_sort=gender&_sort=birthdate => 4: Patient/p2 Patient/p1 Patient/p4 Patient/p3
+Patient?_sort=_lastUpdated => 4: Patient/p1 Patient/p2 Patient/p3 Patient/p4
+Patient?_sort=active => 4: Patient/p3 Patient/p1 Patient/p2 Patient/p4
+Observation?_sort=date => 6: Observation/o4 Observation/o5 Observation/o3 Observation/o1 Observation/o2 Observation/o6
+Observation?_sort=-date => 6: Observation/o2 Observation/o1 Observation/o3 Observation/o5 Observation/o4 Observation/o6
+Patient?_sort=general-practitioner:Practitioner.family => 4: Patient/p3 Patient/p1 Patient/p2 Patient/p4
+Observation?_sort=patient:Patient.birthdate,-date => 6: Observation/o2 Observation/o1 Observation/o3 Observation/o5 Observation/o6 Observation/o4
+Patient?_sort=general-practitioner => 400 Sorting by reference parameter 'general-practitioner' requires chaining syntax: _sort=general-practitioner:<TargetType>.<property>.
+Patient?_sort=name => 400 Sort 'name' is not supported.
+Patient?_sort=_id => 400 Sort '_id' is not supported.
+Observation?_sort=value-quantity => 400 Sort 'value-quantity' is not supported.
+Patient?_sort=nonsense => 400 Sort 'nonsense' is not supported.
+Patient?_sort:desc=birthdate => 400 Unknown search parameter: _sort
+# _count, _offset, _total
+Patient?_count=2 => 4: Patient/p4 Patient/p3
+Patient?_count=2&_offset=2 => 4: Patient/p2 Patient/p1
+Patient?_count=2&_offset=3 => 4: Patient/p1
+Patient?_offset=10 => 4: 
+Patient?_count=2&_offset=-1 => 4: Patient/p4 Patient/p3
+Patient?_count=0 => 4: 
+Patient?_count=-1 => 4: 
+Patient?_count=abc => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?_count=2&_format=json&_pretty=true => 4: Patient/p4 Patient/p3
+Patient?_summary=count => 4: 
+Patient?_total=none&_count=2 => -: Patient/p4 Patient/p3
+Patient?_total=estimate&_count=2 => 4: Patient/p4 Patient/p3
+Patient?_count=2&gender=male,female
+{"relation":"self","url":"http://localhost:<port>/fire/Patient?_count=2\u0026gender=male,female"}
+{"relation":"next","url":"http://localhost:<port>/fire/Patient?_count=2\u0026gender=male%2cfemale\u0026_offset=2"}
+Patient?gender=male,female&_count=2&_offset=2
+{"relation":"self","url":"http://localhost:<port>/fire/Patient?gender=male,female\u0026_count=2\u0026_offset=2"}
+{"relation":"previous","url":"http://localhost:<port>/fire/Patient?gender=male%2cfemale\u0026_count=2\u0026_offset=0"}
+Patient?_total=none&_count=2
+{"relation":"self","url":"http://localhost:<port>/fire/Patient?_total=none\u0026_count=2"}
+Patient?_summary=count
+{"relation":"self","url":"http://localhost:<port>/fire/Patient?_summary=count"}
+# _summary, _elements
+Patient?_id=p4
+{"resourceType":"Patient","id":"p4",
+"name":[{"family":"\u00D6zdemir","given":["Ava"]}],
+"gender":"female","birthDate":"1990-11-20","deceasedBoolean":true,
+"meta":{"versionId":"1","lastUpdated":"<time>"}}
+Patient?_id=p4&_summary=true
+{"resourceType":"Patient","id":"p4",
+"name":[{"family":"\u00D6zdemir","given":["Ava"]}],
+"gender":"female","birthDate":"1990-11-20","deceasedBoolean":true,
+"meta":{"versionId":"1","lastUpdated":"<time>",
+"tag":[{"system":"http://terminology.hl7.org/CodeSystem/v3-ObservationValue",
+"code":"SUBSETTED"}]}}
+Patient?_id=p4&_summary=text
+{"resourceType":"Patient","id":"p4",
+"meta":{"versionId":"1","lastUpdated":"<time>",
+"tag":[{"system":"http://terminology.hl7.org/CodeSystem/v3-ObservationValue",
+"code":"SUBSETTED"}]}}
+Patient?_id=p4&_elements=name,gender
+{"resourceType":"Patient","id":"p4",
+"name":[{"family":"\u00D6zdemir","given":["Ava"]}],
+"gender":"female",
+"meta":{"versionId":"1","lastUpdated":"<time>",
+"tag":[{"system":"http://terminology.hl7.org/CodeSystem/v3-ObservationValue",
+"code":"SUBSETTED"}]}}
+Patient?_id=p4&_elements=name.family
+{"resourceType":"Patient","id":"p4",
+"meta":{"versionId":"1","lastUpdated":"<time>",
+"tag":[{"system":"http://terminology.hl7.org/CodeSystem/v3-ObservationValue",
+"code":"SUBSETTED"}]}}
+# POST _search
+POST Patient/_search name=brown&_sort=family&_count=1
+{"relation":"self","url":"http://localhost:<port>/fire/Patient?name=brown\u0026_sort=family\u0026_count=1"}
+{"relation":"next","url":"http://localhost:<port>/fire/Patient?name=brown\u0026_sort=family\u0026_count=1\u0026_offset=1"}
+"total":3
+"fullUrl":"http://localhost:<port>/fire/Patient/p1"
+Patient?name=brown&_sort=family&_count=1&_offset=1
+{"relation":"self","url":"http://localhost:<port>/fire/Patient?name=brown\u0026_sort=family\u0026_count=1\u0026_offset=1"}
+{"relation":"next","url":"http://localhost:<port>/fire/Patient?name=brown\u0026_sort=family\u0026_count=1\u0026_offset=2"}
+{"relation":"previous","url":"http://localhost:<port>/fire/Patient?name=brown\u0026_sort=family\u0026_count=1\u0026_offset=0"}
+POST Patient/_search?name=brown&_sort=family gender=male
+"total":2
+"fullUrl":"http://localhost:<port>/fire/Patient/p2"
+"fullUrl":"http://localhost:<port>/fire/Patient/p3"
+POST Observation/_search code-value-quantity=8867-4$gt80
+"total":1
+"fullUrl":"http://localhost:<port>/fire/Observation/o2"
+# what is refused
+Patient?nonsense=1 => 400 Unknown search parameter: nonsense
+Patient?nonsense= => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?nonsense:missing=true => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?nonsense:not=x => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?code-value-quantity=x => 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?Name=brown => 400 Unknown search parameter: Name
+Patient?_text=brown => 400 Unknown search parameter: _text
+Patient?_content=brown => 400 Unknown search parameter: _content
+Patient?_filter=x => 400 Unknown search parameter: _filter
+Patient?_tag=x => 400 Unknown search parameter: _tag
+Patient?_profile=x => 400 Unknown search parameter: _profile
+Patient?_security=x => 400 Unknown search parameter: _security
+Patient?_source=x => 400 Unknown search parameter: _source
+Patient?_list=x => 400 Unknown search parameter: _list
+Patient?_type=Patient => 400 Unknown search parameter: _type
+Patient?_has=x => 400 Unknown search parameter: _has
+Location?near=52.5|13.4 => 400 Unknown search parameter: near
+Composition?section-text=x => 400 Unknown search parameter: section-text
+Prefer: handling=lenient Patient?nonsense=1
+400
+GET /fire?_id=p1
+405
+POST /fire/_search _id=p1
+404

@@ -1,0 +1,622 @@
+<chapter xml:id="dev-building">
+  <title>Erzeugen und Bauen</title>
+  <para><indexterm><primary>Bauen</primary><secondary>aus den Quellen</secondary></indexterm>Der Scaly-Server entsteht in zwei Schritten: Ein Skript erzeugt die
+    Quellen, die nicht im Repository liegen, und das Scaly-Werkzeug baut aus
+    ihnen das Programm. Es gibt keine Konfiguration und keine Datei, die einen
+    Build beschreibt; was die beiden Schritte brauchen, finden sie an festen
+    Stellen oder erfahren es aus der Umgebung. Dieses Kapitel sagt, was auf
+    dem Rechner vorhanden sein muss, was
+    <filename>tools/generate.sh</filename> Zeile für Zeile tut, wie der Build
+    seine Pakete findet, was danach wo liegt und was nach welcher Art von
+    Änderung noch einmal getan werden muss. Das Installationshandbuch
+    beschreibt denselben Weg für jemanden, der nur einen Server will
+    (<xref linkend="install-building"/>); hier steht, was ein Entwickler
+    darüber hinaus braucht.</para>
+
+  <section xml:id="dev-building-needs">
+    <title>Was ein Build braucht</title>
+    <variablelist>
+      <varlistentry>
+        <term>Scaly, installiert</term>
+        <listitem>
+          <para><indexterm><primary>Scaly</primary><secondary>was ein Build davon braucht</secondary></indexterm>Das Werkzeug <command>scaly</command> im
+            <envar>PATH</envar>, von <literal>https://scaly.io</literal>. Die
+            Installation bringt den Compiler mit und die Pakete, die das
+            Laufzeitsystem neben seinem eigenen deklariert:
+            <literal>scaly</literal> (die Standardbibliothek),
+            <literal>http</literal>, <literal>json</literal>,
+            <literal>pg</literal>, <literal>sqlite</literal> und
+            <literal>tds</literal>. Die Version hinter einem Namen in einer
+            <literal>package</literal>-Zeile ist die niedrigste, die genügt;
+            die Zeilen in diesem Quellbaum verlangen <literal>0.2.0</literal>
+            für die ersten vier und <literal>0.1.0</literal> für die letzten
+            beiden. Das Werkzeug linkt die ausführbare Datei mit dem
+            C-Compiler des Rechners, und zwar gegen die Bibliotheken von
+            SQLite und OpenSSL, die auf dem Rechner liegen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>dazzle</term>
+        <listitem>
+          <para><indexterm><primary>dazzle</primary><secondary>was ein Build davon braucht</secondary></indexterm><indexterm><primary>Umgebungsvariablen</primary><secondary><envar>DAZZLE</envar></secondary></indexterm>Der DSSSL-Prozessor, der den Generator ausführt: das Programm
+            <command>dazzle</command> im <envar>PATH</envar> oder dasjenige, das die
+            Variable <envar>DAZZLE</envar> nennt. Jedes Skript, das erzeugt,
+            findet es so, auch <filename>upstream/fire.sh</filename>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Eine Shell und die üblichen Programme dazu</term>
+        <listitem>
+          <para>Die Skripte sind für <command>bash</command> geschrieben und
+            verwenden <command>cp</command>, <command>grep</command> und
+            <command>awk</command>.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Das ist alles. Ein Build braucht kein Netz, keine Definitionen von
+      HL7 und keinen Konverter, weil das Modell im Quellbaum liegt; kein
+      dotnet und kein Docker, die nur für die Vergleiche mit dem C#-Server
+      nötig sind (<xref linkend="dev-testing"/>); und keine Datenbank, denn
+      nach der fragt der Server erst, wenn er startet.</para>
+  </section>
+
+  <section xml:id="dev-building-generate">
+    <title><filename>tools/generate.sh</filename>, Schritt für Schritt</title>
+    <para><indexterm significance="preferred"><primary><filename>tools/generate.sh</filename></primary></indexterm><indexterm><primary>Erzeugen</primary><secondary>das Skript</secondary></indexterm>Das Skript nimmt kein Argument und lässt sich von überall aufrufen: Es
+      wechselt zuerst in die Wurzel des Quellbaums. Wenn alles gut geht, gibt
+      es nichts aus.</para>
+    <programlisting language="sh">tools/generate.sh</programlisting>
+    <orderedlist>
+      <listitem>
+        <para>Es setzt <envar>SP_ENCODING</envar> für den Parser von dazzle
+          auf <literal>utf-8</literal>, prüft, ob das dazzle, das es ausführen
+          soll, ein Programm ist, und legt ein temporäres Verzeichnis an. Alle
+          Schritte bis auf den letzten schreiben dorthin und nicht in den
+          Quellbaum; das Verzeichnis wird entfernt, wenn das Skript endet,
+          gleich, wie es endet.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary><filename>codegen/scaly.dsl</filename></primary></indexterm>Es führt den Generator aus:
+          <literal>dazzle -t sgml -d codegen/scaly.dsl model/fhir.xml</literal>.
+          Die Option <option>-t sgml</option> wählt das Backend, das
+          Textdateien schreibt. Das Stylesheet schreibt unterhalb des
+          Verzeichnisses, in dem dazzle läuft:
+          <filename role="made">packages/fireclient/0.1.0/</filename> mit
+          seinen beiden Dateien,
+          <filename role="made">server/fire.scaly</filename>,
+          <filename role="made">server/fire/Model.scaly</filename>, neun
+          Skripte in <filename role="made">server/fire/sql/</filename> – für
+          jede der drei Datenbanken das Schema und die beiden, die die
+          Suchindizes anlegen und entfernen; bei einem Modell mit
+          Upgrade-Schritten außerdem ein Skript für jeden Schritt – und in
+          <filename role="made">server/wwwroot/</filename> die Skripte in
+          <filename role="made">js/</filename>, die Liste der Ressourcen und
+          eine Seite für jede aktive Ressource.</para>
+      </listitem>
+      <listitem>
+        <para>Es führt dazzle ein zweites Mal aus, mit dem Stylesheet von
+          upstream für die Dokumentation:
+          <literal>dazzle -t sgml -d upstream/codegen/documentation.dsl documentation/fire.xml</literal>
+          schreibt die Seiten der Dokumentation in das Web-Verzeichnis,
+          darunter <filename role="made">index.html</filename>.</para>
+      </listitem>
+      <listitem>
+        <para>Es kopiert die Stilvorlagen von upstream
+          (<filename>upstream/codegen/css/</filename>) nach
+          <filename role="made">server/wwwroot/css/</filename> und die Bilder
+          von upstream (<filename>upstream/codegen/img/</filename>) in das
+          Web-Verzeichnis.</para>
+      </listitem>
+      <listitem>
+        <para>Es prüft, ob
+          <filename role="made">server/fire.scaly</filename>,
+          <filename role="made">server/fire/Model.scaly</filename> und
+          <filename role="made">server/wwwroot/index.html</filename> da und
+          nicht leer sind und ob das Verzeichnis
+          <filename role="made">packages/fireclient/</filename> da ist; wenn
+          nicht, endet es mit Status 1 und einer Zeile, die das Fehlende
+          nennt.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm significance="preferred"><primary><filename>tools/schema.sh</filename></primary></indexterm><indexterm><primary><filename role="made">server/fire/Schema.scaly</filename></primary></indexterm>Es ruft <filename>tools/schema.sh</filename> mit dem Namen des
+          Programms auf, <literal>fire</literal>. Dieses Skript schreibt
+          <filename role="made">server/fire/Schema.scaly</filename>: eine
+          Prozedur <function>schema_write</function> mit einem Aufruf von
+          <function>record</function> für jedes Skript in
+          <filename role="made">server/fire/sql/</filename>, das nicht leer
+          ist. Der Schlüssel ist der Name der Datei ohne ihre Endung
+          (<literal>postgresql.schema</literal>,
+          <literal>sqlite.indexes.create</literal>), der Text sind die Zeilen
+          der Datei, in denen umgekehrte Schrägstriche, Anführungszeichen und
+          Backticks für eine Zeichenkette von Scaly maskiert sind. Das Skript
+          endet mit Status 1, wenn dabei kein Datensatz
+          <literal>postgresql.schema</literal> entstanden ist.</para>
+      </listitem>
+      <listitem>
+        <para>Es sieht durch, was im temporären Verzeichnis liegt. Eine Datei
+          oder ein Verzeichnis, das nicht zu den vieren gehört, die es
+          erzeugen soll, beendet das Skript mit einer Zeile, die den Namen
+          nennt, etwa <literal>server/notes.txt was made, which no part of the server
+          is</literal> (es wurde erzeugt und ist kein Teil des Servers). Dann
+          legt es die vier an die Stelle der
+          bisherigen im Quellbaum:
+          <filename role="made">server/fire.scaly</filename>,
+          <filename role="made">server/fire/</filename>,
+          <filename role="made">server/wwwroot/</filename> und
+          <filename role="made">packages/fireclient/</filename>.
+          <filename role="made">server/build/</filename> bleibt
+          unangetastet.</para>
+      </listitem>
+    </orderedlist>
+    <para>Für das Modell, wie es im Quellbaum liegt, mit 146 aktiven
+      Ressourcen, schreibt ein Lauf 441 Dateien: zwei für den Client, das
+      Programm, die beiden Dateien mit Datensätzen, neun SQL-Skripte und 427
+      Dateien des Web-Verzeichnisses (211 Seiten, 150 Skripte, 8 Stilvorlagen,
+      58 Bilder). Auf dem Rechner, auf dem dies geschrieben wurde, dauerte er
+      etwa zehn Sekunden.</para>
+
+    <section xml:id="dev-building-generate-errors">
+      <title>Woran das Skript erkennt, dass dazzle gescheitert ist</title>
+      <para><indexterm><primary>Erzeugen</primary><secondary>Fehler von dazzle</secondary></indexterm>Ein Fehler in einem Stylesheet hält dazzle nicht an: Es meldet ihn,
+        macht weiter und endet mit Status 1, ein älteres dazzle mit 0. Darum
+        achtet das Skript auf beides, auf die Meldungen und auf den Status.
+        Was dazzle gemeldet hat, wird an die Standardfehlerausgabe
+        weitergereicht; enthält eine Zeile davon <literal>:E:</literal>, die
+        Marke eines Fehlers, so endet das Skript mit „generate:
+        codegen/scaly.dsl has errors“ (hat Fehler) oder derselben Meldung mit
+        dem Namen des anderen Stylesheets und mit Status 1; auch ein Status
+        von dazzle, der nicht 0 ist, beendet es. Was dazzle auf die Standardausgabe
+        schreibt, den Text des Modells an den Stellen, an denen eine Regel
+        gescheitert ist, wird nicht aufbewahrt. In beiden Fällen ist der
+        Quellbaum so, wie er vorher war
+        (<xref linkend="dev-building-stale"/>). Findet das Skript kein dazzle,
+        so meldet es das, bevor irgendetwas erzeugt wird. Mit einem
+        <envar>DAZZLE</envar>, das nichts Vorhandenes nennt, meldete es:</para>
+      <screen>generate: no dazzle: /nowhere/dazzle is not a program (it is looked for on the PATH, or DAZZLE names it)</screen>
+      <para>Eine Warnung von dazzle – eine Zeile ohne die Marke – wird
+        angezeigt und hält das Skript nicht an. Der unveränderte Generator
+        ruft keine Warnung hervor: Erscheint nach einer Änderung eine Zeile auf der
+        Standardfehlerausgabe, so kommt sie von dieser Änderung.</para>
+    </section>
+
+    <section xml:id="dev-building-generate-elsewhere">
+      <title>Anderswo erzeugen</title>
+      <para><indexterm><primary><envar>FIRE_OUT</envar></primary></indexterm>Das Stylesheet schreibt unterhalb des Verzeichnisses, in dem dazzle
+        gestartet wird, nicht unterhalb dessen, in dem das Stylesheet oder das
+        Modell liegt. Das nutzen die Skripte, die ein geändertes Modell testen
+        (<filename>tools/variant-test.sh</filename>,
+        <filename>tools/upgrade-test.sh</filename>): Sie erzeugen in einem
+        temporären Verzeichnis ein eigenes Modell, kopieren die beiden Pakete
+        dort in ein Verzeichnis
+        <filename role="made">packages/</filename>, starten dazzle in diesem
+        Verzeichnis mit dem Stylesheet des Quellbaums und ihrem Modell und
+        rufen <filename>tools/schema.sh</filename> mit der Variablen
+        <envar>FIRE_OUT</envar> auf, die das Verzeichnis nennt, in dem es
+        statt im Quellbaum arbeitet. Der Variantentest tastet keine der
+        erzeugten Dateien des Quellbaums an. Der Upgrade-Test beginnt auch mit
+        dem Server des Quellbaums selbst – er führt
+        <filename>tools/generate.sh</filename> aus und baut
+        <filename role="made">server/build/fire</filename> für die Datenbank,
+        von der beide Server dann ausgehen.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-building-build">
+    <title>Der Build</title>
+    <para><indexterm significance="preferred"><primary>Bauen</primary><secondary>den Server</secondary></indexterm><indexterm><primary><command>scaly build</command></primary></indexterm>Von der Wurzel des Quellbaums aus:</para>
+    <programlisting language="sh">mkdir -p server/build
+scaly build server/fire.scaly -o server/build/fire</programlisting>
+    <para>Die erste Zeile ist einmal nötig. Ohne sie kompiliert die zweite in
+      einem Quellbaum, in dem noch nichts gebaut wurde, alles und scheitert
+      dann am letzten Schritt, weil das Werkzeug das Verzeichnis für seine
+      Ausgabe nicht anlegt:</para>
+    <screen>ld: open() failed, errno=2 (No such file or directory) for 'server/build/fire'
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+Error: Linker failed</screen>
+    <para>(Die Meldung stammt vom Linker des Rechners, auf dem dies ausgeführt
+      wurde; ein anderes System formuliert sie anders.) Die Skripte, die
+      bauen, legen das Verzeichnis selbst an.</para>
+    <para>Das Ergebnis ist eine einzige ausführbare Datei,
+      <filename role="made">server/build/fire</filename>, von rund acht
+      Megabyte. Sie enthält das Laufzeitsystem, die Pakete und das ganze
+      Modell; zur Laufzeit liest sie die Umgebung, die Datenbank, das
+      Web-Verzeichnis und, für eine Datenbank, die sie gerade angelegt hat,
+      ein Verzeichnis mit Anfangsdaten, wenn es eins gibt
+      (<xref linkend="install-configuring"/>).</para>
+
+    <section xml:id="dev-building-release">
+      <title>Ein Release-Build</title>
+      <para><indexterm><primary>Bauen</primary><secondary>für ein Release</secondary></indexterm>Mit <option>--release</option> optimiert das Werkzeug:</para>
+      <programlisting language="sh">scaly build server/fire.scaly -o server/build/fire-release --release</programlisting>
+      <para>Unter dem Namen <filename role="made">fire-release</filename> baut
+        auch <filename>tools/throughput.sh</filename>, sodass die beiden
+        Builds nebeneinanderliegen. Die Vergleiche von Antworten und Zeilen
+        (<filename>tools/measure.sh</filename>,
+        <filename>tools/variant-test.sh</filename>,
+        <filename>tools/upgrade-test.sh</filename>) bauen ohne die Option; die
+        Messung dessen, was die Server in einer Sekunde leisten, baut beide
+        Server als Release. Ein Messwert für den Durchsatz, der von einem
+        Build ohne die Option stammt, sagt nichts.</para>
+    </section>
+
+    <section xml:id="dev-building-packages">
+      <title>Wie die Pakete gefunden werden</title>
+      <para><indexterm><primary>Pakete</primary><secondary>wo der Build sie findet</secondary></indexterm>Ein Paket von Scaly ist ein Verzeichnis
+        <literal>packages/</literal><replaceable>Name</replaceable><literal>/</literal><replaceable>Version</replaceable><literal>/</literal>
+        mit einer Wurzeldatei, die wie das Paket heißt und die Pakete, die es
+        braucht, und seine Module nennt; die Version ist der Name des
+        Verzeichnisses und steht sonst nirgends. Das Programm
+        deklariert</para>
+      <programlisting language="scaly">package scaly 0.2.0
+package pg 0.2.0
+package fhir 0.1.0</programlisting>
+      <para>und <filename>packages/fhir/0.1.0/fhir.scaly</filename> deklariert
+        seinerseits <literal>scaly</literal>, <literal>http</literal>,
+        <literal>json</literal>, <literal>pg</literal>,
+        <literal>sqlite</literal> und <literal>tds</literal>. Das Werkzeug
+        sucht ein Paket zuerst unter denen seiner Installation und dann in
+        <literal>./packages</literal> des Verzeichnisses, in dem es läuft.
+        Alle außer <literal>fhir</literal> gehören zur Installation;
+        <literal>fhir</literal> wird nur gefunden, weil der Build in der
+        Wurzel des Quellbaums gestartet wird
+        (<xref linkend="dev-building-root"/>). Die beiden anderen Programme
+        des Quellbaums finden ihre Pakete auf dieselbe Weise: Der Test des
+        Clients deklariert <literal>fhirclient</literal> und das erzeugte
+        <literal>fireclient</literal>, der Konverter nur
+        <literal>scaly</literal> und <literal>json</literal>.</para>
+      <para><indexterm><primary>Cache kompilierter Pakete</primary></indexterm>Ein Paket wird einmal kompiliert und liegt dann im Cache des
+        Werkzeugs, außerhalb des Quellbaums, unter einem Schlüssel, der aus
+        seinen Dateien berechnet ist. Davon hängt ab, was ein Build kostet:
+        Der erste Build auf einem Rechner kompiliert die Pakete der
+        Installation und das Laufzeitsystem; ein Build nach einer Änderung an
+        einer Datei des Laufzeitsystems kompiliert das Laufzeitsystem und das
+        Programm neu; ein Build nach einer Änderung des Modells kompiliert nur
+        das Programm, das aus zwei langen Texten besteht und in den Läufen für
+        dieses Buch in etwa einer Sekunde kompiliert war. Wurde an einer Datei
+        eines Pakets nur der Zeitstempel geändert, so wird kein Paket neu
+        kompiliert. Die Variable <envar role="scaly">SCALY_CACHE</envar> nennt
+        ein anderes Verzeichnis für den Cache; mit einem leeren zeigt ein
+        Build, wie lange ein erster Build auf einem Rechner dauert – auf dem
+        Rechner, auf dem dies geschrieben wurde, höchstens einige Dutzend
+        Sekunden.</para>
+    </section>
+
+    <section xml:id="dev-building-checkout">
+      <title>Mit einer Arbeitskopie von Scaly bauen: <envar>FIRE_SCALY_HOME</envar></title>
+      <para><indexterm significance="preferred"><primary><envar>FIRE_SCALY_HOME</envar></primary></indexterm><indexterm><primary><envar>SCALY_HOME</envar></primary></indexterm>Die Skripte, die bauen
+        – <filename>tools/measure.sh</filename>,
+        <filename>tools/throughput.sh</filename>,
+        <filename>tools/variant-test.sh</filename> und
+        <filename>tools/upgrade-test.sh</filename> den Scaly-Server,
+        <filename>tools/pin-model.sh</filename> den Konverter –, nehmen das
+        installierte Werkzeug, wenn nicht <envar>FIRE_SCALY_HOME</envar> eine
+        Arbeitskopie von Scaly nennt. Dann bauen sie mit dem Werkzeug, das in
+        dieser Arbeitskopie gebaut wurde
+        (<filename role="made">scalyc/build/scaly</filename> darin), und mit
+        deren Paketen, indem sie dem Werkzeug die Arbeitskopie als
+        <envar>SCALY_HOME</envar> übergeben. Das ist dazu da, fire mit einer
+        Änderung am Compiler oder an einem der Pakete der Installation zu
+        erproben, bevor eine Toolchain sie enthält;
+        <filename>tools/measure.sh</filename> meldet in einer Zeile seiner
+        Ausgabe, dass es so gebaut hat. Ohne die Variable entfernt dieses
+        Skript für seinen Build ein <envar>SCALY_HOME</envar>, das aus der
+        Umgebung des Aufrufers kommt, damit das installierte Werkzeug seine
+        Pakete nicht an einer anderen Stelle sucht.</para>
+      <para><filename>tools/generate.sh</filename> baut nichts und liest die
+        Variable nicht.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-building-where">
+    <title>Was danach wo liegt</title>
+    <para><indexterm><primary>erzeugte Dateien</primary><secondary>die Liste</secondary></indexterm>Nichts davon liegt im Repository
+      (<xref linkend="dev-overview-not-committed"/>).</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="36*"/>
+        <colspec colwidth="24*"/>
+        <colspec colwidth="40*"/>
+        <thead>
+          <row>
+            <entry>Datei oder Verzeichnis</entry>
+            <entry>Geschrieben von</entry>
+            <entry>Was es ist</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><filename role="made">server/fire.scaly</filename></entry>
+            <entry><filename>codegen/model.scm</filename></entry>
+            <entry>das Programm</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/fire/Model.scaly</filename></entry>
+            <entry><filename>codegen/model.scm</filename>, <filename>codegen/search.scm</filename></entry>
+            <entry>das Modell als Datensätze</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/fire/sql/</filename></entry>
+            <entry>Prozeduren von upstream, aufgerufen von <filename>codegen/model.scm</filename></entry>
+            <entry>die Skripte des Schemas als SQL-Dateien zum Lesen</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/fire/Schema.scaly</filename></entry>
+            <entry><filename>tools/schema.sh</filename></entry>
+            <entry>dieselben Skripte als Datensätze; daraus wird das Programm gebaut</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/wwwroot/</filename></entry>
+            <entry>gemeinsame Dateien aus <filename>upstream/codegen/</filename>; <filename>upstream/codegen/documentation.dsl</filename>; kopiert</entry>
+            <entry>das Web-Verzeichnis, das dem Server mit <envar>ASPNETCORE_WEBROOT</envar> genannt wird</entry>
+          </row>
+          <row>
+            <entry><filename role="made">packages/fireclient/0.1.0/</filename></entry>
+            <entry><filename>codegen/client.scm</filename></entry>
+            <entry>die Suchparameter für den Client</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/build/fire</filename>, <filename role="made">server/build/fire-release</filename></entry>
+            <entry><command>scaly build</command></entry>
+            <entry>der Server</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/build/client-test</filename></entry>
+            <entry><filename>tools/measure.sh</filename> mit <literal>client</literal></entry>
+            <entry>das Testprogramm des Clients</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/build/fhir-to-xml</filename></entry>
+            <entry><filename>tools/pin-model.sh</filename></entry>
+            <entry>der Konverter</entry>
+          </row>
+          <row>
+            <entry><filename role="made">upstream/fhir-r5/</filename></entry>
+            <entry><filename>upstream/tools/fetch-definitions.sh</filename></entry>
+            <entry>die Definitionen von HL7, geholt, wenn das Modell neu erzeugt wird</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Die Dateien in <filename role="made">server/fire/sql/</filename>
+      liest weder der Build noch der Server. Sie sind ein Zwischenschritt: Was
+      die Prozeduren von upstream für ein Skript liefern
+      (<function>schema-sql</function> und die übrigen dieser Art in
+      <filename>upstream/codegen/migration.scm</filename>), lässt sich im
+      Stylesheet nicht zerlegen, um es für eine Zeichenkette von Scaly zu
+      maskieren. Darum schreibt das Stylesheet es, wie es ist, und
+      <filename>tools/schema.sh</filename> übernimmt das Maskieren.</para>
+    <para>Alles, was die C#-Seite erzeugt, liegt unterhalb von
+      <filename>upstream/</filename> und ist das Thema von
+      <xref linkend="dev-upstream"/>.</para>
+  </section>
+
+  <section xml:id="dev-building-again">
+    <title>Was nach einer Änderung noch einmal getan wird</title>
+    <para><indexterm><primary>Bauen</primary><secondary>nach einer Änderung</secondary></indexterm>Die Tabelle sagt, was den gebauten Server auf den Stand einer Änderung
+      bringt. Was nach der Änderung dann fällig ist – welcher Vergleich mit
+      dem C#-Server –, ist das Thema von
+      <xref linkend="dev-change"/>.</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="42*"/>
+        <colspec colwidth="58*"/>
+        <thead>
+          <row>
+            <entry>Geändert</entry>
+            <entry>Noch einmal zu tun</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><filename>model/fhir.xml</filename>, <filename>model/fire.dtd</filename></entry>
+            <entry><filename>tools/generate.sh</filename>, dann der Build; das Laufzeitsystem wird nicht neu kompiliert</entry>
+          </row>
+          <row>
+            <entry>eine Datei in <filename>codegen/</filename></entry>
+            <entry><filename>tools/generate.sh</filename>, dann der Build</entry>
+          </row>
+          <row>
+            <entry>eine Datei in <filename>upstream/codegen/</filename>, die <filename>codegen/scaly.dsl</filename> einbindet</entry>
+            <entry>dasselbe – und auch die C#-Seite wird neu erzeugt und gebaut (<xref linkend="dev-upstream"/>)</entry>
+          </row>
+          <row>
+            <entry>eine Datei in <filename>packages/fhir/</filename></entry>
+            <entry>nur der Build</entry>
+          </row>
+          <row>
+            <entry><filename>documentation/fire.xml</filename>, eine Stilvorlage oder ein Bild von upstream</entry>
+            <entry>nur <filename>tools/generate.sh</filename>: Es ändert sich nur das Web-Verzeichnis, und das steckt nicht in der ausführbaren Datei</entry>
+          </row>
+          <row>
+            <entry><filename>packages/fhirclient/</filename>, <filename>codegen/client.scm</filename></entry>
+            <entry>für das Zweite <filename>tools/generate.sh</filename>; dann werden die Programme neu gebaut, die den Client verwenden, der Server nicht</entry>
+          </row>
+          <row>
+            <entry><filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename></entry>
+            <entry><filename>tools/pin-model.sh</filename>, das den Konverter baut und das Modell schreibt; dann wie bei einem geänderten Modell, falls sich das Modell geändert hat</entry>
+          </row>
+          <row>
+            <entry>die Scaly-Installation</entry>
+            <entry>der Build; der Cache hält die Pakete jedes Compilers getrennt</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Die Vergleichsskripte verlassen sich beim Scaly-Server auf nichts
+      davon: Jedes erzeugt und baut ihn, bevor es ihn startet – mit
+      <filename>tools/generate.sh</filename> oder, bei einem eigenen Modell,
+      mit dem Generator, der dafür in einem temporären Verzeichnis gestartet
+      wird (<xref linkend="dev-building-generate-elsewhere"/>). Beim C#-Server
+      ist es anders. <filename>tools/measure.sh</filename> und
+      <filename>tools/throughput.sh</filename> bauen, was
+      <filename>upstream/fire.sh</filename> vorher erzeugt hat, und erzeugen
+      es nicht selbst; nur die beiden Skripte für ein geändertes Modell
+      erzeugen einen C#-Server, und zwar aus dem Modell, das sie selbst
+      hergestellt haben (<xref linkend="dev-testing"/>).</para>
+  </section>
+
+  <section xml:id="dev-building-variables">
+    <title>Die Variablen zum Erzeugen und Bauen</title>
+    <para><indexterm><primary>Umgebungsvariablen</primary><secondary>zum Erzeugen und Bauen</secondary></indexterm>Alle an einer Stelle. Die Variablen der Vergleiche stehen in
+      <xref linkend="dev-testing"/>, die Einstellungen, die der Server liest,
+      in <xref linkend="install-configuring"/>.</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="28*"/>
+        <colspec colwidth="72*"/>
+        <tbody>
+          <row>
+            <entry><envar>DAZZLE</envar></entry>
+            <entry>das dazzle, mit dem erzeugt wird, anstelle des <command>dazzle</command> im <envar>PATH</envar></entry>
+          </row>
+          <row>
+            <entry><envar>SP_ENCODING</envar></entry>
+            <entry>wird von jedem Skript, das dazzle startet, für dessen Parser auf <literal>utf-8</literal> gesetzt; wer dazzle von Hand mit dem Modell startet, setzt es ebenso</entry>
+          </row>
+          <row>
+            <entry><envar>FIRE_OUT</envar></entry>
+            <entry>das Verzeichnis, in dem <filename>tools/schema.sh</filename> statt im Quellbaum arbeitet</entry>
+          </row>
+          <row>
+            <entry><envar>FIRE_SCALY_HOME</envar></entry>
+            <entry>eine Arbeitskopie von Scaly, mit der die Vergleichsskripte den Scaly-Server bauen und <filename>tools/pin-model.sh</filename> den Konverter</entry>
+          </row>
+          <row>
+            <entry><envar>SCALY_HOME</envar></entry>
+            <entry>wo das Werkzeug die Pakete der Installation sucht; das installierte Werkzeug setzt die Variable selbst</entry>
+          </row>
+          <row>
+            <entry><envar role="scaly">SCALY_CACHE</envar></entry>
+            <entry>der Cache des Werkzeugs für kompilierte Pakete, anstelle des Caches im Benutzerverzeichnis</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+  </section>
+
+  <section xml:id="dev-building-must">
+    <title>Was gelten muss</title>
+
+    <section xml:id="dev-building-installed-scaly">
+      <title>Ein Build nimmt das installierte Scaly; eine Arbeitskopie wird mit Absicht genannt</title>
+      <para><indexterm><primary>Scaly</primary><secondary>installiert, nicht aus einer Arbeitskopie</secondary></indexterm>Der Quellbaum verspricht, dass er sich mit einer veröffentlichten
+        Toolchain bauen lässt: mit dem Werkzeug im <envar>PATH</envar> und
+        dessen Paketen, ohne dass etwas von Hand in
+        <filename role="made">packages/</filename> verlinkt ist. Ohne weitere
+        Angabe baut jedes Skript so. <envar>FIRE_SCALY_HOME</envar> ist der
+        einzige Weg daran vorbei – <filename>tools/measure.sh</filename>
+        meldet ausdrücklich, dass es ihn genommen hat, die anderen Skripte
+        nehmen ihn ohne eine Meldung –, und ein Ergebnis, das so entstanden
+        ist, sagt etwas über diese Arbeitskopie. Eine Änderung an fire, die
+        sich nur mit einer Arbeitskopie bauen lässt, ist nicht fertig: Die
+        Quellen warten auf die Toolchain, die enthält, was sie verwenden, oder
+        verzichten darauf. Kein Paket der Installation wird in den Quellbaum
+        kopiert, um es dort zu ändern – das Werkzeug nähme die Kopie ohnehin
+        nicht, weil es zuerst in der Installation sucht.</para>
+    </section>
+
+    <section xml:id="dev-building-root">
+      <title>Das Werkzeug wird in der Wurzel des Quellbaums gestartet</title>
+      <para><indexterm><primary>Bauen</primary><secondary>von der Wurzel des Quellbaums aus</secondary></indexterm>Das Paket <literal>fhir</literal> wird in
+        <literal>./packages</literal> des Verzeichnisses gesucht, in dem das
+        Werkzeug läuft. Wird der Build in
+        <filename role="made">server/</filename> gestartet, so endet er mit
+        „package not found: fhir 0.1.0“ (Paket nicht gefunden) und den beiden
+        Stellen, an denen er gesucht hat, der Installation und
+        <literal>./packages</literal> dieses Verzeichnisses. Jedes Skript
+        wechselt deshalb in die Wurzel, bevor es baut, und nennt das Programm
+        mit seinem Pfad von dort aus,
+        <literal>server/fire.scaly</literal>. So zeigt auch der Kommentar am
+        Kopf des erzeugten Programms die beiden Befehle.</para>
+    </section>
+
+    <section xml:id="dev-building-output-directory">
+      <title>Das Verzeichnis der ausführbaren Datei wird vor dem Build angelegt</title>
+      <para><indexterm><primary><filename role="made">server/build/</filename></primary></indexterm><command>scaly build</command> schreibt seine Ausgabe an die
+        angegebene Stelle und legt kein Verzeichnis dafür an; ohne
+        <filename role="made">server/build/</filename> scheitert der Build im
+        Linker, nachdem alles kompiliert ist
+        (<xref linkend="dev-building-build"/>). Ein Skript, das baut, führt
+        zuerst <literal>mkdir -p server/build</literal> aus, und wer den
+        Befehl einem Leser zeigt, schreibt diese Zeile dazu. Es ist das
+        Verzeichnis, das <filename>.gitignore</filename> für Gebautes nennt:
+        Wird eine ausführbare Datei anderswo in den Quellbaum geschrieben, so
+        bietet Git sie für den nächsten Commit an.</para>
+    </section>
+
+    <section xml:id="dev-building-generate-first">
+      <title>Das Erzeugte wird neu erzeugt, bevor man sich darauf verlässt</title>
+      <para><indexterm><primary>erzeugte Dateien</primary><secondary>können veraltet sein</secondary></indexterm>Nichts verbindet eine erzeugte Datei mit dem, woraus sie erzeugt
+        wurde. Ein Build sieht sich weder das Modell noch den Generator noch
+        die Dateien von upstream an; er kompiliert die Datei
+        <filename role="made">Model.scaly</filename>, die daliegt. Ein Server,
+        der nach einer Änderung am Modell gebaut wird, ohne dass
+        <filename>tools/generate.sh</filename> dazwischen lief, ist der Server
+        des vorigen Modells, und nichts weist darauf hin. Aus diesem Grund
+        erzeugen die Vergleichsskripte zu Beginn alles neu, und wer von Hand
+        baut, tut nach jeder Änderung außerhalb von
+        <filename>packages/fhir/</filename> dasselbe.</para>
+    </section>
+
+    <section xml:id="dev-building-stale">
+      <title>Das Erzeugte tritt als Ganzes an die Stelle des Alten oder gar nicht</title>
+      <para><indexterm><primary><filename role="made">server/fire/sql/</filename></primary></indexterm><filename>tools/generate.sh</filename> erzeugt alles in einem
+        eigenen Verzeichnis und tauscht die vier Dinge, die es erzeugt, erst
+        am Ende aus, jedes als Ganzes:</para>
+      <programlisting language="sh">for f in server/fire.scaly server/fire server/wwwroot packages/fireclient; do
+  rm -rf "$f"
+  mv "$MADE/tree/$f" "$f"
+done</programlisting>
+      <para>Daraus folgt zweierlei. Ein Lauf, der scheitert, lässt den
+        Quellbaum, wie er war: Mit einem falsch geschriebenen Namen in einer
+        Datei in <filename>codegen/</filename> endete das Skript mit Status 1,
+        und jede Datei des Quellbaums hatte dieselben Bytes wie vorher. Und
+        von einem früheren Lauf bleibt nichts zurück. Das ist vor allem für
+        <filename role="made">server/fire/sql/</filename> wichtig, weil
+        <filename>tools/schema.sh</filename> aus jeder Datei dort einen
+        Datensatz macht: Das Skript eines Upgrade-Schritts, der aus dem Modell
+        herausgenommen wurde, käme sonst weiterhin in den gebauten Server,
+        und der enthielte ein Skript, das sein Modell nicht kennt. Eine Datei,
+        die von Hand dorthin gelegt worden war, war nach dem nächsten Lauf
+        weg, und die neun Skripte waren da.</para>
+      <para>Schreibt der Generator etwas Neues, so kommt dessen Name in diese
+        Schleife und in die Prüfung davor; bis dahin endet das Skript und
+        meldet, dass das Neue kein Teil des Servers ist. Was die Skripte für
+        ein geändertes Modell erzeugen, liegt in einem temporären Verzeichnis,
+        das sie zuerst leeren. Das sichert kein Test.</para>
+    </section>
+
+    <section xml:id="dev-building-do-not-edit">
+      <title>Eine erzeugte Datei wird nie bearbeitet</title>
+      <para><indexterm><primary>erzeugte Dateien</primary><secondary>werden nicht bearbeitet</secondary></indexterm>Jede erzeugte Scaly-Datei beginnt mit einer Zeile, die sagt, welches
+        Skript sie woraus erzeugt hat, und mit „Do not edit“ (nicht
+        bearbeiten). Eine Änderung dort ist mit dem nächsten Lauf von
+        <filename>tools/generate.sh</filename> weg, und bis dahin ist der
+        Server einer, den kein Modell und kein Generator beschreibt. Was in
+        einer erzeugten Datei anders sein soll, wird dort geändert, wo es
+        herkommt: im Modell, in einer Datei in
+        <filename>codegen/</filename>, in einer gemeinsamen Datei in
+        <filename>upstream/codegen/</filename> oder in
+        <filename>tools/schema.sh</filename>. Eine Änderung zuerst in der
+        erzeugten Datei auszuprobieren, um zu sehen, was das Laufzeitsystem
+        daraus macht, ist ein zulässiger Versuch; er endet damit, dass der
+        Generator diesen Text schreibt.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-building-tests">
+    <title>Was den Build sichert</title>
+    <para>Der Build hat keinen eigenen Test; er ist dadurch gesichert, dass er
+      benutzt wird. Jedes Vergleichsskript und auch <command>tools/measure.sh
+      checks</command> erzeugt und baut zuerst den Scaly-Server und bricht mit
+      einer eigenen Zeile und den Meldungen des Werkzeugs ab, wenn eines von
+      beiden misslingt; bei <filename>tools/measure.sh</filename> lauten die
+      Zeilen „the generated sources are not made“ (die erzeugten Quellen sind
+      nicht entstanden) und „the Scaly server does not build“ (der
+      Scaly-Server lässt sich nicht bauen)
+      (<xref linkend="dev-testing"/>). Ob das Modell im Quellbaum noch das
+      ist, was der Konverter schreibt, prüft
+      <filename>tools/pin-model.sh</filename> mit <option>--check</option>
+      (<xref linkend="dev-model"/>).</para>
+  </section>
+</chapter>

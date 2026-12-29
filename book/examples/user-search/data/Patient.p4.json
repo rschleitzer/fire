@@ -1,0 +1,3 @@
+{"resourceType":"Patient","id":"p4",
+ "name":[{"family":"Özdemir","given":["Ava"]}],
+ "gender":"female","birthDate":"1990-11-20","deceasedBoolean":true}

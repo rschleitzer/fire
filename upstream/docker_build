@@ -1,9 +1,10 @@
 #!/bin/bash
 
-VERSION="v1.0.0"
+# Publishes the generated server and builds a container image of it on this
+# machine. IMAGE names the image and its tag (fire:latest).
+set -eu
+cd "$(dirname "$0")"
+IMAGE="${IMAGE:-fire:latest}"
 
 dotnet publish server/Fire.csproj -c Release
-docker buildx build --platform linux/amd64,linux/arm64 \
-  -t ghcr.io/rschleitzer/fire:latest \
-  -t ghcr.io/rschleitzer/fire:$VERSION \
-  --push .
+docker build -t "$IMAGE" .

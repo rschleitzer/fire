@@ -19,17 +19,15 @@
 (define (bundle-js)
     (file "Bundle.js" ($
 "function buildBundle() {
-    var jsonElement = document.getElementById('json');
-    if (jsonElement == null)
+    var bundle = takePageJson();
+    if (bundle == null)
         return;
-    var bundle = JSON.parse(jsonElement.childNodes[0].textContent.replace('-/->', '-->'));
-    jsonElement.parentElement.removeChild(jsonElement);
 
     var body = document.body;
     body.innerHTML = '';
 
     var total = bundle.total ?? 0;
-    body.insertAdjacentHTML('beforeend', `<p>The query returned ${total} resources.</p>`);
+    body.insertAdjacentHTML('beforeend', `<p>The query returned ${escapeHtml(total)} resources.</p>`);
 
     body.insertAdjacentHTML('beforeend', `
     <table><tbody><tr>
@@ -40,33 +38,31 @@
 
     // Pagination links
     var linkHtml = '<table><tbody><tr>';
-    var selfUrl = null;
     if (bundle.link) {
         for (var link of bundle.link) {
             if (link.relation == 'self') {
-                selfUrl = link.url;
-                var separator = selfUrl.indexOf('?') >= 0 ? '&' : '?';
-                linkHtml += `<td><a href='${selfUrl}${separator}_format=json' download='Bundle.json'>JSON</a></td>`;
-                linkHtml += `<td><a href='${selfUrl}${separator}_format=xml' download='Bundle.xml'>XML</a></td>`;
+                linkHtml += `<td><a href='${escapeHtml(formatUri('json'))}' download='Bundle.json'>JSON</a></td>`;
+                linkHtml += `<td><a href='${escapeHtml(formatUri('xml'))}' download='Bundle.xml'>XML</a></td>`;
             }
             else if (link.relation == 'first')
-                linkHtml += `<td><a href='${link.url}'>first</a></td>`;
+                linkHtml += `<td><a href='${escapeHtml(pageUri(link.url))}'>first</a></td>`;
             else if (link.relation == 'last')
-                linkHtml += `<td><a href='${link.url}'>last</a></td>`;
+                linkHtml += `<td><a href='${escapeHtml(pageUri(link.url))}'>last</a></td>`;
             else if (link.relation == 'previous')
-                linkHtml += `<td><a href='${link.url}'>previous</a></td>`;
+                linkHtml += `<td><a href='${escapeHtml(pageUri(link.url))}'>previous</a></td>`;
             else if (link.relation == 'next')
-                linkHtml += `<td><a href='${link.url}'>next</a></td>`;
+                linkHtml += `<td><a href='${escapeHtml(pageUri(link.url))}'>next</a></td>`;
         }
     }
     linkHtml += '</tr></tbody></table>';
     body.insertAdjacentHTML('beforeend', linkHtml);
 
-    // Table header
+    // Table header: the columns of the first resource's type
     var headerColumnsString = '';
     var entries = bundle.entry ?? [];
-    if (entries.length > 0) {
-        switch (entries[0].resource.resourceType) {
+    var columnsType = entries.find(entry => entry.resource)?.resource.resourceType;
+    if (columnsType) {
+        switch (columnsType) {
 "
     (for-active-resources (lambda (resource)
         (let ((rn (name-of resource)))
@@ -107,51 +103,62 @@
     var tableBody = document.getElementById('body');
     entries.forEach((entry) => {
         var resource = entry.resource;
+        if (!resource) {
+            // a deletion in a history, or an entry that only says a request
+            var [deletedType, deletedId] = (entry.request?.url ?? '').split('/');
+            tableBody.insertAdjacentHTML('beforeend', `<tr>
+    <td></td>
+    <td>${escapeHtml(deletedType)}</td>
+    <td>${escapeHtml(deletedId)}</td>
+    <td>${entry.request?.method == 'DELETE' ? 'deleted' : ''}</td>
+    <td>${escapeHtml(entry.response?.lastModified)}</td></tr>`);
+            return;
+        }
         var rowString = getMetaDataElements(resource);
-        switch (resource.resourceType) {
+        if (resource.resourceType === columnsType) switch (resource.resourceType) {
 "   (for-active-resources (lambda (resource)
         (let ((rn (name-of resource)))
             ($"            case '"rn"':
 "               (case rn
                     (("Binary") ($
 "                rowString += `
-    <td>${resource.contentType ?? \"\"}</td>
-    <td>${resource.contentType?.startsWith(\"image/\") ? \"<img src='/" (route-prefix) "/Binary/\" + resource.id + \"' style='max-height:60px;max-width:80px;'>\" : \"\"}</td>
+    <td>${escapeHtml(resource.contentType)}</td>
+    <td>${resource.contentType?.startsWith(\"image/\") ? \"<img src='/" (route-prefix) "/Binary/\" + pathSegment(resource.id) + \"' style='max-height:60px;max-width:80px;'>\" : \"\"}</td>
 `;
 "))
                     (("Observation") ($
 "                rowString += `
-    <td>${resource.status ?? \"\"}</td>
-    <td>${resource.code?.coding?.at(0).code ?? \"\"}</td>
-    <td>${resource.effectiveDateTime ?? \"\"}</td>
-    <td>${resource.effectivePeriod?.start ?? \"\"}</td>
-    <td>${resource.effectivePeriod?.end ?? \"\"}</td>
-    <td><a href=\"/" (route-prefix) "/${resource.subject?.reference ?? \"\"}\">${resource.subject?.reference ?? \"\"}</a></td>
-    <td><a href=\"/" (route-prefix) "/${resource.device?.reference ?? \"\"}\">${resource.device?.reference ?? \"\"}</a></td>
+    <td>${escapeHtml(resource.status)}</td>
+    <td>${escapeHtml(resource.code?.coding?.at(0)?.code)}</td>
+    <td>${escapeHtml(resource.effectiveDateTime)}</td>
+    <td>${escapeHtml(resource.effectivePeriod?.start)}</td>
+    <td>${escapeHtml(resource.effectivePeriod?.end)}</td>
+    <td>${resource.subject?.reference != undefined ? buildUriLink(resource.subject.reference) : ''}</td>
+    <td>${resource.device?.reference != undefined ? buildUriLink(resource.device.reference) : ''}</td>
 `;
 "                    ))
                     (("Patient") ($
 "                rowString += `
-    <td>${resource.identifier?.at(0).value ?? \"\"}</td>
-    <td>${resource.name?.at(0).given ?? \"\"}</td>
-    <td>${resource.name?.at(0).family ?? \"\"}</td>
-    <td>${resource.gender ?? \"\"}</td>
-    <td>${resource.birthDate ?? \"\"}</td>
-    <td>${resource.address?.at(0).line?.at(0) ?? \"\"}</td>
-    <td>${resource.address?.at(0).postalCode ?? \"\"}</td>
-    <td>${resource.address?.at(0).city ?? \"\"}</td>
-    <td>${resource.active ?? \"\"}</td>
+    <td>${escapeHtml(resource.identifier?.at(0)?.value)}</td>
+    <td>${escapeHtml(resource.name?.at(0)?.given)}</td>
+    <td>${escapeHtml(resource.name?.at(0)?.family)}</td>
+    <td>${escapeHtml(resource.gender)}</td>
+    <td>${escapeHtml(resource.birthDate)}</td>
+    <td>${escapeHtml(resource.address?.at(0)?.line?.at(0))}</td>
+    <td>${escapeHtml(resource.address?.at(0)?.postalCode)}</td>
+    <td>${escapeHtml(resource.address?.at(0)?.city)}</td>
+    <td>${escapeHtml(resource.active)}</td>
 `;
 "                    ))
                     (("Practitioner") ($
 "                rowString += `
-    <td>${resource.identifier?.at(0).value ?? \"\"}</td>
-    <td>${resource.name?.at(0).family ?? \"\"}</td>
-    <td>${resource.name?.at(0).given ?? \"\"}</td>
-    <td>${resource.address?.at(0).line?.at(0) ?? \"\"}</td>
-    <td>${resource.address?.at(0).postalCode ?? \"\"}</td>
-    <td>${resource.address?.at(0).city ?? \"\"}</td>
-    <td>${resource.active ?? \"\"}</td>
+    <td>${escapeHtml(resource.identifier?.at(0)?.value)}</td>
+    <td>${escapeHtml(resource.name?.at(0)?.family)}</td>
+    <td>${escapeHtml(resource.name?.at(0)?.given)}</td>
+    <td>${escapeHtml(resource.address?.at(0)?.line?.at(0))}</td>
+    <td>${escapeHtml(resource.address?.at(0)?.postalCode)}</td>
+    <td>${escapeHtml(resource.address?.at(0)?.city)}</td>
+    <td>${escapeHtml(resource.active)}</td>
 `;
 "                    ))
                     (else "")
@@ -166,73 +173,87 @@
     });
 }
 
+// This page's address, its answer in another form.
+function formatUri(format) {
+    var url = new URL(window.location.href);
+    url.searchParams.set('_format', format);
+    return url.pathname + url.search;
+}
+
 function getMetaDataElements(resource) {
     var entryColumnsString = `<tr>
-    <td><input type=\"checkbox\" id=\"${resource.resourceType}/${resource.id}\"></input>
-    </td><td><a href=\"${getHistoryHref(resource)}\">${resource.resourceType}</a></td>
-    <td>${resource.id}</td>
-    <td>${resource.meta?.versionId ?? ''}</td>
-    <td>${resource.meta?.lastUpdated ?? ''}</td>`;
+    <td><input type=\"checkbox\" id=\"${escapeHtml(resource.resourceType)}/${escapeHtml(resource.id)}\"></input>
+    </td><td><a href=\"${getHistoryHref(resource)}\">${escapeHtml(resource.resourceType)}</a></td>
+    <td>${escapeHtml(resource.id)}</td>
+    <td>${escapeHtml(resource.meta?.versionId)}</td>
+    <td>${escapeHtml(resource.meta?.lastUpdated)}</td>`;
     return entryColumnsString;
 }
 
+// The address of a resource's version, as the value of an attribute.
 function getHistoryHref(resource) {
-    var pathParts = window.location.pathname.split('/');
-    if (pathParts[pathParts.length - 1] === '_history') {
-        return `_history/${resource.meta.versionId}`;
-    }
-    return `${resource.resourceType}/${resource.id}/_history/${resource.meta.versionId}`;
+    var href = `/" (route-prefix) "/${pathSegment(resource.resourceType)}/${pathSegment(resource.id)}`;
+    if (resource.meta?.versionId != undefined)
+        href += `/_history/${pathSegment(resource.meta.versionId)}`;
+    return href;
 }
 
-function deleteSelected() {
+async function deleteSelected() {
     if (window.confirm('All selected resources will be deleted!')) {
         var body = document.getElementById('body');
-        var ids = \"\";
-        var resourceName = \"\";
+        var idsByType = {};
         for (var row of body.children) {
             var td = row.children[0];
             var input = td.children[0];
-            if (input.checked) {
+            if (input?.checked) {
                 var inputId = input.id;
-                var idParts = inputId.split('/');
-                if (resourceName == \"\")
-                    resourceName = idParts[0];
-                else
-                    ids += \",\";
-                ids += idParts[1];
+                var slash = inputId.indexOf('/');
+                if (slash == inputId.length - 1)
+                    continue; // (without an id it would be a criterion that finds others)
+                (idsByType[inputId.slice(0, slash)] ??= []).push(encodeURIComponent(inputId.slice(slash + 1)));
             }
         }
 
-        if (ids.length > 0) {
-            fetch(`/" (route-prefix) "/${resourceName}?_id=${ids}`, {
-                method: 'DELETE',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Accept': 'text/html'
-                },
-                body: ''
-            })
-            .then((response) => response.text())
-            .then(() => { window.location.reload(); })
-            .catch((error) => { console.error('Error:', error); });
+        // a conditional delete for each type among the rows
+        var failures = [];
+        for (var resourceName in idsByType) {
+            var failure = await deleteMatches(`/" (route-prefix) "/${encodeURIComponent(resourceName)}?_id=${idsByType[resourceName].join(',')}`);
+            if (failure != null)
+                failures.push(resourceName + ': ' + failure);
         }
+        if (failures.length > 0)
+            showFailure('Delete failed', failures.join('\\n'));
+        else if (Object.keys(idsByType).length > 0)
+            window.location.reload();
     }
 }
 
-function deleteAll() {
-    if (window.confirm('All resources of this search result will be deleted!')) {
-        fetch(window.location.href, {
-            method: 'DELETE',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'text/html'
-            },
-            body: ''
-        })
-        .then((response) => response.text())
-        .then(() => { window.location.reload(); })
-        .catch((error) => { console.error('Error:', error); });
+async function deleteAll() {
+    if (window.confirm('Every resource that matches the criteria of this search will be deleted, not only the rows shown on this page!')) {
+        // (without _format, which goes before Accept: a refusal is read as JSON)
+        var url = new URL(window.location.href);
+        for (var name of [...url.searchParams.keys()].filter(name => name.toLowerCase() == '_format'))
+            url.searchParams.delete(name);
+        var failure = await deleteMatches(url.href);
+        if (failure != null)
+            showFailure('Delete failed', failure);
+        else
+            window.location.reload();
     }
+}
+
+// Deletes what an address finds; what the server says when it refuses, else null.
+function deleteMatches(address) {
+    return fetch(address, {
+        method: 'DELETE',
+        headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/fhir+json'
+        },
+        body: ''
+    })
+    .then((response) => response.ok ? null : readFailure(response))
+    .catch((error) => { console.error('Error:', error); return String(error); });
 }
 
 function toggleAll(event) {
@@ -242,7 +263,8 @@ function toggleAll(event) {
     for (var row of body.children) {
         var td = row.children[0];
         var input = td.children[0];
-        input.checked = state;
+        if (input)
+            input.checked = state;
     }
 }
 
@@ -254,6 +276,10 @@ function newResource() {
         return;
     }
     var resourceType = pathParts[fhirIndex + 1];
+    if (!/^[A-Za-z]+$/.test(resourceType)) {
+        alert('Cannot determine resource type from URL');
+        return;
+    }
     var functionName = 'New' + resourceType;
     if (typeof window[functionName] === 'function') {
         window[functionName]();
@@ -278,46 +304,62 @@ function newResource() {
 (define (operationoutcome-js)
     (file "OperationOutcome.js" ($
 "function buildResource(){
-    var jsonElement = document.getElementById('json')
-    var element = JSON.parse(jsonElement.childNodes[0].textContent.replace('-/->', '-->'))
-    jsonElement.parentElement.removeChild(jsonElement)
-    let elementString =
-`        <h1>OperationOutcome</h1>
-${buildoperationoutcome(element)
-}        <table>
-`;
-    document.getElementById('body').insertAdjacentHTML('beforeend', elementString);
-}
-
-function buildoperationoutcome(element) {
-    if (element == undefined)
-        return '';
-
-    let operationoutcome =
-`${element.issue != undefined ? buildoperationoutcomeissue(element.issue[0]) : ''}`;
-    return operationoutcome;
+    var element = takePageJson();
+    document.getElementById('body').insertAdjacentHTML('beforeend', `
+        <h1>OperationOutcome</h1>
+        ${(element.issue ?? []).map(buildoperationoutcomeissue).join('')}
+`);
 }
 
 function buildoperationoutcomeissue(element) {
-    if (element == undefined)
-        return '';
-
-    let operationoutcomeissue =
-`    <p>
+    return `    <p>
       <b>severity: </b>
-      ${element.severity != undefined ? element.severity : ''}
+      ${escapeHtml(element.severity)}
     </p>
     <p>
       <b>code: </b>
-      ${element.code != undefined ? element.code : ''}
+      ${escapeHtml(element.code)}
     </p>
     <p>
       <b>diagnostics: </b>
       <br/>
-      ${element.diagnostics != undefined ? element.diagnostics : ''}
+      ${escapeHtml(element.diagnostics ?? element.details?.text)}
     </p>
 `;
-    return operationoutcomeissue;
 }
 ")))
+
+; --- CapabilityStatement.js: the page of <base>/metadata ---
+; (a model that has CapabilityStatement as an active resource has the
+; script of the resource)
+
+(define (capabilitystatement-js)
+    (if (string=? "" (for-active-resources (lambda (resource) (if (string=? "CapabilityStatement" (name-of resource)) "active" ""))))
+    (file "CapabilityStatement.js" ($
+"function buildResource(){
+    var element = takePageJson();
+    var rows = (element.rest ?? []).flatMap(rest => rest.resource ?? []).map(resource => `
+          <tr>
+            <td><a href='/" (route-prefix) "/${pathSegment(resource.type)}'>${escapeHtml(resource.type)}</a></td>
+            <td>${(resource.interaction ?? []).map(i => escapeHtml(i.code)).join(', ')}</td>
+            <td>${(resource.searchParam ?? []).map(p => escapeHtml(p.name + ' (' + p.type + ')')).join(', ')}</td>
+          </tr>`).join('');
+    document.getElementById('body').insertAdjacentHTML('beforeend', `
+        <h1>CapabilityStatement</h1>
+        <table><tbody>
+          <tr>
+            <td><a download='CapabilityStatement.json' href='/" (route-prefix) "/metadata?_format=json'>JSON</a></td>
+            <td><a download='CapabilityStatement.xml' href='/" (route-prefix) "/metadata?_format=xml'>XML</a></td>
+          </tr>
+        </tbody></table>
+        <p><b>FHIR version: </b>${escapeHtml(element.fhirVersion)}</p>
+        <p><b>status: </b>${escapeHtml(element.status)}</p>
+        <p><b>formats: </b>${escapeHtml((element.format ?? []).join(', '))}</p>
+        <table class='grid'>
+          <thead><tr><th>Resource</th><th>Interactions</th><th>Search parameters</th></tr></thead>
+          <tbody>${rows}
+          </tbody>
+        </table>`);
+}
+")) (empty-sosofo)))
 ]]>

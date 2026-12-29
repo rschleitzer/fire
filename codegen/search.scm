@@ -4,7 +4,7 @@
 ; kind is the table's (s string, t token, d date, r reference, n number,
 ; q quantity, u uri), shape names the way upstream's extractor for that table
 ; reads the resource -- chosen here as models.scm chooses it, with its own
-; predicates --, and fire/Search.scaly has one routine per shape:
+; predicates --, and fhir/Search.scaly has one routine per shape:
 ;   names F            every part of every name of the array F
 ;   each F p           of every item of the array F its member at p (a.b)
 ;   each2 F s p        of every item of the array s of every item of F, p

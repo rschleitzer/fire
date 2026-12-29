@@ -1,0 +1,505 @@
+<chapter xml:id="user-loading">
+  <title>Daten laden</title>
+  <para>Ein Server, der gerade erst gestartet wurde, ist leer. Dieses
+    Kapitel handelt davon, wie sich eine große Zahl von Ressourcen
+    hineinbringen lässt: welche Anfrage an den Server wofür geeignet ist, mit
+    welchen Anfangsdaten eine neue Datenbank beginnt und auf welchem Weg
+    sich tausend Patienten schnell laden lassen. Die Anfragen selbst sind
+    dort beschrieben, wo sie hingehören: das Anlegen und das Aktualisieren
+    in <xref linkend="user-rest"/>, Bundles und die Import-Anfrage in
+    <xref linkend="user-bundles"/>. Hier werden sie
+    nebeneinandergestellt.</para>
+  <para>Ein eigenes Ladeprogramm hat das Repository nicht. Was es hat, ist
+    der Datengenerator seiner Durchsatzmessung
+    (<xref linkend="user-loading-generator"/>); für alles andere in diesem
+    Kapitel genügen <command>curl</command> und ein paar Zeilen
+    Shell.</para>
+
+  <section xml:id="user-loading-ways">
+    <title>Welcher Weg wofür</title>
+    <para><indexterm significance="preferred"><primary>Laden von Daten</primary></indexterm>Durch
+      den Server führen fünf Wege in die Datenbank. Sie unterscheiden sich
+      darin, was geprüft wird, was geschieht, wenn eine Ressource abgelehnt
+      wird, und was eine Ressource kostet.</para>
+    <informaltable>
+      <tgroup cols="4">
+        <colspec colwidth="4*"/>
+        <colspec colwidth="2*"/>
+        <colspec colwidth="4*"/>
+        <colspec colwidth="5*"/>
+        <thead>
+          <row>
+            <entry>Weg</entry>
+            <entry>geprüft</entry>
+            <entry>wenn eine abgelehnt wird</entry>
+            <entry>geeignet für</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>eine Anfrage für jede Ressource: <literal>POST
+              /fire/{type}</literal> oder, wenn eine ID erhalten bleiben
+              soll, <literal>PUT /fire/{type}/{id}</literal></entry>
+            <entry>ja</entry>
+            <entry>die anderen werden gespeichert</entry>
+            <entry>einige hundert Ressourcen; ein Skript, das jede Antwort
+              sehen muss</entry>
+          </row>
+          <row>
+            <entry>ein Transaktions-Bundle an <literal>POST
+              /fire</literal></entry>
+            <entry>ja</entry>
+            <entry>keine wird gespeichert</entry>
+            <entry>Ressourcen, die zusammengehören; der schnellste Weg von
+              allen</entry>
+          </row>
+          <row>
+            <entry>ein Batch-Bundle an <literal>POST
+              /fire</literal></entry>
+            <entry>ja</entry>
+            <entry>die anderen werden gespeichert; welche, sagt die
+              Antwort</entry>
+            <entry>viele Ressourcen, die nicht voneinander abhängen, in
+              einer einzigen Anfrage</entry>
+          </row>
+          <row>
+            <entry>die Import-Anfrage, <literal>PUT
+              /fire/{type}/_history/{id}</literal></entry>
+            <entry>nur Typ und ID</entry>
+            <entry>die anderen werden gespeichert</entry>
+            <entry>Daten aus einem anderen System, die unverändert
+              übernommen werden müssen</entry>
+          </row>
+          <row>
+            <entry>Anfangsdaten</entry>
+            <entry>ja</entry>
+            <entry>die anderen werden gespeichert; wie viele aus welcher
+              Datei gescheitert sind, steht in der Ausgabe des
+              Servers</entry>
+            <entry>das, womit jede neue Datenbank einer Installation
+              beginnt</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Eigenes SQL, am Server vorbei, ist kein Weg: Eine Ressource
+      besteht aus ihrer Zeile und den Zeilen ihrer Suchtabellen
+      (<xref linkend="user-databases"/>), und nur der Server leitet die
+      einen aus der anderen ab.</para>
+  </section>
+
+  <section xml:id="user-loading-requests">
+    <title>Eine Anfrage für jede Ressource</title>
+    <para><indexterm><primary><command>curl</command></primary><secondary>eine Schleife von Anfragen</secondary></indexterm><indexterm><primary>Anlegen</primary><secondary>viele Ressourcen</secondary></indexterm>Der
+      einfachste Weg ist eine Schleife. Jede Anfrage wird validiert und ist
+      eine eigene Transaktion der Datenbank; eine Ressource, die abgelehnt
+      wird, wird mit 400 beantwortet, und die Schleife läuft weiter. Mit
+      <literal>PUT</literal> behalten die Ressourcen ihre IDs, und darauf
+      kommt es an, sobald sie aufeinander verweisen. Zwanzig
+      Patienten:</para>
+    <programlisting language="sh">n=1
+while [ $n -le 20 ]; do
+  printf '{"resourceType":"Patient","id":"one-%s","gender":"other",' $n > patient.json
+  printf '"name":[{"family":"Loaded","given":["Number %s"]}]}' $n >> patient.json
+  curl -s -o /dev/null -X PUT -H 'Content-Type: application/fhir+json' \
+    -d @patient.json "http://localhost:5080/fire/Patient/one-$n"
+  n=$((n+1))
+done
+curl -s 'http://localhost:5080/fire/Patient?_summary=count' |
+  grep -o '"total":[0-9]*'</programlisting>
+    <screen>"total":20</screen>
+    <para>Was eine solche Schleife kostet, geht größtenteils nicht auf den
+      Server zurück: Jede Runde startet ein Programm und öffnet eine
+      Verbindung. Acht Schleifen nebeneinander oder ein einziges
+      <command>curl</command>, das alle Anfragen über eine Verbindung
+      sendet, brauchen nur einen Bruchteil der Zeit
+      (<xref linkend="user-loading-long"/>).</para>
+  </section>
+
+  <section xml:id="user-loading-bundles">
+    <title>Ein Bundle für viele</title>
+    <para><indexterm><primary>Transaktion</primary><secondary>zum Laden</secondary></indexterm><indexterm><primary>Batch</primary></indexterm>Ein
+      Transaktions-Bundle fasst beliebig viele Ressourcen in einer Anfrage
+      zusammen, und der Server speichert sie in einer einzigen Transaktion
+      der Datenbank. Jeder Eintrag sagt, was mit seiner Ressource geschehen
+      soll; beim Laden ist das ein <literal>PUT</literal> unter der ID der
+      Ressource:</para>
+    <programlisting language="json">{"resourceType":"Bundle","type":"transaction","entry":[
+ {"resource":{"resourceType":"Patient","id":"all-1","gender":"other",
+              "name":[{"family":"Loaded","given":["Number 1"]}]},
+  "request":{"method":"PUT","url":"Patient/all-1"}},
+ {"resource":{"resourceType":"Patient","id":"all-2","gender":"other",
+              "name":[{"family":"Loaded","given":["Number 2"]}]},
+  "request":{"method":"PUT","url":"Patient/all-2"}}
+]}</programlisting>
+    <para>Zwanzig solche Einträge in einer Datei
+      <filename role="made">bundle.json</filename>, gesendet an einen
+      Server, der die zwanzig Patienten aus der Schleife schon hat:</para>
+    <programlisting language="sh">curl -s -o answer.json -w '%{http_code}\n' -X POST \
+  -H 'Content-Type: application/fhir+json' \
+  -d @bundle.json http://localhost:5080/fire
+grep -o '"status":"[0-9]*"' answer.json | sort | uniq -c | sed 's/^ *//'
+curl -s 'http://localhost:5080/fire/Patient?_summary=count' |
+  grep -o '"total":[0-9]*'</programlisting>
+    <screen>200
+20 "status":"201"
+"total":40</screen>
+    <para>Die Antwort ist ein Bundle, das für jeden Eintrag der Anfrage
+      einen eigenen enthält, in derselben Reihenfolge, mit dem Status und
+      der gespeicherten Ressource. Wer Daten lädt, sollte sich die Statuswerte
+      ansehen, wie es hier <command>grep</command> tut. Was beim Laden zu
+      wissen ist:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Alles oder nichts. Lehnt die Validierung einen einzigen
+          Eintrag ab, so wird die ganze Anfrage mit 400 beantwortet und mit
+          der Meldung
+          <computeroutput>Transaction processing failed:</computeroutput>
+          (die Transaktion ist gescheitert), auf die das Ergebnis dieses
+          Eintrags folgt; aus dem Bundle wird nichts gespeichert. Wird
+          dasselbe Bundle als <literal>batch</literal> gesendet, so werden
+          die übrigen Ressourcen gespeichert, und die Antwort ist 200, mit
+          einer 400 in dem Eintrag, der gescheitert ist.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>Rumpf einer Anfrage</primary></indexterm>Der
+          Rumpf einer Anfrage darf 16 MiB groß sein. Ein größerer wird mit
+          413 beantwortet und mit nichts sonst. Der Server hält die Anfrage
+          und seine Antwort vollständig im Speicher: In einem Lauf für
+          dieses Buch wurde eine Transaktion mit 47&#160;000 kleinen
+          Patienten, 15,5 MB, mit 21 MB beantwortet, und der Prozess des
+          Servers wuchs dabei von 19 MB auf 250 MB. Besser sind Bundles mit
+          einigen hundert Ressourcen – der Datengenerator weiter unten
+          sendet jeweils zweihundert.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm significance="preferred"><primary><literal>Expect: 100-continue</literal></primary></indexterm><indexterm><primary><command>curl</command></primary><secondary>ein Rumpf über einem Megabyte</secondary></indexterm><command>curl</command>
+          (hier 8.7) kündigt einen Rumpf von mehr als einem Megabyte mit der
+          Kopfzeile <literal>Expect: 100-continue</literal> an und wartet
+          höchstens eine Sekunde auf die Zusage des Servers, bevor es den
+          Rumpf sendet. Der Server gibt sie mit
+          <literal>HTTP/1.1 100 Continue</literal>, sobald er den Kopf der
+          Anfrage gelesen hat; für ein großes Bundle braucht
+          <command>curl</command> also keine besondere Angabe. Ein Rumpf
+          über der Grenze wird schon an dieser Stelle abgelehnt: Die Antwort
+          ist die 413, und vom Rumpf ist noch nichts gesendet. Ein Client,
+          der sendet, ohne zu fragen, bekommt dieselbe 413; der Server lässt
+          ihn noch etwa fünf Sekunden weitersenden, damit die Antwort nicht
+          verloren geht, während der Client noch schreibt. Schreibt ein
+          Client länger, bevor er liest, so findet er stattdessen eine
+          abgebrochene Verbindung vor.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>Searchset</primary><secondary>an den Server gesendet</secondary></indexterm>Auch
+          ein Bundle vom Typ <literal>searchset</literal> wird angenommen:
+          Jede Ressource darin wird per PUT unter der ID angelegt, die sie
+          hat, jede für sich wie in einem Batch, und im Eintrag braucht
+          nichts weiter zu stehen. Was ein Server auf eine Suche geantwortet hat,
+          lässt sich also unverändert an einen anderen senden – jeweils eine
+          Seite davon; die Antwort ist eine
+          <literal>batch-response</literal>.</para>
+      </listitem>
+    </itemizedlist>
+  </section>
+
+  <section xml:id="user-loading-import">
+    <title>Übernehmen ohne die Prüfungen</title>
+    <para><indexterm significance="preferred"><primary>Import</primary></indexterm>Die
+      Import-Anfrage speichert eine Ressource unter der ID aus ihrer
+      Adresse, ohne den Inhalt am Modell zu prüfen. Ein Patient mit einem
+      Geschlecht, das es nicht gibt, auf beiden Wegen gesendet:</para>
+    <programlisting language="sh">curl -s -o /dev/null -w '%{http_code}\n' -X PUT \
+  -H 'Content-Type: application/fhir+json' \
+  http://localhost:5080/fire/Patient/_history/moved-1 \
+  -d '{"resourceType":"Patient","id":"moved-1","gender":"neither"}'
+curl -s -o /dev/null -w '%{http_code}\n' -X PUT \
+  -H 'Content-Type: application/fhir+json' \
+  http://localhost:5080/fire/Patient/moved-2 \
+  -d '{"resourceType":"Patient","id":"moved-2","gender":"neither"}'
+curl -s http://localhost:5080/fire/Patient/moved-1</programlisting>
+    <screen>200
+400
+{"resourceType":"Patient","id":"moved-1","gender":"neither","meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}}</screen>
+    <para>Wurde ein Import gespeichert, so besteht die Antwort aus einem
+      Status ohne Rumpf. Der Import ist dafür gedacht, Daten aus einem
+      anderen System zu übernehmen. Was er beachtet und was nicht:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Der Rumpf muss die Ressource sein, die die Adresse nennt: ein
+          JSON-Objekt vom Typ der Adresse und, wenn es eine ID hat, mit
+          dieser ID. Ein Rumpf mit
+          <literal>"resourceType":"Observation"</literal>, gesendet an
+          <uri>/fire/Patient/_history/x</uri>, wird mit 400 beantwortet, und
+          nichts wird gespeichert.</para>
+      </listitem>
+      <listitem>
+        <para>Ein Rumpf ohne ID wird unter der ID aus der Adresse
+          gespeichert. Der Server nummeriert die Version selbst und versieht
+          sie selbst mit der Zeit: Bringt die Ressource ein
+          <literal>meta</literal> mit, das Version und Zeit von ihrem
+          Herkunftsort enthält, so bleibt es nicht erhalten. Gibt es die ID
+          schon, so bekommt sie ihre nächste Version, wie bei einer
+          Aktualisierung.</para>
+      </listitem>
+      <listitem>
+        <para>Die Suchzeilen werden wie bei jeder Ressource geschrieben, aus
+          dem, was der Inhalt eben hergibt.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Auf Dauer führt ein Import also nicht am Modell vorbei: Was falsch
+      hereinkam, wird auch falsch ausgeliefert. Verwenden Sie ihn, wenn Sie
+      der Quelle vertrauen und die Validierung im Weg steht, nicht um Zeit zu
+      sparen – er spart wenig oder nichts
+      (<xref linkend="user-loading-long"/>).</para>
+  </section>
+
+  <section xml:id="user-loading-seed">
+    <title>Anfangsdaten</title>
+    <para><indexterm significance="preferred"><primary>Anfangsdaten</primary></indexterm><indexterm significance="preferred"><primary><envar>SeedDataPath</envar></primary></indexterm>Anfangsdaten
+      sind Ressourcen, die der Server in eine Datenbank schreibt, wenn er das
+      Schema anlegt, sodass jede neue Datenbank mit ihnen beginnt. Sie liegen
+      als Dateien in einem Verzeichnis – in dem, das
+      <envar>SeedDataPath</envar> nennt, sonst in einem Verzeichnis
+      <filename role="made">seed</filename> dort, wo der Server gestartet
+      wird. Ohne ein solches Verzeichnis gibt es keine Anfangsdaten; nennt
+      <envar>SeedDataPath</envar> eines, das nicht da ist, so meldet der
+      Server das.</para>
+    <para>Eine Datei mit Anfangsdaten ist ein Bundle in JSON, und ihr Name
+      endet auf <filename role="made">.json</filename>. Welchen Typ das Bundle
+      angibt, spielt keine Rolle, nur werden eine
+      <literal>transaction</literal> und ein <literal>batch</literal>
+      übergangen. Jeder Eintrag hat eine Ressource mit einer ID, mehr ist
+      nicht nötig:</para>
+    <programlisting language="json">{"resourceType":"Bundle","type":"collection","entry":[
+ {"resource":{"resourceType":"Practitioner","id":"drx",
+              "name":[{"family":"Careful","given":["Adam"]}]}},
+ {"resource":{"resourceType":"Practitioner","name":[{"family":"Nameless"}]}},
+ {"resource":{"resourceType":"Practitioner","id":"bad","gender":"neither"}}
+]}</programlisting>
+    <para>Die Dateien werden in der Reihenfolge ihrer Namen gelesen, ohne
+      Unterscheidung von Groß- und Kleinschreibung, und jede Ressource wird
+      unter ihrer ID gespeichert, wie ein <literal>PUT</literal> sie
+      speichern würde, also validiert. Liegt diese Datei als
+      <filename role="made">seed/20-practitioners.json</filename> da, dazu
+      eine Datei <filename role="made">seed/10-organizations.json</filename>
+      mit einer Organization und eine dritte, die eine Transaktion ist, so
+      meldet der erste Start Folgendes, und die Datenbank enthält die beiden
+      Ressourcen, die darunter stehen:</para>
+    <screen>Creating database schema...
+Database initialized at version 5.0.0.
+Seed data: 2 of the resources of seed/20-practitioners.json failed.
+Seed data: 2 created, 0 updated, 2 failed.
+Now listening on: http://localhost:&lt;port&gt;
+Organization|clinic|1
+Practitioner|drx|1</screen>
+    <para>(Die letzten beiden Zeilen zeigen Typ, ID und Version dessen, was
+      in den Tabellen steht.) Gescheitert sind der Practitioner ohne ID und
+      der, den die Validierung ablehnt. Der Server startet trotzdem; sehen
+      Sie sich also an, was er ausgegeben hat. Er gibt eine Zeile für jede
+      Datei aus, aus der etwas nicht übernommen wurde – wie viele Ressourcen
+      gescheitert sind, nicht welche –, eine Zeile für eine Datei, die sich
+      nicht als JSON-Objekt lesen lässt, und für eine, die kein Bundle ist,
+      und am Ende die Zählung über alle Dateien. Gezählt werden dabei
+      Ressourcen: Eine Datei, die gar nicht angenommen wurde, kommt in dieser
+      Zählung nicht vor. Zweierlei übergeht er <emphasis>ohne</emphasis> eine
+      Zeile: eine Datei, die sich als Transaktion oder Batch bezeichnet, wie
+      hier die dritte, und eine Datei, deren Name nicht auf
+      <filename role="made">.json</filename> in Kleinbuchstaben endet –
+      <filename role="made">.JSON</filename> ist eine andere
+      Endung.</para>
+    <para>Die Anfangsdaten werden ein einziges Mal geladen, bei dem Start, der
+      das Schema anlegt. Ein späterer Start mit derselben Datenbank lädt
+      nichts:</para>
+    <screen>Now listening on: http://localhost:&lt;port&gt;
+Organization|clinic|2
+Practitioner|drx|2</screen>
+    <para><indexterm><primary><uri>/admin/seed</uri></primary></indexterm>Dass
+      hier jeweils Version 2 steht, liegt daran, dass die Anfangsdaten
+      dazwischen auf Anfrage noch einmal geladen wurden:</para>
+    <programlisting language="sh">curl -s http://localhost:5080/admin/seed</programlisting>
+    <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Seed data loaded"}]}</screen>
+    <para>Diese Anfrage liest das Verzeichnis noch einmal und speichert jede
+      Ressource von Neuem: Was schon da ist, bekommt eine neue Version mit dem
+      Inhalt aus der Datei, gleich, was seither daran geändert wurde; was in
+      den Dateien hinzugekommen ist, wird neu angelegt. Die Antwort ist immer
+      dieselbe, was auch aus den Dateien geworden ist: Was gescheitert ist,
+      steht in der Ausgabe des Servers, in denselben Zeilen wie bei einem
+      ersten Start, und nirgends in der Antwort. Nur wenn es kein Verzeichnis
+      gibt, lautet sie anders, ebenfalls mit Status 200: <literal>No seed data
+      loaded: there is no seed directory</literal> (keine Anfangsdaten
+      geladen: es gibt kein Verzeichnis dafür).</para>
+    <para><indexterm significance="preferred"><primary>Neuladen der Anfangsdaten</primary></indexterm><indexterm significance="preferred"><primary><envar>ReseedSecret</envar></primary></indexterm>Eine
+      zweite Anfrage geht weiter: Sie entfernt <emphasis>alles</emphasis> von
+      einem Typ – jede Ressource, ihre Historie, ihre Suchzeilen, ob aus den
+      Anfangsdaten oder nicht – und lädt danach die Anfangsdaten dieses Typs.
+      Es gibt sie nur, wenn der Server mit einem
+      <envar>ReseedSecret</envar> gestartet wurde, und nur für den, der das
+      Geheimnis in der Adresse nennt; ohne Geheimnis oder mit einem falschen
+      ist die Antwort 404 ohne Rumpf. Hier wurde der Server mit dem Geheimnis
+      <literal>abc</literal> gestartet und danach von Hand ein Practitioner
+      <literal>mine</literal> angelegt:</para>
+    <programlisting language="sh">curl -s http://localhost:5080/admin/abc/reseed/Practitioner</programlisting>
+    <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"warning","code":"informational","diagnostics":"Practitioner reseeded: 1 created, 0 updated, 2 failed"}]}
+Organization|clinic|2
+Practitioner|drx|1</screen>
+    <para><literal>mine</literal> ist weg, der Practitioner aus den
+      Anfangsdaten steht wieder bei seiner ersten Version und hat keine
+      Historie, und die Organization blieb unangetastet. Dies ist die einzige
+      Anfrage, deren Antwort zählt, was gescheitert ist. Ein Typ, von dem die
+      Dateien mit Anfangsdaten nichts enthalten, wird trotzdem geleert, und
+      die Antwort meldet 0 angelegte Ressourcen. Das Geheimnis ist Teil einer
+      Adresse und steht damit in jedem Protokoll, das Adressen aufzeichnet; es
+      schützt davor, dass die Anfrage aus Versehen gesendet wird, nicht vor
+      jemandem, der ein solches Protokoll liest. Wie die übrigen Anfragen
+      unter <uri>/admin</uri> sind beide für den gedacht, der die Datenbank
+      pflegt (<xref linkend="user-databases"/>).</para>
+    <para>Die Starts und die Anfragen dieses Abschnitts sind das Beispiel
+      <filename>book/examples/user-loading/seeding.sh</filename>; die Schleife,
+      die Transaktion und der Import aus den Abschnitten davor sind
+      <filename>book/examples/user-loading/loading.sh</filename>.</para>
+  </section>
+
+  <section xml:id="user-loading-generator">
+    <title>Der Datengenerator der Messung</title>
+    <para><indexterm significance="preferred"><primary><filename>tools/throughput/load.py</filename></primary></indexterm>Mit
+      <filename>tools/throughput/load.py</filename> füllt
+      <filename>tools/throughput.sh</filename> eine Datenbank, bevor es misst
+      (<xref linkend="user-measuring"/>). Ein Ladeprogramm für eigene Daten
+      ist das nicht – es denkt sich seine Daten aus –, aber es ist ein kurzes
+      Skript, das zeigt, wie man richtig lädt, und es füllt einen Server, an
+      dem sich etwas ausprobieren lässt. Es braucht Python und sonst nichts
+      und bekommt die Adresse des Servers ohne <uri>/fire</uri> und eine
+      Zahl:</para>
+    <programlisting language="sh">python3 tools/throughput/load.py http://localhost:5080 1000</programlisting>
+    <screen>1000 patients and observations loaded</screen>
+    <para>Es legt so viele Patienten an (<literal>tp0000</literal>, …) und zu
+      jedem eine Observation (<literal>to0000</literal>, …), die auf ihren
+      Patienten verweist, in Transaktions-Bundles zu je hundert Paaren. Dabei
+      prüft es jeden Status jeder Antwort und hält nach dem ersten Bundle an,
+      in dem einer keinen Erfolg meldet.</para>
+  </section>
+
+  <section xml:id="user-loading-long">
+    <title>Wie lange tausend Patienten dauern</title>
+    <para><indexterm><primary>Laden von Daten</primary><secondary>Dauer</secondary></indexterm>Dieselben
+      tausend Patienten – kleine, mit Name und Geschlecht oder wenig mehr,
+      hundert bis 260 Byte JSON – wurden auf jedem der Wege in eine leere
+      SQLite-Datei und in ein leeres PostgreSQL 18 in einem Container geladen,
+      jeweils einige Male. Das war ein Versuch für dieses Buch und keine
+      Messung: Der Server war ohne <option>--release</option> gebaut, Client
+      und Datenbank liefen auf demselben Rechner, einem Laptop mit zehn
+      Kernen, und dieser Rechner war die ganze Zeit mit anderer Arbeit
+      beschäftigt. Die Sekunden für ein und denselben Weg unterschieden sich
+      von Lauf zu Lauf um den Faktor zwei und mehr; deshalb ist hier keine
+      davon als Leistung des Servers abgedruckt. In jedem Lauf gleich war die
+      Rangfolge der Wege, und von ihr handelt dieser Abschnitt. Was der Server
+      unter richtiger Last in einer Sekunde leistet, steht in
+      <xref linkend="user-measuring"/>.</para>
+    <variablelist>
+      <varlistentry>
+        <term>Ein Transaktions-Bundle</term>
+        <listitem>
+          <para>Der mit Abstand schnellste Weg. Bei SQLite dauerte er in
+            jedem Lauf weniger als eine Sekunde, während die Schleife mit
+            tausend <command>curl</command>-Befehlen zwischen zehn Sekunden
+            und einer Minute brauchte: Das Bundle war um einen zweistelligen
+            Faktor schneller. Bei PostgreSQL brauchte es einige Sekunden und die
+            Schleife etwa zehnmal so lange.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Ein Batch-Bundle oder eine Datei mit Anfangsdaten über
+          <uri>/admin/seed</uri></term>
+        <listitem>
+          <para>Dieselben Bytes wie bei der Transaktion, aber bei SQLite
+            um ein Mehrfaches langsamer und bei PostgreSQL etwa halb so
+            schnell: Jeder
+            Eintrag eines Batches und jede Ressource einer Datei mit
+            Anfangsdaten ist eine eigene Transaktion der Datenbank.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Ein <command>curl</command> mit tausend Anfragen über eine
+          Verbindung</term>
+        <listitem>
+          <para>Bei SQLite etwa so lange wie der Batch, bei PostgreSQL etwas
+            länger: Eine Anfrage für jede Ressource kostet den Server wenig
+            mehr als ein Eintrag eines Batches.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Ein <command>curl</command> für jede Ressource, acht
+          gleichzeitig (<command>xargs -P 8</command>)</term>
+        <listitem>
+          <para>Nicht schneller als ein Programm mit einer Verbindung, aber
+            viel schneller als die Schleife: Dieser Weg brauchte bei beiden
+            Datenbanken zwischen einem Fünftel und der Hälfte der Zeit, die
+            die Schleife brauchte.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Ein <command>curl</command> für jede Ressource, eines nach dem
+          anderen</term>
+        <listitem>
+          <para>Der langsamste Weg, um ein Mehrfaches langsamer als dieselben Anfragen
+            aus einem einzigen Programm. Was er kostet, geht größtenteils
+            nicht auf den Server zurück: Jede Runde startet ein Programm und
+            öffnet eine Verbindung.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Was aus dieser Rangfolge folgt:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Jede schreibende Anfrage ist eine Transaktion, die die Datenbank
+          dauerhaft speichern muss. In dem Versuch kosteten tausend
+          Transaktionen Sekunden, eine einzige für alle dagegen nur einen
+          Bruchteil dieser Zeit. Darin liegt der Unterschied zwischen Batch
+          und Transaktion,
+          die dieselben Bytes senden, und deshalb ist eine Datei mit
+          Anfangsdaten, deren Ressourcen einzeln gespeichert werden, nicht
+          schneller als ein Batch.</para>
+      </listitem>
+      <listitem>
+        <para>Die Import-Anfrage ist keine Abkürzung. Tausend solche Anfragen
+          über eine Verbindung dauerten bei SQLite so lange wie die mit
+          <literal>PUT</literal> und bei PostgreSQL ein wenig kürzer – das ist
+          nichts gegen das, was ein Bundle spart.</para>
+      </listitem>
+      <listitem>
+        <para>Überall, wo nicht der Client den Ausschlag gibt, lag SQLite,
+          eine Datei auf derselben Platte, vor einem PostgreSQL hinter dem Netz
+          eines Containers. Das sagt etwas darüber, wo die Datenbank stand,
+          nicht darüber, welche zu wählen ist: SQLite führt immer nur einen
+          Schreibvorgang aus (<xref linkend="user-databases"/>), und die acht
+          Schleifen nebeneinander brachten bei beiden einen Gewinn.</para>
+      </listitem>
+    </itemizedlist>
+    <para><indexterm><primary>Indizes</primary><secondary>zum Laden entfernt</secondary></indexterm>Der
+      Server kann seine Suchindizes entfernen und neu anlegen
+      (<xref linkend="user-databases"/>), und gedacht ist das für große
+      Ladevorgänge. Auch das wurde auf diese Weise versucht, mit denselben
+      Vorbehalten: <filename>tools/throughput/load.py</filename> mit 3000
+      Patienten und ihren Observations, in einer Datenbank, die für jeden Lauf
+      neu angelegt wurde, paarweise mit und ohne Indizes.</para>
+    <itemizedlist>
+      <listitem>
+        <para>Bei PostgreSQL war in jedem Paar, das ungestört lief, der
+          Ladevorgang ohne Indizes der schnellere: in den meisten um etwa ein
+          Drittel, in einem um weniger als ein Zehntel. Die Indizes zu
+          entfernen und sie neu anzulegen dauerte bei dieser Größe jeweils
+          weniger als eine Sekunde.</para>
+      </listitem>
+      <listitem>
+        <para>Bei SQLite dauerte das Laden mit den Indizes so lange wie ohne
+          sie, und jede der beiden Anfragen dauerte länger als das Laden
+          selbst: Lassen Sie die Indizes dort bei allem, was diese Größe hat,
+          unangetastet.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Je mehr Zeilen es gibt, desto länger dauert es, die Indizes neu
+      anzulegen, und bis sie angelegt sind, liest jede Suche ganze Tabellen.
+      Ob es sich für Ihre eigenen Daten lohnt, sie zu entfernen, zeigt nur ein
+      Versuch mit diesen Daten in dieser Datenbank.</para>
+  </section>
+</chapter>

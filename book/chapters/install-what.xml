@@ -1,0 +1,240 @@
+<chapter xml:id="install-what">
+  <title>What fire Is and What It Needs</title>
+  <para>fire is handed out as its sources. Installing it is three steps:
+    the sources are generated, the server is built, and the server is
+    started with a database. This chapter says what fire is, what a
+    machine must have for each of the steps, and what it does not need.
+    <xref linkend="install-building"/> generates and builds,
+    <xref linkend="install-starting"/> starts the server for the first
+    time; the settings, the databases and a newer fire are the subjects
+    of <xref linkend="install-configuring"/>,
+    <xref linkend="install-databases"/> and
+    <xref linkend="install-updating"/>.</para>
+
+  <section xml:id="install-what-is">
+    <title>What fire Is</title>
+    <para><indexterm significance="preferred"><primary>fire</primary></indexterm><indexterm><primary>FHIR R5</primary></indexterm>fire
+      is a server for FHIR R5, the standard of HL7 for exchanging data of
+      health care: a program that takes resources over HTTP, keeps them
+      in a database, and answers the requests of the standard's RESTful
+      API for them: creating, reading, updating, deleting, searching,
+      the history. It answers in JSON and in XML, under the base address
+      <uri>/fire</uri>. What it answers, request by request, is the
+      subject of the User's Guide (<xref linkend="user-overview"/>).</para>
+    <para><indexterm><primary>model</primary></indexterm><indexterm><primary>generator</primary></indexterm><indexterm><primary>runtime</primary></indexterm>The
+      server is generated. HL7's definitions of the resources and of
+      their search parameters lie in the repository as one XML document,
+      the model (<filename>model/fhir.xml</filename>); a generator
+      (<filename>codegen/</filename>) writes the model as data for a
+      runtime that is written by hand and knows no resource type
+      (<filename>packages/fhir/</filename>). The program that is built
+      is that runtime with the model handed to it. With the model as it
+      lies in the repository the server knows 146 resource types, and
+      its capability statement lists them all.</para>
+    <para><indexterm><primary>C# server</primary></indexterm><indexterm><primary>upstream</primary></indexterm>fire
+      is written in Scaly, and it is measured against a C# server that
+      is generated from the same model. The repository has that C# side
+      whole under
+      <filename>upstream/</filename>. The Scaly server is made to stand
+      in the C# server's place: it reads its settings under the same
+      names and keeps the same tables with the same contents, so either
+      server can go on with a database the other one wrote. For an
+      installation of the Scaly server alone nothing of
+      <filename>upstream/</filename> is built or started; the generator
+      reads some of its files, which are in the repository.</para>
+    <para><indexterm><primary>web root</primary></indexterm>Beside the
+      API the server serves files: its own documentation, and pages and
+      scripts by which a browser shows what the API answers. These files
+      are the web root, a directory that is generated with the
+      sources.</para>
+  </section>
+
+  <section xml:id="install-what-handed">
+    <title>How It Is Handed Out</title>
+    <para><indexterm><primary>sources</primary></indexterm><indexterm><primary>installing</primary></indexterm>The
+      repository is <uri>https://github.com/rschleitzer/fire</uri>.
+      There is no archive of a built server and no script that installs
+      one: whoever wants to run fire generates and builds it, which
+      takes three commands and, in the runs made for this book, well
+      under a minute of processor time (<xref linkend="install-building"/>). Nothing that is generated
+      is kept in the repository, so a tree that was just fetched has no
+      <filename role="made">server/</filename> directory at all.</para>
+    <para>What comes out of the build is one program and one directory:
+      the server, and its web root. They can stay where they were built
+      or be copied elsewhere on the machine
+      (<xref linkend="install-building-where"/>).</para>
+  </section>
+
+  <section xml:id="install-what-build">
+    <title>What Building Needs</title>
+    <variablelist>
+      <varlistentry>
+        <term>The Scaly toolchain</term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary>Scaly toolchain</primary></indexterm><indexterm><primary><command>scaly</command></primary></indexterm>The
+            compiler and its tool, <command>scaly</command>, with the
+            packages that come with them. The README of fire names its
+            installer:</para>
+          <programlisting language="sh">curl -fsSL https://scaly.io/install.sh | sh</programlisting>
+          <para>The runtime asks for six of the toolchain's packages
+            (<filename>packages/fhir/0.1.0/fhir.scaly</filename>):
+            <literal>scaly</literal>, <literal>http</literal>,
+            <literal>json</literal>, and one for each database,
+            <literal>pg</literal>, <literal>sqlite</literal> and
+            <literal>tds</literal>. The tree names no version of the
+            toolchain; what this book shows was built with Scaly
+            0.2.38.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>dazzle</term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary>dazzle</primary></indexterm>The
+            DSSSL processor the generator runs in
+            (<uri>https://github.com/rschleitzer/dazzle</uri>; its own
+            repository says how it is installed). The program
+            <command>dazzle</command> is on the
+            <envar role="sh">PATH</envar>, or the variable
+            <envar>DAZZLE</envar> names it
+            (<xref linkend="install-building-generating"/>). It is
+            needed for generating only.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>A C compiler and two libraries</term>
+        <listitem>
+          <para><indexterm><primary>libraries</primary></indexterm><indexterm><primary>SQLite</primary></indexterm><indexterm><primary>OpenSSL</primary></indexterm>The
+            toolchain links a program with the C compiler of the system;
+            on the Mac the lines of this book were run on that is
+            <command>clang</command>. The server is linked with two
+            libraries that are not part of the toolchain and must be on
+            the machine: SQLite's library (<literal>sqlite3</literal>)
+            with its header file, because the toolchain's package
+            <literal>sqlite</literal> calls it and compiles a few lines
+            of C against it; and the two libraries of OpenSSL 3
+            (<literal>ssl</literal> and <literal>crypto</literal>),
+            which the packages for PostgreSQL and SQL Server use: for
+            the hashes of PostgreSQL's exchange of a password, and for
+            a session with SQL Server inside TLS. No client library of PostgreSQL
+            or of SQL Server is needed: the two packages speak those
+            databases' protocols themselves.</para>
+          <para>All three databases are in every build. A server that
+            will only ever use PostgreSQL is linked with SQLite's
+            library all the same, and one that only uses a SQLite file
+            with OpenSSL.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>A shell and git</term>
+        <listitem>
+          <para>The scripts that generate
+            (<filename>tools/generate.sh</filename>,
+            <filename>tools/schema.sh</filename>) are written for
+            <command>bash</command> and use what every such system has
+            (<command>awk</command>, <command>grep</command>,
+            <command>cp</command>). <command>git</command> fetches the
+            sources.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="install-what-run">
+    <title>What Running Needs</title>
+    <para><indexterm><primary>running</primary></indexterm>The
+      built server needs neither the toolchain nor dazzle, and nothing
+      of the tree but its web root: the model and the SQL of the schema
+      are inside the program. It is a native program for the machine it
+      was built on and needs no runtime installed beside it. It loads
+      the two libraries it was linked with, SQLite's and OpenSSL's,
+      when it starts, so the machine that runs it must have them
+      too.</para>
+    <para><indexterm><primary>database</primary><secondary>which the server takes</secondary></indexterm>And it
+      needs a database, one of three:</para>
+    <variablelist>
+      <varlistentry>
+        <term>SQLite</term>
+        <listitem>
+          <para>A file the server makes at its first start. There is
+            nothing to install or to start beside the server, which is
+            why the first start of this book uses it
+            (<xref linkend="install-starting"/>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>PostgreSQL</term>
+        <listitem>
+          <para>A PostgreSQL server that the fire server reaches over
+            the network. It is what the server takes when no database
+            is named.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SQL Server</term>
+        <listitem>
+          <para>Microsoft's SQL Server, reached over the network as
+            well.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para><xref linkend="install-databases"/> says how each is provided
+      and named, and what the server makes in it.</para>
+  </section>
+
+  <section xml:id="install-what-not">
+    <title>What Is Not Needed</title>
+    <para><indexterm><primary>measuring</primary></indexterm>The
+      repository has more than the server, and most of the rest is for
+      measuring the Scaly server against the C# server. None of the
+      following is needed to build or to run fire:</para>
+    <itemizedlist>
+      <listitem>
+        <para>dotnet. It builds the C# server under
+          <filename>upstream/</filename>; the Scaly server has no line
+          of C#.</para>
+      </listitem>
+      <listitem>
+        <para>Docker. The scripts that measure start a database of
+          their own in a container; a server of your own uses the
+          database you give it.</para>
+      </listitem>
+      <listitem>
+        <para>pyrtest, the suite of tests over HTTP the README names,
+          and the Python it runs in.</para>
+      </listitem>
+      <listitem>
+        <para>HL7's definitions and the converter that makes the model
+          of them (<filename>tools/fhir-to-xml/</filename>). The model
+          is held fast in the repository, so nothing is fetched when
+          fire is generated.</para>
+      </listitem>
+    </itemizedlist>
+    <para>What measuring needs and how it goes is said in
+      <xref linkend="user-measuring"/> and, for whoever changes fire, in
+      <xref linkend="dev-testing"/>.</para>
+  </section>
+
+  <section xml:id="install-what-systems">
+    <title>Systems</title>
+    <para><indexterm><primary>systems</primary></indexterm>The
+      repository says of itself that the server has been built and
+      tested on macOS on ARM processors, that Scaly also builds for
+      Linux and for Intel processors, and that the server has not been
+      run on Windows (the documentation the server serves, in its
+      chapter on planning). Everything this book shows was run on a Mac
+      with Apple silicon; times it gives are of that machine and of one
+      run, and are said as "about".</para>
+  </section>
+
+  <section xml:id="install-what-front">
+    <title>What Stands in Front of It</title>
+    <para><indexterm><primary>TLS</primary><secondary>the server speaks none</secondary></indexterm><indexterm><primary>authentication</primary></indexterm>The
+      server listens on the loopback address of its machine, speaks
+      HTTP without TLS and authenticates nobody: whoever reaches its
+      port may read, write and delete. It is meant to stand behind
+      something that terminates TLS and decides who may ask. An
+      installation that is to be reached from another machine is
+      planned with that in mind; <xref linkend="install-configuring"/>
+      says what the server itself can be told.</para>
+  </section>
+</chapter>

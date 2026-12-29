@@ -1,0 +1,22 @@
+== the first start makes the file and the schema
+Creating database schema...
+Database initialized at version 5.0.0.
+Now listening on: http://localhost:<port>
+== the version the database is at
+version|5.0.0
+== tables, and those of one resource type
+1826
+Flag
+Flag_resource_history
+Flag_search_author
+Flag_search_category
+Flag_search_date
+Flag_search_encounter
+Flag_search_identifier
+Flag_search_patient
+Flag_search_subject
+== a second start with the same file
+Now listening on: http://localhost:<port>
+== a database that is newer than the server
+Database version 5.0.1 is newer than software version 5.0.0
+status 3

@@ -1,7 +1,7 @@
 ; model.scm -- the model as the Scaly server reads it: Model.scaly, one text
 ; of records (the file's head lists their kinds).
 ; What upstream writes as one C# class and one Validate method per type is
-; here one entry per type; fire/Validator.scaly reads the entries.
+; here one entry per type; fhir/Validator.scaly reads the entries.
 ;
 ; A type's entry is its variable's name (upstream's messages name it) and one
 ; line per member, the fields separated by blanks:
@@ -130,8 +130,10 @@
 ; upstream's generator writes from the same model. All of it that knows no
 ; resource type is the package fhir; what is here is the model
 ; (" name "/Model.scaly, " name "/Schema.scaly) and the handing over.
+; Built from the directory above server, where packages/fhir is:
 ;
-;   scaly build " name ".scaly -o build/" name "
+;   mkdir -p server/build
+;   scaly build server/" name ".scaly -o server/build/" name "
 
 package scaly 0.2.0
 package pg 0.2.0
@@ -170,7 +172,8 @@ procedure main(argc: int, argv: pointer[pointer[const_char]]) returns int mutabl
 ;      them that keep no history), route (the path every
 ;      route begins with), version (the one a database of this server is
 ;      at), capability (the CapabilityStatement, as upstream's
-;      MetadataHandler serializes it)
+;      MetadataHandler serializes it), upgrades (the versions of the
+;      upgrade steps, separated by blanks, in order)
 ;   T  a type's members: the name of its variable, then one line per member
 ;      (codegen/model.scm says what a line holds)
 ;   C  a code set's values, one per line
@@ -181,10 +184,16 @@ procedure main(argc: int, argv: pointer[pointer[const_char]]) returns int mutabl
 ;      column:member:kind separated by commas (b a boolean, t a text, d an
 ;      instant, i an int, l a long, m a decimal)
 ;   N  its search parameters by name: a line each, the name and its table
-;   O  what it can be sorted by, a line per key (see _sort below)
+;   O  what it can be sorted by, a line per key: the key and the expression
+;      that orders by it; a reference parameter with a colon behind it, the
+;      table of its rows and the active types it may point to, and once more
+;      with ! in place of an expression (it is no key by itself)
+;   Y  what a type that refers to it can be sorted by through the reference,
+;      a line per key: the key, i and the column of its own, or t (a value)
+;      or d (a date's lower bound) and the search table that holds it
 ;   Q  the members a resource of it must have, separated by blanks
-;   U  an upgrade step's actions beside its SQL, one per line (the steps'
-;      versions, in order: =:upgrades)
+;   U  an upgrade step's actions beside its SQL, one per line, by the
+;      step's version
 ;   P  its search parameters as the searchset Bundle upstream's
 ;      SearchParameterHandler answers
 
@@ -245,7 +254,10 @@ procedure model_write(mutable out: ref[Array[u8]])
                 (if (or (not run) (string=? run "both") (string=? run "upgrade"))
                     ($ "datamigration " (% "class" action) "\\n")
                     "")))
-        (else "")))
+        ; (the step's SQL does all of these)
+        (("addhistory" "dropsearch" "dropresource" "keepbinarydata") "")
+        ; what is not known here goes to the server by its name, which refuses it
+        (else ($ (gi action) "\\n"))))
 
 (define (scaly-upgrades root)
     (let ((steps (scaly-upgrade-nodes root)))
@@ -287,12 +299,14 @@ procedure model_write(mutable out: ref[Array[u8]])
                             (node-list->list (children (node-list-first searches-node)))))
            (served (filter search-is-served? all-searches)))
         ($ "{\"type\":\"" rn "\",\"interaction\":[{\"code\":\"read\"},"
-           (if has-history "{\"code\":\"vread\"}," "")
-           "{\"code\":\"update\"},{\"code\":\"patch\"},{\"code\":\"delete\"},{\"code\":\"create\"},{\"code\":\"search-type\"}"
+           "{\"code\":\"vread\"},{\"code\":\"update\"},{\"code\":\"patch\"},{\"code\":\"delete\"},{\"code\":\"create\"},{\"code\":\"search-type\"}"
            (if has-history ",{\"code\":\"history-instance\"},{\"code\":\"history-type\"}" "")
            "],\"versioning\":\"" (if has-history "versioned" "no-version") "\","
-           "\"conditionalCreate\":true,\"conditionalUpdate\":true,\"conditionalDelete\":\"single\","
+           "\"conditionalCreate\":true,\"conditionalUpdate\":true,\"conditionalDelete\":\"multiple\","
            "\"searchParam\":["
+           (if (null? (filter (lambda (s) (string=? "_id" (% "name" s))) served))
+               ($ "{\"name\":\"_id\",\"type\":\"token\"}" (if (null? served) "" ","))
+               "")
            (let loop ((ss served) (first #t))
                (if (null? ss) ""
                    ($ (if first "" ",")
@@ -306,7 +320,7 @@ procedure model_write(mutable out: ref[Array[u8]])
        (let loop ((rs (node-list->list (node-list-filter active? (children (select-children "resources" root))))) (first #t))
            (if (null? rs) ""
                ($ (if first "" ",") (scaly-capability-resource (car rs)) (loop (cdr rs) #f))))
-       "],\"interaction\":[{\"code\":\"transaction\"},{\"code\":\"batch\"}]}]}"))
+       "],\"interaction\":[{\"code\":\"transaction\"},{\"code\":\"batch\"},{\"code\":\"history-system\"}]}]}"))
 
 ; --- /SearchParameter ---
 

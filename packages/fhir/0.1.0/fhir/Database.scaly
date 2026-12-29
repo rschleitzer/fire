@@ -4,9 +4,7 @@
 use fhir.postgresql.DatabaseProvider.PostgreSqlProvider
 use fhir.sqlite.DatabaseProvider.SqliteProvider
 use fhir.sqlserver.DatabaseProvider.SqlServerProvider
-
-; The version of the schema this software is written for (upstream's
-; Database.SoftwareVersion).
+use fhir.Db.DbConn
 
 ; Which provider the server runs on, for the threads that serve requests:
 ; stored once at the start, before they exist, and only through
@@ -36,6 +34,57 @@ define DatabaseProvider union
 ; Does a provider exist for this DatabaseType?
 function supported_database(database_type: Slice[u8]) returns bool
     database_type.equals("PostgreSql") or database_type.equals("Sqlite") or database_type.equals("SqlServer")
+
+; Can the server do what the settings ask? Looked at before anything is
+; touched; a line says what is refused, and the server does not start. The
+; built-in connection string is PostgreSQL's: another database without one
+; of its own is refused, not opened somewhere.
+procedure settings_taken(database_type: Slice[u8], connection_string: Slice[u8]) returns bool
+{
+    if supported_database(database_type) = false
+    {
+        Console.println("Unsupported database type: `String(database_type)` (DatabaseType is PostgreSql, Sqlite or SqlServer)")
+        return false
+    }
+    if endpoint_taken(setting("Kestrel__Endpoints__MyHttpEndpoint__Url")) = false
+        return false
+    if database_type.equals("PostgreSql") = false and setting("ConnectionString").length = 0
+    {
+        var example "Data Source=fire.db"
+        if database_type.equals("SqlServer")
+            example := "Server=localhost,1433;Database=Fire;User Id=...;Password=..."
+        Console.println("DatabaseType is `String(database_type)`, and ConnectionString is not set: set it, as in ConnectionString=\"`example`\" (the built-in one is for PostgreSql).")
+        return false
+    }
+    var text Array[u8]()
+    var cells Array[i64]()
+    if connection_parts(connection_string, &text, &cells) = false
+    {
+        Console.println("ConnectionString cannot be read: it is KEYWORD=VALUE;KEYWORD=VALUE, a value with a semicolon in quotes.")
+        return false
+    }
+    if database_type.equals("Sqlite")
+        return SqliteProvider.taken(text.as_slice(), cells.as_slice())
+    if database_type.equals("SqlServer")
+        return SqlServerProvider.taken(text.as_slice(), cells.as_slice())
+    PostgreSqlProvider.taken(text.as_slice(), cells.as_slice())
+}
+
+; What is left to say when prepare_schema refused, of the database `who`:
+; what its library said last. A database newer than this software has been
+; named already, and the library has nothing against it.
+procedure say_refusal(mutable c: ref[DbConn], who: Slice[u8], software_version: Slice[u8])
+{
+    var said Array[u8]()
+    put_bytes(&said, c.error_message())
+    if c.prepare_unnamed("SELECT value FROM \"fire_meta\".dbinfo WHERE name = 'version'")
+    {
+        c.start("")
+        if c.run() and c.next_row() and version_newer(c.column(0), software_version)
+            return
+    }
+    Console.println("`String(who)` refused: `String(said.as_slice())`")
+}
 
 ; The provider of a supported DatabaseType, its strings on page.
 procedure make_provider(page: ref[Page], database_type: Slice[u8], connection_string: Slice[u8]) returns DatabaseProvider

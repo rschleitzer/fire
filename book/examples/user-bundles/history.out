@@ -1,0 +1,10 @@
+== the two newest of everything
+HTTP/1.1 200 OK
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 748
+
+{"resourceType":"Bundle","type":"history","total":4,"link":[{"relation":"self","url":"http://localhost:<port>/fire/_history?_count=2"},{"relation":"next","url":"http://localhost:<port>/fire/_history?_count=2\u0026_offset=2"}],"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/ben","request":{"method":"DELETE","url":"Patient/ben"},"response":{"status":"204","lastModified":"<time>"}},{"fullUrl":"http://localhost:<port>/fire/Patient/ben","resource":{"resourceType":"Patient","name":[{"family":"Green"}],"id":"ben","meta":{"versionId":"1","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/ben"},"response":{"status":"200","lastModified":"<time>"}}]}
+== the next two
+{"resourceType":"Bundle","type":"history","total":4,"link":[{"relation":"self","url":"http://localhost:<port>/fire/_history?_count=2\u0026_offset=2"},{"relation":"previous","url":"http://localhost:<port>/fire/_history?_count=2\u0026_offset=0"}],"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/anna","resource":{"resourceType":"Patient","name":[{"family":"Brown"}],"id":"anna","meta":{"versionId":"1","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/anna"},"response":{"status":"200","lastModified":"<time>"}},{"fullUrl":"http://localhost:<port>/fire/Practitioner/dr-gray","resource":{"resourceType":"Practitioner","name":[{"family":"Gray"}],"id":"dr-gray","meta":{"versionId":"1","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Practitioner/dr-gray"},"response":{"status":"200","lastModified":"<time>"}}]}

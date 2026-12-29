@@ -1,0 +1,24 @@
+== a transaction of four entries
+HTTP/1.1 200 OK
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 1773
+
+{"resourceType":"Bundle","type":"transaction-response","entry":[{"response":{"status":"201","location":"http://localhost:<port>/fire/Practitioner/dr-gray/_history/1"},"resource":{"resourceType":"Practitioner","name":[{"family":"Gray","given":["Ada"]}],"id":"dr-gray","meta":{"versionId":"1","lastUpdated":"<time>"}}},{"response":{"status":"201","location":"http://localhost:<port>/fire/Patient/anna/_history/1"},"resource":{"resourceType":"Patient","name":[{"family":"Brown","given":["Anna"]}],"generalPractitioner":[{"reference":"Practitioner/dr-gray"}],"id":"anna","meta":{"versionId":"1","lastUpdated":"<time>"}}},{"response":{"status":"201","location":"http://localhost:<port>/fire/Observation/<id>/_history/1"},"resource":{"resourceType":"Observation","status":"final","code":{"coding":[{"system":"http://loinc.org","code":"8867-4"}]},"subject":{"reference":"Patient/anna"},"valueQuantity":{"value":72,"unit":"/min"},"id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}},{"response":{"status":"200"},"resource":{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Observation?subject=Patient/anna"}],"total":1,"entry":[{"fullUrl":"http://localhost:<port>/fire/Observation/<id>","resource":{"resourceType":"Observation","status":"final","code":{"coding":[{"system":"http://loinc.org","code":"8867-4"}]},"subject":{"reference":"Patient/anna"},"valueQuantity":{"value":72,"unit":"/min"},"id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}},"search":{"mode":"match"}}]}}]}
+== a transaction whose third entry fails
+HTTP/1.1 400 Bad Request
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 461
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Transaction processing failed: {\u0022response\u0022:{\u0022status\u0022:\u0022400\u0022},\u0022resource\u0022:{\u0022resourceType\u0022:\u0022OperationOutcome\u0022,\u0022issue\u0022:[{\u0022severity\u0022:\u0022error\u0022,\u0022code\u0022:\u0022structure\u0022,\u0022diagnostics\u0022:\u0022Invalid code \\u0027unknowable\\u0027 for Patient.gender.\u0022}]}}"}]}
+== what is there afterwards
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/ben not found"}]}
+{"resourceType":"Patient","name":[{"family":"Brown","given":["Anna"]}],"generalPractitioner":[{"reference":"Practitioner/dr-gray"}],"id":"anna","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== a transaction that is refused before it begins
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"required","diagnostics":"Missing required field: status"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/dora not found"}]}
+== a reference by urn:uuid
+{"resourceType":"Bundle","type":"transaction-response","entry":[{"response":{"status":"201","location":"http://localhost:<port>/fire/Patient/<id>/_history/1"},"resource":{"resourceType":"Patient","name":[{"family":"Grey"}],"id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}},{"response":{"status":"201","location":"http://localhost:<port>/fire/Observation/<id>/_history/1"},"resource":{"resourceType":"Observation","status":"final","code":{"text":"pulse"},"subject":{"reference":"urn:uuid:<id>"},"id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}}]}

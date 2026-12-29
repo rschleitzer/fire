@@ -10,8 +10,8 @@
     ; Phrase-level markup: the default rule below suppresses every element that
     ; is not handled here, and it does so without descending into it. In titles
     ; and in the preface that would swallow the text of marked-up spans as well,
-    ; leaving empty parentheses behind - "Enthaelt-Suche ()" for a title reading
-    ; "Enthaelt-Suche (:contains)". These rules pass the text through. Unlike in
+    ; leaving empty parentheses behind - "Substring Search ()" for a title reading
+    ; "Substring Search (:contains)". These rules pass the text through. Unlike in
     ; docbook.scm they add no code or em element: the diagram boxes are a compact
     ; navigational graphic and are meant to read in one uniform font. Outside of
     ; titles and preface these elements are unreachable anyway, because the

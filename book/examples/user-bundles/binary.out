@@ -1,0 +1,54 @@
+== stored: the resource, its data in base64
+HTTP/1.1 201 Created
+Date: <time>
+Location: http://localhost:<port>/fire/Binary/hello/_history/1
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 171
+
+{"resourceType":"Binary","contentType":"text/plain","data":"SGVsbG8sIGZpcmUhCg==","id":"hello","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== read: the bytes
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"1"
+Last-Modified: <time>
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: text/plain
+Content-Length: 13
+
+Hello, fire!
+== read with an Accept field that says fhir: the resource
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 171
+
+{"resourceType":"Binary","contentType":"text/plain","data":"SGVsbG8sIGZpcmUhCg==","id":"hello","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== read with _format=xml: the resource
+<?xml version="1.0" encoding="UTF-8"?>
+<Binary xmlns="http://hl7.org/fhir">
+  <contentType value="text/plain"/>
+  <data value="SGVsbG8sIGZpcmUhCg=="/>
+  <id value="hello"/>
+  <meta>
+    <versionId value="1"/>
+    <lastUpdated value="<time>"/>
+  </meta>
+</Binary>
+
+== read with Accept: application/json: the bytes
+Hello, fire!
+== the bytes themselves are not taken
+HTTP/1.1 400 Bad Request
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 112
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Invalid JSON"}]}

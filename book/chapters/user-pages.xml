@@ -1,0 +1,1021 @@
+<chapter xml:id="user-pages">
+  <title>The Pages the Server Serves</title>
+  <para><indexterm significance="preferred"><primary>pages</primary><secondary>what a browser gets</secondary></indexterm><indexterm><primary>browser</primary></indexterm>Pointed
+    at the server, a browser is answered with pages. Some of them are files: the
+    server hands out one directory, the web root, and in it lie the
+    documentation, a reference page for every resource type, and the
+    scripts and style sheets of all pages. The others are answers of the
+    API: a search, a read or an error that is asked for as HTML comes as
+    a small page which carries the JSON and calls a script, and the
+    script turns the JSON into a table or into a form. With these pages
+    the data of a server is looked through, deleted and edited without
+    any other program.</para>
+  <para>This chapter says what is served under which address, what each
+    page shows, and which request each of its buttons sends. They are
+    requests of the API as <xref linkend="user-rest"/> describes them, so
+    whatever a page does can be done with <command>curl</command> as
+    well; the chapter shows them that way. In a command,
+    <literal>$BASE</literal> stands for the base address of the API,
+    <uri>http://localhost:<replaceable>port</replaceable>/fire</uri>, and
+    <literal>$HOST</literal> for the same address without
+    <uri>/fire</uri>. What is said of a page is said from its script:
+    what the script builds, and what it sends.</para>
+  <para><indexterm><primary>examples of this book</primary><secondary>the pages</secondary></indexterm>The
+    commands are those of two examples,
+    <filename>book/examples/user-pages/pages.sh</filename> for what a
+    browser gets and
+    <filename>book/examples/user-pages/requests.sh</filename> for what
+    the buttons send; the output shown is theirs, with a long line of
+    JSON broken into several, an id the server made shown as
+    <literal>&lt;id&gt;</literal> and a time as
+    <literal>&lt;time&gt;</literal>.</para>
+
+  <section xml:id="user-pages-webroot">
+    <title>The Web Root</title>
+    <para><indexterm significance="preferred"><primary>web root</primary></indexterm><indexterm significance="preferred"><primary><envar>ASPNETCORE_WEBROOT</envar></primary></indexterm><indexterm><primary><filename role="made">wwwroot</filename></primary><see>web root</see></indexterm>The
+      web root is the directory the setting
+      <envar>ASPNETCORE_WEBROOT</envar> names. Without the setting it is
+      the directory <filename role="made">wwwroot</filename> in the
+      directory the server is started in
+      (<xref linkend="install-configuring"/>). The server looks once,
+      when it starts, whether the directory is there. If it is not, no
+      file is served for as long as the server runs, also when the
+      directory is made later; the API answers as ever.</para>
+    <para><indexterm><primary>web root</primary><secondary>which requests are answered with a file</secondary></indexterm>A
+      request is answered with a file before any route of the API is
+      looked at, if all of this holds: its method is GET or HEAD; its
+      path does not begin with <uri>/fire/</uri>; the path names a file
+      of the web root; and the name ends in one of the endings the
+      server knows. The ending, in small or capital letters, says what
+      the file is served as:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <thead>
+          <row>
+            <entry>Ending</entry>
+            <entry>Served as<indexterm><primary>web root</primary><secondary>media types</secondary></indexterm></entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>html</literal>, <literal>htm</literal></entry>
+            <entry><literal>text/html</literal></entry>
+          </row>
+          <row>
+            <entry><literal>css</literal></entry>
+            <entry><literal>text/css</literal></entry>
+          </row>
+          <row>
+            <entry><literal>js</literal></entry>
+            <entry><literal>text/javascript</literal></entry>
+          </row>
+          <row>
+            <entry><literal>json</literal></entry>
+            <entry><literal>application/json</literal></entry>
+          </row>
+          <row>
+            <entry><literal>xml</literal></entry>
+            <entry><literal>text/xml</literal></entry>
+          </row>
+          <row>
+            <entry><literal>txt</literal></entry>
+            <entry><literal>text/plain</literal></entry>
+          </row>
+          <row>
+            <entry><literal>png</literal>, <literal>gif</literal>, <literal>jpg</literal> and <literal>jpeg</literal>, <literal>svg</literal>, <literal>ico</literal></entry>
+            <entry><literal>image/png</literal>, <literal>image/gif</literal>, <literal>image/jpeg</literal>, <literal>image/svg+xml</literal>, <literal>image/x-icon</literal></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>A file with another ending, or with none, is not served. The
+      answer has the status, the date, the type and the length, and
+      nothing else:</para>
+    <programlisting language="sh">curl -I "$HOST/js/Bundle.js"</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+Content-Type: text/javascript
+Content-Length: 27470</screen>
+    <para>The length is the length of the file. This script is
+      generated and names every resource type, so its length is another
+      with another model.</para>
+    <para><indexterm significance="preferred"><primary>default file</primary></indexterm><indexterm><primary>web root</primary><secondary>a directory's default file</secondary></indexterm><indexterm><primary><filename role="made">index.html</filename></primary></indexterm>A
+      path that ends in a slash names a directory, and the server
+      answers with the first of <filename role="made">default.htm</filename>,
+      <filename role="made">default.html</filename>,
+      <filename role="made">index.htm</filename> and
+      <filename role="made">index.html</filename> that lies there. That
+      is how <uri>/</uri> comes to be the first page of the
+      documentation. A request that is not answered with a file goes on
+      to the routes of the API, and what no route knows is answered with
+      404 and an empty body: a file that is not there, a directory
+      without a default file, a file asked for with POST.</para>
+    <para>A file is served as it lies on the disk at the moment of the
+      request: one that was changed is answered with its new content the
+      next time it is asked for, and one that was taken away with
+      404.</para>
+    <para><indexterm><primary>web root</primary><secondary>what is not there</secondary></indexterm>Serving
+      files is kept small. These things a web server usually does are
+      not there:</para>
+    <itemizedlist>
+      <listitem>
+        <para>No validators. An answer has neither
+          <literal>ETag</literal> nor <literal>Last-Modified</literal>,
+          and a request with <literal>If-None-Match</literal> or
+          <literal>If-Modified-Since</literal> gets the whole file
+          again.</para>
+      </listitem>
+      <listitem>
+        <para>No ranges. A request with <literal>Range</literal> gets
+          the whole file.</para>
+      </listitem>
+      <listitem>
+        <para>No escapes in the path. A path with a percent sign in it
+          is not resolved, so a file whose name has a blank cannot be
+          asked for. A path with <literal>..</literal> in it is not
+          followed.</para>
+      </listitem>
+      <listitem>
+        <para>No redirect of a directory. <uri>/css</uri> without the
+          slash is 404, not a redirect to <uri>/css/</uri>, and a
+          directory is never listed.</para>
+      </listitem>
+    </itemizedlist>
+    <para>A directory <filename role="made">fire</filename> in the web
+      root is never reached, because every path under
+      <uri>/fire/</uri> is the API's.</para>
+  </section>
+
+  <section xml:id="user-pages-generated">
+    <title>Where the Web Root Comes From</title>
+    <para><indexterm><primary>web root</primary><secondary>generated</secondary></indexterm><indexterm><primary><filename>tools/generate.sh</filename></primary></indexterm>The
+      web root is not in the repository.
+      <filename>tools/generate.sh</filename> writes it as
+      <filename role="made">server/wwwroot/</filename>, and it removes
+      the directory first: a file laid there by hand is gone after the
+      next run. Three things fill it.</para>
+    <itemizedlist>
+      <listitem>
+        <para>The generator, <filename>codegen/scaly.dsl</filename>,
+          run on the model. For the web root it applies rules of the C#
+          generator: <filename>upstream/codegen/bundlejs.scm</filename>
+          writes
+          <filename role="made">server/wwwroot/js/Bundle.js</filename>,
+          <filename role="made">server/wwwroot/js/OperationOutcome.js</filename>
+          and
+          <filename role="made">server/wwwroot/js/CapabilityStatement.js</filename>;
+          <filename>upstream/codegen/js.scm</filename> writes
+          <filename role="made">server/wwwroot/js/Elements.js</filename>
+          and a script for every active resource of the model, such as
+          <filename role="made">server/wwwroot/js/Patient.js</filename>;
+          <filename>upstream/codegen/html.scm</filename> writes a
+          reference page for every active resource, such as
+          <filename role="made">server/wwwroot/patient.html</filename>,
+          and the list of them,
+          <filename role="made">server/wwwroot/resourcelist.html</filename>.</para>
+      </listitem>
+      <listitem>
+        <para>The stylesheet
+          <filename>upstream/codegen/documentation.dsl</filename>, run
+          on <filename>documentation/fire.xml</filename>. It writes
+          <filename role="made">server/wwwroot/index.html</filename>,
+          the table of contents
+          <filename role="made">server/wwwroot/documentation.html</filename>,
+          and a page for every part, chapter and section, named after
+          its ID.</para>
+      </listitem>
+      <listitem>
+        <para>Two copies: the style sheets of
+          <filename>upstream/codegen/css/</filename> into
+          <filename role="made">server/wwwroot/css/</filename>, and the
+          images of <filename>upstream/codegen/img/</filename> to the
+          top of the web root.</para>
+      </listitem>
+    </itemizedlist>
+    <para>With the model of the repository, which has 146 active
+      resource types, that makes 211 pages, 150 scripts, 8 style sheets
+      and 58 images. A resource type that is not active in the model has
+      neither a script nor a reference page. How the generator writes
+      these files is the subject of
+      <xref linkend="dev-generator"/>.</para>
+  </section>
+
+  <section xml:id="user-pages-documentation">
+    <title>The Documentation at the Server's Address</title>
+    <para><indexterm significance="preferred"><primary>documentation the server serves</primary></indexterm><indexterm><primary><filename>documentation/fire.xml</filename></primary></indexterm>The
+      address of the server itself, <uri>/</uri>, answers the first page
+      of the documentation the server serves. The page has the title
+      <guilabel>Fire FHIR Server</guilabel>, a few sentences on what the
+      server is, and the three parts of the documentation with their
+      chapters and sections, each a link. Every section is a page of its
+      own, named after the section's ID in
+      <filename>documentation/fire.xml</filename>:
+      <uri>/browsing.html</uri>, <uri>/querying.html</uri>. All pages
+      have the same navigation at the top:
+      <guilabel>Home</guilabel> leads to the first page,
+      <guilabel>TOC</guilabel> to
+      <uri>/documentation.html</uri>, the whole table of contents with
+      its numbers down to the fourth level, and
+      <guilabel>Resource Types</guilabel> to the list of resource
+      types. The pages of the text have <guilabel>Prev</guilabel>,
+      <guilabel>Up</guilabel> and <guilabel>Next</guilabel> besides,
+      which lead through it in its order.</para>
+    <para><indexterm significance="preferred"><primary>reference page of a resource type</primary></indexterm><indexterm><primary>resource types</primary></indexterm><indexterm><primary><filename role="made">server/wwwroot/resourcelist.html</filename></primary></indexterm><uri>/resourcelist.html</uri>
+      names every resource type the server has, in the order of the
+      alphabet, and each name leads to the reference page of the type:
+      <uri>/patient.html</uri> for <literal>Patient</literal>, the type's
+      name in small letters. A reference page has</para>
+    <itemizedlist>
+      <listitem>
+        <para>a link <guilabel>Browse latest Patient resources on this
+          server</guilabel>, which is the search
+          <uri>/fire/Patient?_sort=-_lastUpdated</uri> and so leads from
+          the documentation to the data
+          (<xref linkend="user-pages-bundle"/>);</para>
+      </listitem>
+      <listitem>
+        <para>the description of the type, and the types that refer to
+          it, each a link to its own reference page;</para>
+      </listitem>
+      <listitem>
+        <para>a table of the type's elements with their flags,
+          cardinality, type and description; the type of an element and
+          the headings lead to HL7's specification at
+          <uri>https://hl7.org/fhir/</uri>, away from the server;</para>
+      </listitem>
+      <listitem>
+        <para>a table of the type's search parameters: name, type, the
+          element it is taken from, and for a reference the types it may
+          point to. They are the parameters the model has, the ones
+          <xref linkend="user-search"/> is about.</para>
+      </listitem>
+    </itemizedlist>
+    <para>The documentation the server serves and this book are two
+      texts. The book does not replace the pages: they belong to the
+      server that serves them and describe the model it was generated
+      from.</para>
+  </section>
+
+  <section xml:id="user-pages-html">
+    <title>An Answer of the API as a Page</title>
+    <para><indexterm><primary>HTML</primary></indexterm><indexterm><primary><literal>Accept</literal></primary></indexterm><indexterm><primary><literal>_format</literal></primary></indexterm>Every
+      answer of the API that is a resource can be had in three forms,
+      JSON, XML and HTML (<xref linkend="user-overview"/>). It comes as
+      HTML when the query has <literal>_format=html</literal> or
+      <literal>_format=text/html</literal>, or when there is no
+      <literal>_format</literal> and the <literal>Accept</literal> field
+      holds neither <literal>application/fhir+json</literal> nor
+      <literal>application/json</literal> nor
+      <literal>application/fhir+xml</literal> but has
+      <literal>html</literal> somewhere in it. A browser that is sent
+      to an address asks with such a field, so a browser gets pages;
+      <command>curl</command>, which asks for
+      <literal>*/*</literal>, gets JSON. A client that names JSON and
+      HTML together gets JSON.</para>
+    <programlisting language="sh">curl -i -H 'Accept: text/html' "$BASE/Patient"</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+Vary: Accept
+Content-Type: text/html
+Content-Length: 1221
+
+&lt;!DOCTYPE html&gt;
+&lt;html&gt;
+  &lt;head&gt;
+    &lt;title&gt;Bundle&lt;/title&gt;
+    &lt;meta http-equiv='Content-Type' content='text/html; charset=UTF-8'/&gt;
+    &lt;script src='/js/Elements.js'&gt;&lt;/script&gt;
+    &lt;script src='/js/Bundle.js'&gt;&lt;/script&gt;
+    &lt;meta name='viewport' content='width=device-width, initial-scale=1.0'/&gt;
+    &lt;link rel='stylesheet' href='/css/fhir.css'/&gt;
+...
+    &lt;link rel='stylesheet' href='/css/jquery-ui.css'/&gt;
+  &lt;/head&gt;
+  &lt;body&gt;
+...
+    &lt;script&gt;buildBundle();&lt;/script&gt;
+  &lt;/body&gt;
+&lt;/html&gt;</screen>
+    <para>The line left out before the last script is the answer
+      itself, in one line: <literal>&lt;div id='json'&gt;&lt;!--</literal>,
+      the Bundle as JSON, and <literal>--&gt;&lt;/div&gt;</literal>.</para>
+    <para><indexterm><primary><filename role="made">server/wwwroot/js/Elements.js</filename></primary></indexterm><indexterm><primary><function>buildBundle</function></primary></indexterm><indexterm><primary><function>buildResource</function></primary></indexterm>The
+      page is the same for every answer. Its title is the type of the
+      resource. It loads two scripts,
+      <filename role="made">server/wwwroot/js/Elements.js</filename> and
+      the script named after the type, and six style sheets of
+      <uri>/css/</uri>. The answer itself stands in the page as JSON,
+      the same resource a client that asked for JSON would have got,
+      inside a comment so that a browser shows nothing of it. A
+      greater-than sign in the data is written as the escape
+      <literal>\u003E</literal> of JSON, so nothing a resource holds
+      can end the comment. The last script
+      of the page calls <function>buildBundle</function> for a Bundle
+      and <function>buildResource</function> for everything else; that
+      function reads the JSON out of the comment and builds what is
+      seen. The status and the fields of the answer are those of the
+      JSON form: a read has its <literal>ETag</literal> and
+      <literal>Last-Modified</literal>, and an error has its status,
+      with the OperationOutcome as the page:</para>
+    <programlisting language="sh">curl -s -i -H 'Accept: text/html' "$BASE/Patient/nobody" |
+  sed -n "1p;/^Content-Type/p;/&lt;script/p;/id='json'/p"</programlisting>
+    <screen>HTTP/1.1 404 Not Found
+Content-Type: text/html
+    &lt;script src='/js/Elements.js'&gt;&lt;/script&gt;
+    &lt;script src='/js/OperationOutcome.js'&gt;&lt;/script&gt;
+    &lt;div id='json'&gt;&lt;!--{"resourceType":"OperationOutcome","issue":[{
+"severity":"error","code":"not-found","diagnostics":
+"Patient/nobody not found"}]}--&gt;&lt;/div&gt;
+    &lt;script&gt;buildResource();&lt;/script&gt;</screen>
+    <para>Which script a page gets decides what a browser shows:</para>
+    <itemizedlist>
+      <listitem>
+        <para>A Bundle, from a search or a history, gets
+          <filename role="made">server/wwwroot/js/Bundle.js</filename>:
+          the bundle page (<xref linkend="user-pages-bundle"/>).</para>
+      </listitem>
+      <listitem>
+        <para>A resource of one of the types of the model gets the
+          script of its type: the resource page
+          (<xref linkend="user-pages-resource"/>).</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>OperationOutcome</primary><secondary>as a page</secondary></indexterm>An
+          OperationOutcome gets
+          <filename role="made">server/wwwroot/js/OperationOutcome.js</filename>,
+          which shows the heading
+          <guilabel>OperationOutcome</guilabel> and, for every issue,
+          the severity, the code and the diagnostics.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>capability statement</primary></indexterm>The
+          capability statement, <uri>/fire/metadata</uri>, gets
+          <filename role="made">server/wwwroot/js/CapabilityStatement.js</filename>.
+          The page has links that save the statement as JSON and as XML,
+          the version of FHIR, the status and the formats, and a table
+          with a row for every resource type: its name, a link to the
+          search of all resources of the type; its interactions; and its
+          search parameters with their types.</para>
+      </listitem>
+    </itemizedlist>
+    <programlisting language="sh">curl -s -i -H 'Accept: text/html' "$BASE/metadata" |
+  sed -n "1p;/^Content-Type/p;/&lt;script/p"
+curl -s -I "$HOST/js/CapabilityStatement.js" | sed -n 1p</programlisting>
+    <screen>HTTP/1.1 200 OK
+Content-Type: text/html
+    &lt;script src='/js/Elements.js'&gt;&lt;/script&gt;
+    &lt;script src='/js/CapabilityStatement.js'&gt;&lt;/script&gt;
+    &lt;script&gt;buildResource();&lt;/script&gt;
+HTTP/1.1 200 OK</screen>
+    <para>Four more things are to be known.</para>
+    <para><indexterm><primary><literal>_format</literal></primary></indexterm><literal>_format</literal>
+      in the query decides the form everywhere, in a search as well as
+      at a read, a version, a history and the capability statement. So
+      an address with <literal>_format=json</literal> or
+      <literal>_format=xml</literal> gives a browser the resource
+      instead of the page. An answer in XML has two more fields, which
+      tell a browser to run nothing it finds in it:</para>
+    <programlisting language="sh">curl -i "$BASE/Patient?family=nobody&amp;_format=xml"</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+Vary: Accept
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: application/fhir+xml
+Content-Length: 267
+
+&lt;?xml version="1.0" encoding="UTF-8"?&gt;
+&lt;Bundle xmlns="http://hl7.org/fhir"&gt;
+...
+  &lt;total value="0"/&gt;
+&lt;/Bundle&gt;</screen>
+    <para><indexterm><primary><literal>Binary</literal></primary><secondary>asked for by a browser</secondary></indexterm>A
+      read of a <literal>Binary</literal> that has data answers its
+      bytes also to a browser, not a page
+      (<xref linkend="user-bundles"/>); a search of
+      <literal>Binary</literal> answers the bundle page. The bytes come
+      with the same two fields: a browser shows a picture, a text or a
+      stored page of HTML, but the page runs no script and is a
+      stranger to the server's own pages. It may still load pictures
+      from elsewhere and look like something it is not.</para>
+    <programlisting language="sh">curl -s -o /dev/null -X PUT -H 'Content-Type: application/fhir+json' -d \
+  '{"resourceType":"Binary","id":"page","contentType":"text/html","data":"PGI+eDwvYj4="}' \
+  "$BASE/Binary/page"
+curl -i -H 'Accept: text/html' "$BASE/Binary/page"</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+ETag: W/"1"
+Last-Modified: &lt;time&gt;
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: text/html
+Content-Length: 8
+
+&lt;b&gt;x&lt;/b&gt;</screen>
+    <para><indexterm><primary>cache of a browser</primary></indexterm>The
+      <literal>ETag</literal> of a resource is its version, the same in
+      all three forms. A script of your own that fetches, in a browser,
+      an address the browser has opened as a page may therefore be
+      handed the page out of the browser's cache although it asks for
+      JSON. Fetch with <literal>cache: 'no-store'</literal>, or name the
+      form with <literal>_format=json</literal>, which makes it another
+      address.</para>
+    <para><indexterm><primary>pages</primary><secondary>absolute paths</secondary></indexterm>The
+      page names its scripts and style sheets, and the scripts name the
+      API, by paths from the root of the host:
+      <uri>/js/</uri>, <uri>/css/</uri>, <uri>/fire/</uri>. Whatever
+      stands in front of the server
+      (<xref linkend="install-configuring"/>) has to hand on these three
+      paths unchanged. The page is answered also by a server that has no
+      web root; the scripts are then not found, and a browser shows an
+      empty page.</para>
+  </section>
+
+  <section xml:id="user-pages-bundle">
+    <title>The Bundle Page</title>
+    <para><indexterm significance="preferred"><primary>bundle page</primary></indexterm><indexterm><primary><filename role="made">server/wwwroot/js/Bundle.js</filename></primary></indexterm><indexterm><primary>search</primary><secondary>shown as a page</secondary></indexterm>The
+      bundle page is what a browser shows for a search, such as
+      <uri>/fire/Patient?family=Chalmers</uri>, and for a history. The
+      script builds, from top to bottom:</para>
+    <itemizedlist>
+      <listitem>
+        <para>the sentence <computeroutput>The query returned 3
+          resources.</computeroutput>, with the total of the Bundle: all
+          resources the search matches, not only those of this
+          page;</para>
+      </listitem>
+      <listitem>
+        <para>three buttons, <guibutton>New</guibutton>,
+          <guibutton>Delete selected</guibutton> and
+          <guibutton>Delete all</guibutton>;</para>
+      </listitem>
+      <listitem>
+        <para>a row of links: <guilabel>JSON</guilabel> and
+          <guilabel>XML</guilabel>, and the links to other pages of the
+          result that the Bundle has, named by their relation:
+          <guilabel>next</guilabel>, <guilabel>previous</guilabel>,
+          <guilabel>first</guilabel>, <guilabel>last</guilabel>;</para>
+      </listitem>
+      <listitem>
+        <para>a table with a row for each entry of the Bundle.</para>
+      </listitem>
+    </itemizedlist>
+
+    <section xml:id="user-pages-bundle-table">
+      <title>The Table</title>
+      <para><indexterm><primary>bundle page</primary><secondary>the table</secondary></indexterm>Every
+        row begins with a checkbox and has the columns
+        <guilabel>Type</guilabel>, <guilabel>Id</guilabel>,
+        <guilabel>Version</guilabel> and
+        <guilabel>Last Updated</guilabel>, taken from the resource's
+        type, <literal>id</literal>,
+        <literal>meta.versionId</literal> and
+        <literal>meta.lastUpdated</literal>. The type is a link to that
+        version of the resource,
+        <uri>/fire/Patient/&lt;id&gt;/_history/&lt;version&gt;</uri>,
+        and so to its resource page. The checkbox in the head of the
+        table sets or clears the checkboxes of all rows.</para>
+      <para>For four resource types the table has more columns, which
+        the C# generator's rules name one by one:</para>
+      <informaltable>
+        <tgroup cols="2">
+          <thead>
+            <row>
+              <entry>Type</entry>
+              <entry>Columns, and where their values come from</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry><literal>Patient</literal></entry>
+              <entry><guilabel>Identifier</guilabel> (the value of the first identifier), <guilabel>Given</guilabel> and <guilabel>Family</guilabel> (of the first name), <guilabel>Gender</guilabel>, <guilabel>Birth</guilabel>, <guilabel>Address</guilabel>, <guilabel>Zip</guilabel> and <guilabel>City</guilabel> (the first line, the postal code and the city of the first address), <guilabel>Active</guilabel></entry>
+            </row>
+            <row>
+              <entry><literal>Practitioner</literal></entry>
+              <entry><guilabel>Identifier</guilabel>, <guilabel>Family</guilabel>, <guilabel>Given</guilabel>, <guilabel>Address</guilabel>, <guilabel>Zip</guilabel>, <guilabel>City</guilabel>, <guilabel>Active</guilabel>, as for a patient</entry>
+            </row>
+            <row>
+              <entry><literal>Observation</literal></entry>
+              <entry><guilabel>Status</guilabel>, <guilabel>Code</guilabel> (the code of the first coding), <guilabel>Time</guilabel> (<literal>effectiveDateTime</literal>), <guilabel>Start</guilabel> and <guilabel>End</guilabel> (of <literal>effectivePeriod</literal>), <guilabel>Subject</guilabel> and <guilabel>Device</guilabel> (the references, each a link to what it refers to)</entry>
+            </row>
+            <row>
+              <entry><literal>Binary</literal></entry>
+              <entry><guilabel>Typ</guilabel> (the content type) and <guilabel>Bild</guilabel> (the content as a small image, where the content type begins with <literal>image/</literal>)</entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </informaltable>
+      <para>The further columns are those of the type of the first
+        resource in the Bundle. In a result that mixes types, such as a
+        search with <literal>_include</literal>, a row of another type
+        has the first columns alone.</para>
+      <para><indexterm><primary>pages</primary><secondary>values shown as text</secondary></indexterm>Every
+        value is shown as the text it is, here and on all other pages: a
+        name that holds markup is shown with its angle brackets and
+        makes no element of the page.</para>
+      <para><indexterm><primary>paging</primary></indexterm>The
+        links to other pages of a result are the Bundle's own
+        (<xref linkend="user-search"/>), taken without the host: the
+        browser asks the server it has the page from, and the answer is
+        the next bundle page. That holds for a history as well. A link
+        that does not lead to an address below <uri>/fire</uri> becomes
+        <literal>#</literal> and leads nowhere; the Bundles of the
+        server hold none.</para>
+    </section>
+
+    <section xml:id="user-pages-bundle-download">
+      <title>The Links JSON and XML</title>
+      <para><indexterm><primary>bundle page</primary><secondary>the links JSON and XML</secondary></indexterm><guilabel>JSON</guilabel>
+        and <guilabel>XML</guilabel> save the Bundle as a file,
+        <filename role="made">Bundle.json</filename> or
+        <filename role="made">Bundle.xml</filename>. Their address is
+        that of the page itself with
+        <literal>_format=json</literal> or
+        <literal>_format=xml</literal> in it, for a search as for a
+        history. What is saved is asked for anew, and it is this page of
+        the result, not the whole result. With
+        <command>curl</command>:</para>
+      <programlisting language="sh">curl -s -o Bundle.json "$BASE/Patient?family=Chalmers&amp;_format=json"</programlisting>
+    </section>
+
+    <section xml:id="user-pages-bundle-delete">
+      <title>Deleting</title>
+      <para><indexterm significance="preferred"><primary>Delete selected</primary></indexterm><indexterm><primary>bundle page</primary><secondary>Delete selected and Delete all</secondary></indexterm><indexterm><primary>delete</primary><secondary>on the bundle page</secondary></indexterm>The
+        requests a script sends for the buttons of a page have the same
+        two fields: the content type
+        <literal>application/json</literal>, and an
+        <literal>Accept</literal> field that asks for FHIR's JSON, because the
+        script reads the answer. In the commands from here on they are
+        in two variables:</para>
+      <programlisting language="sh">PAGE='Content-Type: application/json'
+FHIR='Accept: application/fhir+json'</programlisting>
+      <para><guibutton>Delete selected</guibutton> asks in a dialog of
+        the browser, <computeroutput>All selected resources will be
+        deleted!</computeroutput>, and then sends a request for each
+        type among the selected rows: a conditional delete with the ids
+        of the selected rows of that type. With the ids of two patients
+        in <literal>$b</literal> and <literal>$c</literal>:</para>
+      <programlisting language="sh">curl -s -i -X DELETE -H "$PAGE" -H "$FHIR" -d '' "$BASE/Patient?_id=$b,$c" |
+  sed -n 1p</programlisting>
+      <screen>HTTP/1.1 204 No Content</screen>
+      <para>The server deletes every resource of that type
+        that has one of the ids and answers 204.</para>
+      <para><indexterm significance="preferred"><primary>Delete all</primary></indexterm><indexterm><primary>conditional delete</primary><secondary>sent by the bundle page</secondary></indexterm><guibutton>Delete
+        all</guibutton> asks <computeroutput>Every resource that matches
+        the criteria of this search will be deleted, not only the rows
+        shown on this page!</computeroutput> and then sends
+        DELETE, with the same two fields, to the address the browser
+        shows, without its <literal>_format</literal> if it has one. That is a conditional delete with the query of the page
+        (<xref linkend="user-rest"/>).</para>
+      <warning>
+        <para><indexterm><primary>Delete all</primary></indexterm><guibutton>Delete
+          all</guibutton> is not held to the rows of the page.
+          Parameters that shape a result and do not narrow it, such as
+          <literal>_count</literal>, <literal>_offset</literal> and
+          <literal>_sort</literal>, are no criteria: what the others
+          match is deleted on every page of the result. To delete no
+          more than what is seen, select the rows and use
+          <guibutton>Delete selected</guibutton>, which names the
+          ids.</para>
+      </warning>
+      <para>With five patients stored, two of them of the organization
+        <literal>Acme</literal>, the page of the search
+        <uri>/fire/Patient?organization.name=Acme&amp;_count=1</uri>
+        shows one row. What <guibutton>Delete all</guibutton> sends from
+        it deletes both and leaves the other three:</para>
+      <programlisting language="sh">curl -s -i -X DELETE -H "$PAGE" -H "$FHIR" -d '' \
+  "$BASE/Patient?organization.name=Acme&amp;_count=1" | sed -n 1p</programlisting>
+      <screen>HTTP/1.1 204 No Content</screen>
+      <para>Resources of other types that the page shows because of an
+        <literal>_include</literal> are not matches and stay.</para>
+      <para>Where the query has no criterion, the server refuses. So
+        <guibutton>Delete all</guibutton> deletes nothing on the page of
+        a type without a query, nor on the one a reference page's link
+        <guilabel>Browse latest ... resources</guilabel> leads
+        to:</para>
+      <programlisting language="sh">curl -s -i -X DELETE -H "$PAGE" -H "$FHIR" -d '' \
+  "$BASE/Patient?_sort=-_lastUpdated" | sed -n '1p;$p'</programlisting>
+      <screen>HTTP/1.1 400 Bad Request
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"invalid","diagnostics":"Conditional delete requires search
+ parameters"}]}</screen>
+      <para>It refuses as well where the search that made the page
+        passed something over. The page of
+        <uri>/fire/Patient?family=</uri> shows every patient, because an
+        empty value does not narrow a search; the delete is answered
+        with 400 and <computeroutput>Criterion 'family' cannot be
+        applied</computeroutput>. On the page of a history the request
+        is refused too (405, on the history of a type 404).</para>
+      <para><indexterm><primary>pages</primary><secondary>a request that is refused</secondary></indexterm>After
+        either button the script reads the answer. When everything was
+        deleted it loads the page again. When a request was refused, the
+        page stays and says so at its top, in red: <computeroutput>Delete
+        failed</computeroutput> and the diagnostics of every issue the
+        server names. For <guibutton>Delete selected</guibutton> the
+        message names the type each refusal is for; what the other
+        requests deleted is gone from the server, though the page still
+        shows its rows. Where the answer has no body, as a 405 has none,
+        the message is the status alone. What was
+        deleted is deleted as the API deletes: the versions stay in the
+        history, and <xref linkend="user-databases"/> says how deleted
+        resources are brought back or removed for good.</para>
+    </section>
+
+    <section xml:id="user-pages-bundle-new">
+      <title>A New Resource</title>
+      <para><indexterm><primary>New</primary><secondary>on the bundle page</secondary></indexterm><guibutton>New</guibutton>
+        takes the resource type from the address of the page, the part
+        behind <uri>/fire/</uri>, loads the script of that type and
+        replaces the page by an empty form of it with the buttons
+        <guibutton>Save</guibutton> and <guibutton>New</guibutton>. The
+        form and what <guibutton>Save</guibutton> sends are those of the
+        resource page. Where the address has no resource type the
+        script can load a form for, a dialog says so.</para>
+    </section>
+
+    <section xml:id="user-pages-bundle-history">
+      <title>A History</title>
+      <para><indexterm><primary>history</primary><secondary>shown as a page</secondary></indexterm>The
+        history of a resource,
+        <uri>/fire/Patient/&lt;id&gt;/_history</uri>, is a Bundle and
+        gets the same page, and so do the history of a type and that of
+        everything: a row for each version, the type leading to
+        that version. A deletion is an entry without a resource. Its row
+        has the type and the id, the word
+        <computeroutput>deleted</computeroutput> in the column
+        <guilabel>Version</guilabel> and the time of the deletion; it
+        has no checkbox and leads nowhere.</para>
+      <para>The buttons are there on a history too.
+        <guibutton>Delete selected</guibutton> deletes the resources of
+        the selected rows, not single versions of them, and
+        <guibutton>Delete all</guibutton> is refused.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-pages-resource">
+    <title>The Resource Page</title>
+    <para><indexterm significance="preferred"><primary>resource page</primary></indexterm><indexterm><primary>read</primary></indexterm>The
+      resource page is what a browser shows for a read,
+      <uri>/fire/Patient/&lt;id&gt;</uri>, and for a version,
+      <uri>/fire/Patient/&lt;id&gt;/_history/2</uri>. The script of the
+      type builds a heading with the type's name, a row of buttons and
+      links, the resource as a form, and below the form a table of
+      links to the resources that refer to this one. The form is the
+      subject of <xref linkend="user-pages-editing"/>.</para>
+
+    <section xml:id="user-pages-resource-buttons">
+      <title>The Buttons and Links</title>
+      <variablelist>
+        <varlistentry>
+          <term><guibutton>Save</guibutton><indexterm significance="preferred"><primary>Save</primary></indexterm><indexterm><primary>resource page</primary><secondary>Save</secondary></indexterm></term>
+          <listitem>
+            <para>The script makes a resource of what the form holds and
+              sends it as JSON. If the form has an id, that is an update
+              (<xref linkend="user-rest"/>):</para>
+            <programlisting language="sh">curl -s -i -X PUT -H "$PAGE" -H "$FHIR" -H 'If-Match: W/"1"' \
+  "$BASE/Patient/$a" -d \
+  '{"resourceType":"Patient","id":"'"$a"'","gender":"male"}' |
+  sed -n '1p;/^ETag/p;/^Content-Type/p'</programlisting>
+            <screen>HTTP/1.1 200 OK
+ETag: W/"2"
+Content-Type: application/fhir+json</screen>
+            <para>(<literal>$a</literal> holds the id of a patient. The
+              body a page sends is the whole resource as the form has
+              it.) Every save makes a
+              new version, also one that changed nothing. When the
+              server accepts the update, the browser goes to
+              <uri>/fire/Patient/&lt;id&gt;/_history/&lt;n&gt;</uri>,
+              where n is the version the server names in its answer. If
+              the form has no id, the script sends the resource with POST
+              to <uri>/fire/Patient</uri>, a create, and the browser
+              goes to version 1 of the id the server gave. An id that
+              was typed into a new form makes it a PUT to that id,
+              without <literal>If-Match</literal>: a resource that has
+              the id is replaced.</para>
+            <para><indexterm><primary><literal>If-Match</literal></primary></indexterm><literal>If-Match</literal>
+              names the version the page was opened with. If somebody
+              else has saved since, or the page shows an older version
+              of a history, the server refuses:</para>
+            <programlisting language="sh">curl -s -i -X PUT -H "$PAGE" -H "$FHIR" -H 'If-Match: W/"1"' \
+  "$BASE/Patient/$a" -d \
+  '{"resourceType":"Patient","id":"'"$a"'","gender":"female"}' |
+  sed -n '1p;$p'</programlisting>
+            <screen>HTTP/1.1 409 Unknown
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"conflict","diagnostics":"Version conflict"}]}</screen>
+            <para>The page then asks, in a dialog, whether to save over
+              the latest version. If that is confirmed, the same request
+              goes out without <literal>If-Match</literal> and replaces
+              what is current; the other's version stays in the history.
+              If not, nothing is saved.</para>
+            <para>When the server refuses for another reason, with 400
+              for a resource that is not valid, the script shows
+              <computeroutput>Save failed</computeroutput> and the
+              diagnostics of all issues of the OperationOutcome at the
+              top of the page; what was entered is still in the
+              form.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><guibutton>New</guibutton><indexterm><primary>New</primary><secondary>on the resource page</secondary></indexterm></term>
+          <listitem>
+            <para>Replaces the form by an empty one of the same type.
+              No request is sent before
+              <guibutton>Save</guibutton>.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><guibutton>Rollback</guibutton><indexterm><primary>rollback</primary></indexterm><indexterm><primary>resource page</primary><secondary>Rollback</secondary></indexterm></term>
+          <listitem>
+            <para>Asks <computeroutput>This Patient version will be
+              rolled back and cannot be recovered!</computeroutput> and
+              then sends</para>
+            <programlisting language="sh">curl -s -i -X POST -H "$PAGE" -H "$FHIR" "$BASE/Patient/$a/_rollback/2" |
+  sed -n '1p;/^ETag/p'</programlisting>
+            <screen>HTTP/1.1 200 OK
+ETag: W/"1"</screen>
+            <para>with the version the form shows and without a body.
+              The server takes the current version away for good, out
+              of the history too, and the version before it is current
+              again (<xref linkend="user-databases"/>). The browser then
+              goes to the version the server names in its answer.</para>
+            <para>Two rollbacks are refused; nothing is changed then,
+              the page stays, and <computeroutput>Rollback
+              failed</computeroutput> stands at its top with what the
+              server says. One is that of a version that is not the
+              current one: 404. The other is that of the only version a
+              resource has:</para>
+            <programlisting language="sh">curl -s -i -X POST -H "$PAGE" -H "$FHIR" "$BASE/Patient/$a/_rollback/1" |
+  sed -n '1p;$p'</programlisting>
+            <screen>HTTP/1.1 409 Unknown
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"conflict","diagnostics":
+"Patient/&lt;id&gt; has no earlier version to roll back to"}]}</screen>
+            <para>A resource that is not wanted at all is deleted, not
+              rolled back.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><guilabel>History</guilabel><indexterm><primary>resource page</primary><secondary>History</secondary></indexterm><indexterm><primary>history</primary><secondary>the link of the resource page</secondary></indexterm></term>
+          <listitem>
+            <para>A link to
+              <uri>/fire/Patient/&lt;id&gt;/_history</uri>: the versions
+              of the resource as a bundle page.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term><guilabel>JSON</guilabel>, <guilabel>XML</guilabel><indexterm><primary>resource page</primary><secondary>the links JSON and XML</secondary></indexterm></term>
+          <listitem>
+            <para>Links that save the version shown as a file:
+              <uri>/fire/Patient/&lt;id&gt;/_history/&lt;version&gt;?_format=json</uri>,
+              and the same with <literal>xml</literal>.</para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <para>The page has no button that deletes. A resource is deleted
+        on a bundle page, or with a request of the API.</para>
+    </section>
+
+    <section xml:id="user-pages-resource-references">
+      <title>References</title>
+      <para><indexterm><primary>references</primary><secondary>on the resource page</secondary></indexterm><indexterm><primary><literal>$autocomplete</literal></primary><secondary>asked by the resource page</secondary></indexterm>A
+        reference to another resource is shown as a link to that
+        resource, <uri>/fire/Patient/&lt;id&gt;</uri>, and so leads to
+        its resource page. The text of the link is a name the script
+        asks the server for, with the extended request
+        <xref linkend="user-bundles"/> describes:</para>
+      <programlisting language="sh">curl -s "$BASE/Patient/\$autocomplete?_id=$a&amp;_autocomplete=name"</programlisting>
+      <screen>["Chalmers"]</screen>
+      <para>The first value of the answer is the text. The script asks
+        so for 45 resource types, by the parameter
+        <literal>name</literal> or, for some, <literal>title</literal>;
+        for the others, and where the answer is empty, the text is the
+        reference itself. A reference to a
+        <literal>Binary</literal> is built as an image whose source is
+        that <literal>Binary</literal>. A reference with the address of
+        another server is a link to that address, under its own text;
+        one that names a version leads to the version; and one to a
+        contained resource, <literal>#id</literal>, is shown but leads
+        to no page. A reference written so that it would leave the
+        path <uri>/fire</uri>, with <literal>..</literal> in it, is
+        shown with the link <literal>#</literal>.</para>
+      <para>In front of the link is a list of three choices.
+        <guilabel>link</guilabel> is the state just described.
+        <guilabel>edit</guilabel> replaces the link by a text field
+        that holds the reference as the resource has it, such as
+        <literal>Patient/&lt;id&gt;</literal>, to be changed or typed
+        anew; choosing <guilabel>link</guilabel> again turns the field
+        back into a link and fetches the name.
+        <guilabel>-</guilabel> removes the reference. An element that
+        holds an address, such as <literal>implicitRules</literal>, has
+        the same list.</para>
+    </section>
+
+    <section xml:id="user-pages-resource-referring">
+      <title>The Resources That Refer to This One</title>
+      <para><indexterm><primary>references</primary><secondary>to the resource shown</secondary></indexterm><indexterm><primary>reverse references</primary><see>references</see></indexterm>Under
+        the form the script lays a table of links. Every resource type
+        whose resources may point at a resource of the type shown has a
+        row there, and the row holds one link for every reference search
+        parameter of that type through which it may do so, labelled with
+        type and parameter: <guilabel>Observation.subject</guilabel>,
+        <guilabel>Observation.performer</guilabel>. Following a link
+        asks the server for the resources of the row's type that point
+        at the resource shown:</para>
+      <programlisting language="sh">curl -s -H 'Accept: text/html' "$BASE/Observation?subject=Patient/$a&amp;_sort=-_lastUpdated\
+&amp;_count=100&amp;_elements=id,meta,status,code,effective,subject,device"</programlisting>
+      <para>The answer is a bundle page with the newest hundred, and of
+        each resource only the elements its table shows. The links are
+        written for the type, not for the resource: they are there
+        whether anything refers to the resource or not, and a parameter
+        may stand in a row twice.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-pages-editing">
+    <title>Editing in the Form</title>
+    <para><indexterm significance="preferred"><primary>editing</primary><secondary>a resource in a browser</secondary></indexterm><indexterm><primary>form</primary><see>editing</see></indexterm>The
+      form is a table with a row for each element of the resource
+      type, whether the resource has a value for it or not. A row has the element's name, a control, and
+      the value. An element that must be there has a red asterisk
+      behind its name. An element of a complex type, a
+      <literal>HumanName</literal> or a <literal>Reference</literal>,
+      has as its value a table of the same kind for the elements of that
+      type, and so on inward.</para>
+    <para>The control depends on the kind of element:</para>
+    <itemizedlist>
+      <listitem>
+        <para><indexterm><primary>editing</primary><secondary>the buttons + and -</secondary></indexterm>An
+          element that occurs once has a button. It shows
+          <guibutton>+</guibutton> while the element is not there:
+          pressing it adds an empty field, or the empty table of a
+          complex type. It shows <guibutton>-</guibutton> while the
+          element is there: pressing it removes the element. A plain
+          value that must be there has its field and no button.</para>
+      </listitem>
+      <listitem>
+        <para>An element that may occur several times has a button
+          <guibutton>+</guibutton> that adds one more value each time.
+          Every value has a <guibutton>-</guibutton> of its own that
+          removes it.</para>
+      </listitem>
+      <listitem>
+        <para>A boolean is a checkbox.</para>
+      </listitem>
+      <listitem>
+        <para>A code for which the model has a list of values is a
+          list to choose from. Where the element
+          may be left out, the list begins with
+          <guilabel>-</guilabel>, which stands for no value.</para>
+      </listitem>
+      <listitem>
+        <para>An element that has one of several types, such as the
+          value of an Observation, has a list of those types. Choosing
+          one puts a field or a table of that type in place of what was
+          there; <guilabel>-</guilabel> removes the value.</para>
+      </listitem>
+      <listitem>
+        <para>A reference and an address have the list
+          <guilabel>-</guilabel>, <guilabel>link</guilabel>,
+          <guilabel>edit</guilabel> of
+          <xref linkend="user-pages-resource-references"/>.</para>
+      </listitem>
+      <listitem>
+        <para>An extension has a field for its address, a list for
+          the type of its value, and the button for its
+          <literal>id</literal>.</para>
+      </listitem>
+      <listitem>
+        <para>Everything else is a plain text field: strings, dates,
+          times, numbers. A date is typed as FHIR writes it,
+          <literal>1974-12-25</literal>. A text that has line breaks
+          stands in a field of several lines.</para>
+      </listitem>
+    </itemizedlist>
+    <para><indexterm significance="preferred"><primary>narrative</primary></indexterm>The
+      narrative, the <literal>div</literal> of the element
+      <literal>text</literal>, is markup by its nature, and it is the one
+      value shown as markup. It stands in a frame of its own that runs no
+      script and loads nothing from another address: of the pictures it
+      names, it shows those it holds itself, as <literal>data:</literal>,
+      and those that are a <literal>Binary</literal> of this server. A
+      link in a narrative can be followed; what it leads to appears in
+      the frame. The narrative shown cannot be changed in the form, and
+      <guibutton>Save</guibutton> sends it back as it came. A new one can
+      be typed: <literal>text</literal> added with
+      <guibutton>+</guibutton>, after the old one was removed with
+      <guibutton>-</guibutton>, has a plain field for the
+      <literal>div</literal>. What is typed there and begins with
+      <literal>&lt;</literal> is sent as the markup it is; any other
+      text is sent as the text of a <literal>div</literal>.</para>
+    <para><indexterm><primary>validation</primary><secondary>of what a page sends</secondary></indexterm>The
+      page checks nothing. What the fields hold is sent, and the server
+      validates it as it validates every resource
+      (<xref linkend="user-rest"/>); what it refuses is said at
+      the top of the page:</para>
+    <programlisting language="sh">curl -s -X PUT -H "$PAGE" -H "$FHIR" -H 'If-Match: W/"2"' \
+  "$BASE/Patient/$a" -d \
+  '{"resourceType":"Patient","id":"'"$a"'","birthDate":"yesterday"}'</programlisting>
+    <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"structure","diagnostics":"Invalid date format at Patient.birthDate"}]}</screen>
+    <para>The form shows the id and
+      <literal>meta</literal> with the version and the time of the last
+      change like any other element. Removing the id with
+      <guibutton>-</guibutton> and pressing
+      <guibutton>Save</guibutton> creates a second resource with the
+      same content.</para>
+    <para><indexterm><primary>editing</primary><secondary>what a save does not keep</secondary></indexterm><guibutton>Save</guibutton>
+      sends what the form holds, not the resource that was read with
+      what was changed in it. Texts, references however they are
+      written, and the narrative go back as they came, only a line end
+      of two characters, a carriage return and a line feed, becomes the
+      line feed alone. Contained
+      resources have no row in the form, but the page keeps them and
+      sends them along. What the form cannot hold is not in the version
+      a save writes, and nothing says so:</para>
+    <itemizedlist>
+      <listitem>
+        <para>In some types two elements at different places have the
+          same name and different members, and the form knows only one of
+          the two lists of members. The others have no row and are not
+          saved: members of the resources listed in
+          <literal>ImplementationGuide.definition</literal>, of the
+          benefits in <literal>InsurancePlan.coverage</literal>, of the
+          dosing guidelines in <literal>MedicationKnowledge</literal>,
+          and of the actions in the <literal>setup</literal> of
+          <literal>TestScript</literal> and
+          <literal>TestReport</literal>.</para>
+      </listitem>
+      <listitem>
+        <para>A member FHIR does not define has no row. The server
+          stores it, a save leaves it out.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>extensions</primary></indexterm>The
+          form has no row for the extensions of a primitive value, which
+          JSON writes beside the value as <literal>_birthDate</literal>.
+          A resource that has them is saved without them.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>decimals</primary></indexterm>A
+          decimal goes through a number of the script and loses the
+          zeros at its end: <literal>1.50</literal> is saved as
+          <literal>1.5</literal>, which FHIR takes for a less precise
+          value.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Some resources cannot be saved from the page at all; it then
+      says <computeroutput>Save failed</computeroutput> at its top, and
+      the resource stays as it is. One is every resource with an
+      attachment that has a <literal>size</literal>: the form sends the
+      number as a text, and the server refuses it. So it is, because the
+      form leaves out a member that must be there, with a
+      <literal>Citation</literal> that has a <literal>summary</literal>,
+      a <literal>CodeSystem</literal> that defines a
+      <literal>property</literal>, a <literal>ClaimResponse</literal> or
+      an <literal>ExplanationOfBenefit</literal> with details of an
+      item, and an <literal>ImplementationGuide</literal> with a
+      <literal>page</literal>; and with a
+      <literal>SubstanceDefinition</literal> that has a narrative or an
+      identifier, and a <literal>Parameters</literal> with any
+      parameter. A <literal>StructureDefinition</literal> with a
+      <literal>snapshot</literal> or a <literal>differential</literal>,
+      and a <literal>Parameters</literal> with a resource in a
+      parameter, are not even shown: the page stays empty.</para>
+    <para>Resources with such content are changed with a request of the
+      API, an update or a patch.</para>
+  </section>
+
+  <section xml:id="user-pages-care">
+    <title>Before the Pages Are Used on Data That Matters</title>
+    <para><indexterm><primary>pages</primary><secondary>what to keep in mind</secondary></indexterm>The
+      pages are tools for whoever runs a server and knows its data.
+      Three things follow from what this chapter said.</para>
+    <para>The server authenticates nobody
+      (<xref linkend="install-configuring"/>): whoever reaches it with a
+      browser has the buttons, and a page asks once, in a dialog,
+      before it deletes or rolls back. <guibutton>Delete all</guibutton>
+      deletes everything the page's search matches, on every page of the
+      result, not only the rows shown
+      (<xref linkend="user-pages-bundle-delete"/>).</para>
+    <para><indexterm><primary>pages</primary><secondary>data that is not trusted</secondary></indexterm>Data
+      from a source that is not trusted can be looked at: its values are
+      shown as text, a narrative stands in a frame that runs no script,
+      and the links the pages make themselves out of the data lead to
+      other servers or below <uri>/fire</uri>. But
+      the requests that maintain the database
+      (<xref linkend="user-databases"/>), outside
+      <uri>/fire</uri>, delete and change on a plain GET. A link
+      somebody wrote into a narrative, or any other website open in a
+      browser that reaches the server, can send one. Whatever stands in
+      front of the server should keep <uri>/admin</uri> and
+      <uri>/purgeschema</uri> from those who only use the pages.</para>
+    <para>A save writes the form, not the resource, and what the form
+      cannot hold is lost without a word: extensions of primitive values,
+      zeros at the end of a decimal, and more
+      (<xref linkend="user-pages-editing"/>). Look at the JSON of a
+      resource before it is saved from the page.</para>
+    <para>What else the server and its pages do not do is gathered in
+      <xref linkend="user-not-here"/>.</para>
+  </section>
+</chapter>

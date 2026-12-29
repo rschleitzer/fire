@@ -1,0 +1,8 @@
+== the load: 200 Patients and an Observation each
+200 patients and observations loaded
+== what the scenario "search" finds for one family name
+2
+== what the scenario "reference" finds for one Patient
+total 1
+== the numbers rusage.py prints of the server process
+4

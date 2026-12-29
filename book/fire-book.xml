@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE set PUBLIC "-//dazy//DTD DocBook V5.2.1-Based Variant dazy V1.0//EN"
+  "docbook/dazy.dtd" [
+  <!ENTITY install-what SYSTEM "chapters/install-what.xml">
+  <!ENTITY install-building SYSTEM "chapters/install-building.xml">
+  <!ENTITY install-starting SYSTEM "chapters/install-starting.xml">
+  <!ENTITY install-configuring SYSTEM "chapters/install-configuring.xml">
+  <!ENTITY install-databases SYSTEM "chapters/install-databases.xml">
+  <!ENTITY install-updating SYSTEM "chapters/install-updating.xml">
+
+  <!ENTITY user-overview SYSTEM "chapters/user-overview.xml">
+  <!ENTITY user-rest SYSTEM "chapters/user-rest.xml">
+  <!ENTITY user-search SYSTEM "chapters/user-search.xml">
+  <!ENTITY user-bundles SYSTEM "chapters/user-bundles.xml">
+  <!ENTITY user-pages SYSTEM "chapters/user-pages.xml">
+  <!ENTITY user-databases SYSTEM "chapters/user-databases.xml">
+  <!ENTITY user-loading SYSTEM "chapters/user-loading.xml">
+  <!ENTITY user-clients SYSTEM "chapters/user-clients.xml">
+  <!ENTITY user-measuring SYSTEM "chapters/user-measuring.xml">
+  <!ENTITY user-not-here SYSTEM "chapters/user-not-here.xml">
+
+  <!ENTITY dev-overview SYSTEM "chapters/dev-overview.xml">
+  <!ENTITY dev-building SYSTEM "chapters/dev-building.xml">
+  <!ENTITY dev-testing SYSTEM "chapters/dev-testing.xml">
+  <!ENTITY dev-model SYSTEM "chapters/dev-model.xml">
+  <!ENTITY dev-upstream SYSTEM "chapters/dev-upstream.xml">
+  <!ENTITY dev-generator SYSTEM "chapters/dev-generator.xml">
+  <!ENTITY dev-runtime SYSTEM "chapters/dev-runtime.xml">
+  <!ENTITY dev-interactions SYSTEM "chapters/dev-interactions.xml">
+  <!ENTITY dev-storage SYSTEM "chapters/dev-storage.xml">
+  <!ENTITY dev-search SYSTEM "chapters/dev-search.xml">
+  <!ENTITY dev-client SYSTEM "chapters/dev-client.xml">
+  <!ENTITY dev-change SYSTEM "chapters/dev-change.xml">
+  <!ENTITY dev-books SYSTEM "chapters/dev-books.xml">
+]>
+<set xmlns="http://docbook.org/ns/docbook" version="5.2" xml:lang="en" xml:id="fire">
+  <info>
+    <title>The fire Book</title>
+    <subtitle>A FHIR R5 server generated from HL7's definitions</subtitle>
+    <releaseinfo>A first draft</releaseinfo>
+    <abstract>
+      <para>fire is a FHIR R5 server generated from HL7's definitions:
+        the definitions are held as one XML model, a generator turns
+        the model into a program written in Scaly, and a runtime that
+        knows no resource type serves whatever model it is handed. It
+        is measured against the C# server the same generator was first
+        written for, on PostgreSQL, SQLite and SQL Server. These are its
+        three books. <citetitle>Installation</citetitle> builds the
+        server from its sources, starts it and gives it a database. The
+        <citetitle>User's Guide</citetitle> is the manual: for whoever
+        asks the server over HTTP, and for whoever runs one. The
+        <citetitle>Developer's Guide</citetitle> says how fire is made,
+        for whoever changes it.</para>
+      <para>The three are one DocBook document, a set of books. It is
+        set by dazzle, the processor that also runs fire's generator,
+        with the outfit for DocBook that dazy brings.</para>
+    </abstract>
+  </info>
+
+  <book xml:id="book-install">
+    <info>
+      <title>Installation</title>
+      <subtitle>Building fire, starting it, and giving it a database</subtitle>
+      <releaseinfo>A first draft</releaseinfo>
+      <abstract>
+        <para>How fire gets onto a machine and answers there: what it
+          needs, generating and building the server from its sources,
+          the first start and the first requests, every setting the
+          server reads, the three databases and what the server makes in
+          one at its first start, a newer fire on an older database, and
+          taking fire away again.</para>
+        <para>This is the first of the three books of
+          <citetitle>The fire Book</citetitle>. Asking the server and
+          running one are the subject of the
+          <citetitle>User's Guide</citetitle>; how fire is made is in
+          the <citetitle>Developer's Guide</citetitle>.</para>
+      </abstract>
+    </info>
+
+    &install-what;
+    &install-building;
+    &install-starting;
+    &install-configuring;
+    &install-databases;
+    &install-updating;
+
+    <index xml:id="index-install"/>
+  </book>
+
+  <book xml:id="book-user">
+    <info>
+      <title>User's Guide</title>
+      <subtitle>Asking a FHIR R5 server, and running one</subtitle>
+      <releaseinfo>A first draft</releaseinfo>
+      <abstract>
+        <para>The manual of fire, in two parts. The first is for whoever
+          asks the server over HTTP: what it answers and in which
+          formats, the interactions on a resource and on a type, search,
+          and what is sent and answered as a Bundle. The second is for
+          whoever runs a server: the pages it serves beside the
+          interface, the three databases as a user sees them, loading
+          data, the client for Scaly programs, and how the Scaly server
+          and the C# server are measured against each other. An appendix says what is not
+          here.</para>
+        <para>This is the second of the three books of
+          <citetitle>The fire Book</citetitle>. Building and starting
+          fire is the subject of <citetitle>Installation</citetitle>;
+          how fire is made is in the
+          <citetitle>Developer's Guide</citetitle>.</para>
+      </abstract>
+    </info>
+
+    <part xml:id="part-user-requests">
+      <title>Asking the Server</title>
+      &user-overview;
+      &user-rest;
+      &user-search;
+      &user-bundles;
+    </part>
+
+    <part xml:id="part-user-running">
+      <title>Running a Server</title>
+      &user-pages;
+      &user-databases;
+      &user-loading;
+      &user-clients;
+      &user-measuring;
+    </part>
+
+    &user-not-here;
+
+    <index xml:id="index-user"/>
+  </book>
+
+  <book xml:id="book-developer">
+    <info>
+      <title>Developer's Guide</title>
+      <subtitle>How fire is made, for whoever changes it</subtitle>
+      <releaseinfo>A first draft</releaseinfo>
+      <abstract>
+        <para>How fire is built, and why it is built so: the model made
+          of HL7's definitions, the generator that writes it out as
+          data, the C# side the Scaly server is measured against, the
+          runtime with its interactions, its storage and its search, the
+          client, and these books. Each chapter says what its piece is
+          for, how its parts work together, and what must hold in it:
+          the rules that break when the obvious is done, each with the
+          test that holds it.</para>
+        <para>This is the third of the three books of
+          <citetitle>The fire Book</citetitle>. What fire does for
+          whoever uses it is in the <citetitle>User's Guide</citetitle>,
+          and building and starting it in
+          <citetitle>Installation</citetitle>.</para>
+      </abstract>
+    </info>
+
+    <part xml:id="part-dev-work">
+      <title>Getting to Work</title>
+      &dev-overview;
+      &dev-building;
+      &dev-testing;
+    </part>
+
+    <part xml:id="part-dev-generator">
+      <title>The Model and the Generator</title>
+      &dev-model;
+      &dev-upstream;
+      &dev-generator;
+    </part>
+
+    <part xml:id="part-dev-runtime">
+      <title>The Runtime</title>
+      &dev-runtime;
+      &dev-interactions;
+      &dev-storage;
+      &dev-search;
+    </part>
+
+    <part xml:id="part-dev-change">
+      <title>Clients, Changes and the Books</title>
+      &dev-client;
+      &dev-change;
+      &dev-books;
+    </part>
+
+    <index xml:id="index-developer"/>
+  </book>
+</set>

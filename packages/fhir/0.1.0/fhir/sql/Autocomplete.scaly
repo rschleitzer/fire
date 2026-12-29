@@ -59,23 +59,19 @@ procedure autocomplete_condition(mutable sql: ref[Array[u8]], mutable values: re
             put_bytes(values, value.slice_from(pipe + 1))
             values.add(10 as u8)
         }
+        ; a bar alone names neither: every value there is
+        else if named = 0
+            put_bytes(sql, "value IS NOT NULL")
         return
     }
     put_bytes(sql, column)
     put_bytes(sql, " IS NOT NULL AND LOWER(")
     put_bytes(sql, column)
-    if database_in_use() <> DATABASE_POSTGRESQL
-    {
-        ; (lowered here, as for a search: put_like_pattern)
-        put_bytes(sql, ") LIKE $1")
-        put_lower_case(values, value)
-        values.add(37 as u8)
-    }
-    else
-    {
-        put_bytes(sql, ") LIKE LOWER($1::text) || '%'")
-        put_bytes(values, value)
-    }
+    ; (lowered by the database, as for a search: put_like_pattern)
+    put_bytes(sql, ") LIKE LOWER($1)")
+    put_like_escape(sql)
+    put_like_text(values, value)
+    values.add(37 as u8)
     values.add(10 as u8)
 }
 
@@ -103,7 +99,12 @@ procedure sql_autocomplete(type: Slice[u8], param: Slice[u8], value: Slice[u8], 
     }
     else if offset <> -1
     {
-        put_bytes(&paging, " LIMIT -1 OFFSET ")
+        ; SQLite has no OFFSET without a LIMIT, PostgreSQL no LIMIT below 0
+        ; (SQL Server's words are made of these: Db.put_for_sqlserver)
+        if database_in_use() = DATABASE_POSTGRESQL
+            put_bytes(&paging, " OFFSET ")
+        else
+            put_bytes(&paging, " LIMIT -1 OFFSET ")
         put_decimal(&paging, offset)
     }
 

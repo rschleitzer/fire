@@ -1,0 +1,709 @@
+<chapter xml:id="dev-change">
+  <title>Wie eine Änderung entsteht</title>
+  <para><indexterm><primary>Änderungen</primary><secondary>wie eine entsteht</secondary></indexterm>Die Kapitel vor diesem sagen, wie jeder Teil arbeitet und was in ihm
+    gelten muss. Dieses Kapitel handelt von dem, was für jede Änderung
+    gilt, gleich, welchen Teil sie betrifft: wo etwas geändert wird, was neu
+    erzeugt und neu gebaut wird, welcher Vergleich mit dem C#-Server
+    fällig ist, bevor die Änderung in einen Commit kommt, was das README
+    festhält, was der Quellbaum überhaupt enthalten darf, was ein Commit
+    sagt und was es von einem Release gibt.</para>
+  <para>Das meiste davon steckt in einem Satz. fire besteht aus zwei
+    Servern, die gleich antworten und gleich speichern müssen; eine
+    Änderung ist also fertig, wenn der Vergleich sagt, dass die beiden es
+    noch tun – nicht, wenn der geänderte Server antwortet, was der Autor
+    der Änderung gemeint hat.</para>
+
+  <section xml:id="dev-change-kinds">
+    <title>Der Weg einer Änderung, nach ihrer Art</title>
+    <para><indexterm><primary>Änderungen</primary><secondary>nach dem geänderten Teil</secondary></indexterm>Wo etwas geändert wird, entscheidet über den Rest: was neu erzeugt
+      wird, was gebaut wird und was verglichen werden muss. Die
+      Vergleiche sind hier nach ihren Skripten benannt; was jedes davon
+      tut, was es braucht (Docker, dotnet, eine Arbeitskopie der
+      Blackbox-Suite pyrtest) und wie seine Ausgabe zu lesen ist,
+      behandelt <xref linkend="dev-testing"/>.</para>
+
+    <section xml:id="dev-change-kinds-runtime">
+      <title>Das Laufzeitsystem</title>
+      <para><indexterm><primary>Laufzeitsystem</primary><secondary>Ändern</secondary></indexterm>Die häufigste Art: eine Datei aus
+        <filename>packages/fhir/</filename>. Erzeugt wird nichts; der
+        Build kompiliert das Paket neu
+        (<xref linkend="dev-building"/>). Geändert hat sich nur der
+        Scaly-Server, und ob zum Besseren, sagt der C#-Server:</para>
+      <programlisting language="sh">tools/measure.sh turns
+tools/measure.sh both</programlisting>
+      <para>Beim ersten Befehl wechseln sich die beiden Server an einer
+        Datenbank ab, und er verlangt, dass sie gleich antworten und
+        dieselben Zeilen schreiben; der zweite lässt die Blackbox-Suite
+        mit jedem der beiden laufen. Ändert sich, was an eine Datenbank
+        gesendet wird – eine Anweisung, der Typ einer Spalte, eine
+        Transaktion –, so wird auf jeder der drei Datenbanken verglichen,
+        gewählt mit <envar>FIRE_DATABASE</envar>
+        (<literal>postgresql</literal>, <literal>sqlite</literal>,
+        <literal>sqlserver</literal>): Die Operationen sind nur einmal
+        geschrieben, aber die Verbindung schreibt sie für jede Datenbank
+        um (<xref linkend="dev-storage"/>). Nach einer Änderung daran, wie
+        der Server startet oder endet, oder an einer Route, die der
+        Client benutzt, ist auch
+        <literal>tools/measure.sh client</literal> fällig. Es führt den
+        Test des Clients mit jedem der Server aus und verlangt von jedem
+        ein geordnetes Ende auf SIGTERM hin. Eine Änderung daran, was ein
+        Typ ohne Historie tut, oder an den Upgrade-Schritten wird vom
+        Modell im Quellbaum überhaupt nicht erreicht; nach ihr sind die
+        beiden Skripte des nächsten Abschnitts fällig.</para>
+      <para>Neues Verhalten – ein Parameter, den der Server jetzt
+        versteht, eine Anfrage, die er jetzt ablehnt – kommt im Vergleich
+        erst vor, wenn danach gefragt wird: Es bekommt seine Zeilen in
+        den Listen von <filename>tools/turns/</filename>
+        (<xref linkend="dev-change-turns"/>). Was der Scaly-Server
+        einhalten muss, gleich, was der andere tut – eine Ablehnung, ein
+        Start, der scheitert, ein Prozess, der weiterläuft –, bekommt
+        seine Zeilen in einem Skript aus
+        <filename>tools/checks/</filename>, und diese Skripte führt
+        <command>tools/measure.sh checks</command> ohne einen C#-Server
+        aus.</para>
+    </section>
+
+    <section xml:id="dev-change-kinds-generator">
+      <title>Der Generator</title>
+      <para><indexterm><primary>Generator</primary><secondary>eine Regel ändern</secondary></indexterm>Eine Datei aus <filename>codegen/</filename>:
+        <filename>tools/generate.sh</filename>, dann der Build. Der
+        Generator schreibt Datensätze, die das Laufzeitsystem liest; eine
+        Änderung hier ist also meist die eine Hälfte einer Änderung am
+        Laufzeitsystem, und nach ihr sind dieselben Vergleiche fällig.
+        Zwei weitere gehören dazu, weil der Generator Regeln hat, die das
+        Modell im Quellbaum nie erreicht:</para>
+      <programlisting language="sh">tools/variant-test.sh nohistory
+tools/upgrade-test.sh</programlisting>
+      <para>Das erste Skript erzeugt beide Server aus einem Modell, in
+        dem zwei Typen keine Historie führen
+        (<filename>tools/variants/nohistory/</filename>), und vergleicht
+        ihre Schemas, ihre Antworten und ihre Zeilen. Das zweite erzeugt
+        sie aus einem Modell mit Upgrade-Schritten
+        (<filename>tools/upgrade/model.py</filename> fügt sie hinzu),
+        lässt jeden Server eine Kopie derselben Datenbank anheben und
+        vergleicht, was danach in den beiden Datenbanken steht. Eine
+        Änderung an <filename>codegen/client.scm</filename> ändert das
+        erzeugte Paket des Clients; nach ihr ist
+        <literal>tools/measure.sh client</literal> fällig.</para>
+      <para>Für eine Änderung am Generator, die nichts ändern soll – eine
+        Prozedur wird schneller, aus zwei Regeln wird eine –, gibt es
+        zuerst einen billigeren Nachweis: Heben Sie die zuvor erzeugten
+        Dateien auf, erzeugen Sie neu und vergleichen Sie beide Byte für
+        Byte.</para>
+    </section>
+
+    <section xml:id="dev-change-kinds-shared">
+      <title>Eine Datei von upstream, die beide Generatoren lesen</title>
+      <para><indexterm><primary>upstream</primary><secondary>eine gemeinsame Datei ändern</secondary></indexterm>Dreizehn Dateien aus <filename>upstream/codegen/</filename> sind
+        Entitäten von <filename>codegen/scaly.dsl</filename>
+        (<xref linkend="dev-overview-shared"/>). Eine Änderung an einer
+        davon ändert beide Server; also werden beide erzeugt und
+        gebaut:</para>
+      <programlisting language="sh">upstream/fire.sh
+dotnet build upstream/fire.sln
+tools/generate.sh
+mkdir -p server/build
+scaly build server/fire.scaly -o server/build/fire</programlisting>
+      <para>Danach wird alles verglichen, denn von nichts ist bekannt,
+        dass es unberührt geblieben ist: der Wechsellauf und die
+        Blackbox-Suite auf den Datenbanken, die die Änderung erreicht,
+        und die beiden Skripte für ein geändertes Modell, wenn die Datei
+        am Schema oder an den Upgrade-Schritten beteiligt ist
+        (<filename>upstream/codegen/migration.scm</filename>,
+        <filename>upstream/codegen/dbupgrade.scm</filename>). Eine
+        gemeinsame Datei muss außerdem für beide Leser weiter
+        funktionieren: Auf einem Weg, den der Scaly-Generator nimmt, ruft
+        sie keine Prozedur aus einer Datei auf, die nur das Stylesheet
+        von upstream, <filename>upstream/codegen/map.dsl</filename>,
+        einbindet. <xref linkend="dev-upstream"/> sagt, welche Dateien
+        gemeinsam sind und was sonst noch daraus folgt.</para>
+    </section>
+
+    <section xml:id="dev-change-kinds-upstream">
+      <title>Nur die C#-Seite</title>
+      <para><indexterm><primary>C#-Server</primary><secondary>Ändern seines Generators</secondary></indexterm>Eine Datei aus <filename>upstream/</filename>, die nur der
+        C#-Generator liest, ändert den Maßstab selbst. Es gibt zwei
+        Arten. Eine Änderung, die das Verhalten des C#-Servers lassen soll,
+        wie es ist – der Generator gibt weniger aus, eine Klasse wird
+        verlegt –, wird durch dieselben Vergleiche in umgekehrter Richtung
+        nachgewiesen: Der unveränderte Scaly-Server muss weiterhin mit
+        dem C#-Server übereinstimmen. Eine Änderung, nach der der
+        C#-Server anders antwortet oder speichert, ist eine Änderung an
+        beiden Servern, und der Scaly-Server folgt im selben Commit; wie mit dem
+        umgegangen wird, was der C#-Server tut, aber nicht soll, steht in
+        <xref linkend="dev-upstream"/>. In beiden Fällen wird die
+        C#-Seite mit <filename>upstream/fire.sh</filename> und
+        <command>dotnet build</command> erzeugt und gebaut, und die
+        Betreffzeile des Commits beginnt mit <literal>C#:</literal>
+        (<xref linkend="dev-change-commit"/>).</para>
+    </section>
+
+    <section xml:id="dev-change-kinds-model">
+      <title>Das Modell</title>
+      <para><indexterm><primary>Modell</primary><secondary>Ändern</secondary></indexterm><filename>model/fhir.xml</filename> liegt im Repository, ist aber
+        nicht von Hand geschrieben: Es ist das, was der Konverter aus den
+        Definitionen von HL7 schreibt, und genau das prüft
+        <filename>tools/pin-model.sh</filename> mit
+        <option>--check</option>. Der C#-Server von
+        <filename>upstream/</filename> wird nicht aus dieser Datei
+        erzeugt: <filename>upstream/fire.sh</filename> lässt den
+        Konverter von upstream ein eigenes Modell neben den C#-Generator
+        schreiben, und die beiden Modelle sind nur deshalb dieselbe
+        Datei, weil die beiden Konverter dasselbe Programm in zwei
+        Sprachen sind. Das Modell ändert sich also durch eine Änderung an
+        den Konvertern, an beiden und auf gleiche Weise
+        (<xref linkend="dev-change-model-converter"/>):</para>
+      <programlisting language="sh">tools/pin-model.sh
+upstream/fire.sh
+tools/pin-model.sh --check</programlisting>
+      <para>Die erste Zeile baut den Konverter, schreibt das Modell,
+        kopiert die DTD und die beiden Dateien, die dazugehören, aus
+        <filename>upstream/</filename> nach <filename>model/</filename>
+        und zeigt mit <command>git status</command>, was sich geändert
+        hat; der Diff von <filename>model/fhir.xml</filename> ist die
+        Änderung, und er wird gelesen. Die zweite erzeugt das Modell von
+        upstream und daraus den C#-Server. Die dritte sagt, ob
+        der Scaly-Konverter das Modell im Quellbaum noch Byte für Byte
+        schreibt und – sobald das Modell von upstream da ist – ob der
+        Konverter von upstream dasselbe schreibt. Beide Skripte holen die
+        Definitionen von HL7 beim ersten Lauf aus dem Netz; die
+        Definitionen kommen nie in einen Commit.</para>
+      <para>Mit einem geänderten Modell ändert sich auf beiden Seiten
+        alles, was daraus erzeugt wird. Danach ist jeder Vergleich
+        fällig, den es gibt, und wenn sich die Zahl der aktiven
+        Ressourcen oder der Suchparameter geändert hat, werden die Zahlen
+        des README neu gemessen
+        (<xref linkend="dev-change-readme"/>).</para>
+      <para>Ein Modell für eine einzelne Frage – was tun die Server, wenn
+        ein Typ keine Historie führt? – ist keine Änderung am Modell im
+        Quellbaum. Es ist eine Variante: ein Verzeichnis unter
+        <filename>tools/variants/</filename> mit einem Skript, das aus
+        dem Modell des Quellbaums ein anderes macht, und mit den
+        Schritten, die an beide Server gehen
+        (<xref linkend="dev-testing"/>).</para>
+    </section>
+
+    <section xml:id="dev-change-kinds-tool">
+      <title>Ein Werkzeug, die Dokumentation, diese Bücher</title>
+      <para><indexterm><primary>Änderungen</primary><secondary>an einem Werkzeug</secondary></indexterm>Ein Vergleichsskript aus <filename>tools/</filename> wird geändert
+        und dann ausgeführt. Ein Vergleich, der strenger geworden ist und
+        jetzt fehlschlägt, hat etwas gefunden, und was er gefunden hat,
+        wird behoben oder aufgeführt, bevor das Skript in einen Commit
+        kommt. Ein neues Skript, das eine Datenbank braucht, startet eine
+        eigene, einen Container oder eine Datei, auf einem Port, den kein
+        anderes Skript als Vorgabe hat, lehnt einen belegten Port ab und
+        beendet und entfernt, was es gestartet hat, und sonst nichts, wie
+        es auch die anderen tun (<xref linkend="dev-testing"/>). Eine
+        Änderung an <filename>tools/throughput.sh</filename> ändert, wie
+        die Tabelle des README gemessen wird, und mit ihr ändert sich,
+        was das README darüber sagt. Eine Änderung an
+        <filename>tools/generate.sh</filename> oder
+        <filename>tools/schema.sh</filename> ist eine Änderung am
+        Generator.</para>
+      <para><filename>documentation/fire.xml</filename> wird immer dann
+        geändert, wenn sich ändert, was ein Benutzer vom Server sieht –
+        eine Einstellung, eine Anfrage, eine Grenze –;
+        <filename>tools/generate.sh</filename> erzeugt die Seiten daraus,
+        und die geänderte Seite wird so angesehen, wie der Server sie
+        ausliefert. Was an diesen Büchern nach einer Änderung fällig ist,
+        steht in <xref linkend="dev-books"/>.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-change-suites">
+    <title>Welche Vergleiche nach einer Änderung fällig sind</title>
+    <para><indexterm><primary>Vergleiche</primary><secondary>nach einer Änderung fällige</secondary></indexterm>Dasselbe noch einmal als Tabelle. „Auf den Datenbanken“ heißt, dass
+      der Vergleich für jeden Wert von <envar>FIRE_DATABASE</envar>, den
+      die Änderung erreichen kann, einmal ausgeführt wird; eine
+      Änderung, für die es keinen Unterschied zwischen den Datenbanken
+      gibt, wird auf einer geprüft.</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="40*"/>
+        <colspec colwidth="60*"/>
+        <thead>
+          <row>
+            <entry>Geändert</entry>
+            <entry>Fällig</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>ein Handler, ein Format, die Validierung, die Suche, Bundles (<filename>packages/fhir/</filename>)</entry>
+            <entry><literal>tools/measure.sh turns</literal>, <literal>tools/measure.sh both</literal>, <literal>tools/measure.sh checks</literal></entry>
+          </row>
+          <row>
+            <entry>die Datenbankschicht, ein Provider, eine Anweisung</entry>
+            <entry>dasselbe, auf den Datenbanken</entry>
+          </row>
+          <row>
+            <entry>Typen ohne Historie; die Upgrade-Schritte</entry>
+            <entry><literal>tools/variant-test.sh nohistory</literal>; <filename>tools/upgrade-test.sh</filename> – auf den Datenbanken</entry>
+          </row>
+          <row>
+            <entry>der Start, das Ende auf ein Signal hin, der Client, die erzeugten Parameter des Clients</entry>
+            <entry><literal>tools/measure.sh client</literal>; für den Start auch <literal>tools/measure.sh checks</literal></entry>
+          </row>
+          <row>
+            <entry>die Skripte und Seiten des Web-Verzeichnisses, die HTML-Form einer Antwort</entry>
+            <entry><filename>tools/pages-test.sh</filename>, <literal>tools/measure.sh checks pages binary</literal>; der Wechsellauf, der beide Server nach ihren Seiten fragt</entry>
+          </row>
+          <row>
+            <entry><filename>codegen/</filename></entry>
+            <entry>der Wechsellauf, die Blackbox-Suite, die Prüfungen, der Variantentest und der Upgrade-Test</entry>
+          </row>
+          <row>
+            <entry>eine gemeinsame Datei aus <filename>upstream/codegen/</filename></entry>
+            <entry>beide Seiten erzeugt und gebaut; alles Obige</entry>
+          </row>
+          <row>
+            <entry>eine Datei, die nur der C#-Generator liest</entry>
+            <entry>die C#-Seite erzeugt und gebaut; der Wechsellauf und die Blackbox-Suite</entry>
+          </row>
+          <row>
+            <entry>ein Konverter; das Modell</entry>
+            <entry><filename>tools/pin-model.sh</filename> mit <option>--check</option>; alles Obige</entry>
+          </row>
+          <row>
+            <entry>alles, wovon eine Zahl in der Tabelle des README abhängt, wenn die Zahl neu angegeben werden soll</entry>
+            <entry><filename>tools/throughput.sh</filename>, so ausgeführt, wie das README es angibt</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Nichts davon läuft von selbst. Im Quellbaum gibt es keinen
+      Workflow, der beim Hochladen baut oder vergleicht; die Vergleiche
+      führt aus, wer die Änderung macht, auf einem Rechner mit Docker und
+      dotnet und vor dem Commit. Die Prüfungen und der Test der Seiten
+      brauchen beides nicht. Der C#-Server, mit dem
+      <filename>tools/measure.sh</filename> und
+      <filename>tools/throughput.sh</filename> vergleichen, ist der, den
+      <filename>upstream/fire.sh</filename> vorher erzeugt hat: Die
+      beiden Skripte bauen ihn, erzeugen ihn aber nicht, und wenn er
+      nicht da ist, enden sie mit einer Zeile, die das meldet. Nur der
+      Variantentest und der Upgrade-Test erzeugen selbst einen C#-Server,
+      aus dem Modell, das sie erzeugt haben.</para>
+  </section>
+
+  <section xml:id="dev-change-readme">
+    <title>Das README ist die Aufstellung dessen, was fire tut und wie es gemessen wird</title>
+    <para><indexterm significance="preferred"><primary><filename>README.md</filename></primary><secondary>die öffentliche Aufstellung</secondary></indexterm><filename>README.md</filename> ist keine Einleitung, die einmal
+      geschrieben wurde. Es sagt, wofür das Repository da ist; was die
+      beiden Server in einer Sekunde leisten, in einer Tabelle, mit allen
+      Bedingungen der Messung und mit einer Anleitung, wie die Tabelle zu
+      lesen ist; woraus der Quellbaum besteht; wie fire gebaut und
+      gestartet wird; welche Skripte die Server vergleichen und was jedes
+      davon fragt; was <filename>upstream/</filename>,
+      <filename>model/</filename> und die anderen Verzeichnisse
+      enthalten; und unter welcher Lizenz jeder Teil steht. Wer nur das
+      README hat, weiß, was fire von sich behauptet.</para>
+    <para>Eine Änderung, durch die einer seiner Sätze nicht mehr stimmt,
+      ändert also diesen Satz, im selben Commit. Die Geschichte des
+      Repositorys zeigt diese Gewohnheit: Betreffzeilen, die auf
+      „; README“ enden, und Commits, die nur aus dem neu gemessenen
+      README bestehen. Dreierlei darin veraltet, ohne dass es jemand
+      anfasst, und wird bei jeder Änderung angesehen, die es betreffen
+      könnte:</para>
+    <itemizedlist>
+      <listitem>
+        <para><emphasis>Die Zahlen.</emphasis> Bei jeder Zahl steht, wie
+          sie zustande gekommen ist: das Skript und sein Argument, wie
+          viele Sekunden ein Szenario lief, die Verbindungen, die Last,
+          die Art des Rechners, und dass jede Zahl der Median dreier
+          Läufe auf einem sonst unbelasteten Rechner ist. Eine neue Zahl
+          wird so gemessen, oder der Text ändert sich mit ihr. Eine
+          einzelne Zeile wird nicht für sich durch den Lauf eines anderen
+          Tages ersetzt: Das README sagt, dass die Anfragen pro Sekunde
+          einer ganzen Messreihe je nach Rechner schwanken und dass
+          Zahlen innerhalb einer Zeile verglichen werden
+          (<xref linkend="user-measuring"/>).</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Die Zählwerte.</emphasis> Der Abschnitt über das
+          Messen sagt, wie viele Tests die Blackbox-Suite hat und wie
+          viele Anfragen und schreibende Schritte der Wechsellauf umfasst.
+          Neue Zeilen in <filename>tools/turns/</filename> ändern die
+          zweite Angabe: Die Anfragen sind die Zeilen von
+          <filename>tools/turns/queries.txt</filename>, die schreibenden
+          Schritte die von <filename>tools/turns/steps.txt</filename> und
+          <filename>tools/turns/last.txt</filename> zusammen, jeweils
+          ohne die Kommentare.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Der Aufbau und die Lizenzen.</emphasis> Ein
+          Verzeichnis kommt hinzu oder fällt weg, eine Datei wird aus
+          <filename>upstream/</filename> heraus verlegt oder von dort
+          übernommen: Die Liste unter „How it is made“ und der Abschnitt
+          „Licence“ sagen, wo jedes liegt und wem es gehört.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Was ein Benutzer von den Eigenheiten des C#-Servers sehen kann,
+      die der Scaly-Server wiederholt, steht nicht im README, sondern in
+      der Dokumentation, die der Server ausliefert, unter ihren Grenzen;
+      das README verweist dorthin.</para>
+  </section>
+
+  <section xml:id="dev-change-public">
+    <title>Der Quellbaum ist öffentlich</title>
+    <para><indexterm><primary>öffentlicher Quellbaum, was hineingehört</primary></indexterm>Alles im Repository wird von Fremden gelesen und ist für sie
+      geschrieben.</para>
+    <itemizedlist>
+      <listitem>
+        <para><emphasis>Seine Sprache ist Englisch</emphasis>: der Code,
+          die Kommentare, die Meldungen der Skripte, die Commits; nur die
+          Bücher gibt es auch auf Deutsch.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Ein Kommentar erklärt den Code allen, die die
+          Datei lesen</emphasis>: wozu eine Prozedur da ist, welches
+          Verhalten des C#-Servers sie wiederholt, was sonst nicht mehr
+          funktioniert. Die Kommentare des Laufzeitsystems nennen die
+          Routine von upstream, der sie folgen, und das ist ihr Nutzen.
+          Ein Kommentar ist kein Tagebuch: kein Datum eines Befunds, kein
+          Bericht, wie er zustande kam, kein Verweis auf ein Gespräch
+          oder auf eine Liste, die anderswo geführt wird.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Keine Arbeitsnotizen.</emphasis> Pläne, Listen
+          mit dem, was als Nächstes zu tun ist, Aufzeichnungen einer
+          Sitzung, Messungen, die für später aufgehoben werden: Nichts
+          davon liegt im Quellbaum. Was gelernt wurde und gilt, kommt in
+          einen Kommentar, eine Zeile des Wechsellaufs, das README oder
+          diese Bücher.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Nichts, was andere betrifft.</emphasis> Kein Name
+          einer Firma, einer Organisation, eines Produkts oder einer
+          Person; keine Konfiguration eines Servers, der irgendwo läuft;
+          kein Pfad eines privaten Rechners; keine Adresse einer Person;
+          und keine Daten. Jede Ressource im Quellbaum – die Testvorlagen
+          und Dateien mit Anfangsdaten in
+          <filename>tools/turns/</filename> und
+          <filename>tools/variants/</filename> – wurde für ihren Test
+          erfunden: ein paar Zeilen, die von niemandem handeln. Was
+          jemand, der etwas beiträgt, anderswo erfährt, wird als das
+          aufgeschrieben, was der Server tut oder was ihm fehlt, und eine
+          Ressource, die einen Fehler zeigt, wird für den Test neu
+          verfasst.</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Kein Passwort und kein Geheimnis.</emphasis> Die
+          Datenbanken der Skripte sind eigene Container und Dateien, mit
+          einem Passwort, das sagt, was es ist. Der Generator schreibt
+          kein eigenes Passwort in eine Einstellung, und das Modell im
+          Quellbaum nennt keins
+          (<xref linkend="dev-change-no-secret"/>).</para>
+      </listitem>
+      <listitem>
+        <para><emphasis>Nichts, dessen Lizenz es nicht
+          erlaubt.</emphasis> Die Definitionen von HL7 werden geholt,
+          wenn das Modell erzeugt wird, und nicht aufbewahrt. Was aus
+          upstream kommt, behält die Lizenz von upstream und wird im
+          README genannt (<xref linkend="dev-change-licence"/>).</para>
+      </listitem>
+    </itemizedlist>
+    <para>Woher die C#-Seite kommt, ist eine Sache für sich mit einer
+      eigenen Regel: <xref linkend="dev-change-origin"/>. Vor einem
+      Commit wird der Diff auf all das hin einmal mit den Augen eines
+      Fremden gelesen.</para>
+  </section>
+
+  <section xml:id="dev-change-commit">
+    <title>Was ein Commit sagt</title>
+    <para><indexterm><primary>Commits, was die Betreffzeile sagt</primary></indexterm>Die Betreffzeile eines Commits sagt, was jetzt für fire gilt, in
+      einer Wendung oder einem Satz in der Gegenwart, und einen Rumpf gibt
+      es nicht. Fünf aus der Geschichte des Repositorys:</para>
+    <screen>The server ends in order on SIGINT and SIGTERM
+Search rows of a write in one round trip, both servers
+PostgreSQL: the database is made when it is not there, as upstream's EnsureDatabaseExists
+No default password in generated settings; README
+C#: one repository for the three databases</screen>
+    <para>Was sie gemeinsam haben:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Die Betreffzeile nennt eine Tatsache über die Server, die
+          ein Leser nachprüfen könnte, und nicht, was mit einer Datei
+          getan wurde. Keine beginnt mit „fix“, „add“ oder „update“.</para>
+      </listitem>
+      <listitem>
+        <para>Sie ist kurz – die meisten haben unter fünfzig Zeichen,
+          wenige über siebzig –, denn ein Commit ist eine einzige Sache.
+          Zwei Dinge, die zusammengehören, verbindet ein
+          Semikolon.</para>
+      </listitem>
+      <listitem>
+        <para>Gehört die Änderung zu einem einzelnen Teil, steht dieser
+          Teil vorn, mit einem Doppelpunkt: eine Datenbank
+          (<literal>SQLite:</literal>, <literal>SQL Server:</literal>),
+          ein Skript (<literal>variant-test:</literal>,
+          <literal>throughput:</literal>), die Aufstellung
+          (<literal>README:</literal>) und <literal>C#:</literal> für
+          eine Änderung am Generator von upstream, die nur den C#-Server
+          betrifft.</para>
+      </listitem>
+      <listitem>
+        <para>Bei einer Änderung an dem, was beide Server tun, steht
+          „both servers“ (beide Server) da; eine Betreffzeile ohne diese
+          Worte und ohne <literal>C#:</literal> handelt vom
+          Scaly-Server.</para>
+      </listitem>
+      <listitem>
+        <para>„; README“ am Ende sagt, dass die Aufstellung mitgeändert
+          wurde.</para>
+      </listitem>
+      <listitem>
+        <para>Wie es gemacht wurde, steht nicht darin. Das steht im Diff
+          und, wo es nicht offensichtlich ist, in einem Kommentar.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Eine solche Betreffzeile schreibt sich genau dann leicht, wenn
+      der Commit eine einzige Sache ist und der Vergleich gelungen ist;
+      vor allem „both servers“ ist eine Behauptung, und erst der
+      Wechsellauf belegt sie. Untereinander gelesen ergeben solche
+      Betreffzeilen die Liste dessen, was der Server gelernt hat, der
+      Reihe nach.</para>
+  </section>
+
+  <section xml:id="dev-change-release">
+    <title>Herausgeben: fire wird als Quelltext ausgeliefert</title>
+    <para><indexterm significance="preferred"><primary>Release</primary></indexterm><indexterm><primary>Versionen</primary></indexterm>Ein Release von fire gibt es nicht. Der Quellbaum hat kein Skript,
+      das ein Archiv packt, keinen Workflow, kein Installationsskript und
+      keine Datei, die eine Version des Ganzen nennt; nichts Gebautes
+      wird veröffentlicht. Wer den Scaly-Server benutzt, klont das
+      Repository, erzeugt und baut
+      (<xref linkend="install-building"/>), und „ein neueres fire“ ist
+      ein neuerer Commit des Hauptbranches. Damit ist der Hauptbranch das
+      Release: Von einem Commit dort wird erwartet, dass die Vergleiche,
+      die für ihn fällig waren, gelungen sind.</para>
+    <para>Das einzige Skript, das überhaupt etwas packt, ist das von
+      upstream: <filename>upstream/docker_build</filename> baut mit
+      <filename>upstream/Dockerfile</filename> ein Container-Image des
+      C#-Servers, und zwar auf dem Rechner, auf dem das Skript läuft. Die
+      Variable <envar>IMAGE</envar> gibt dem Image seinen Namen, und das
+      Image bleibt auf diesem Rechner: Das Skript sendet es
+      nirgendwohin. Das Skript gehört zur C#-Seite und ist weder am
+      Erzeugen noch am Messen des Scaly-Servers beteiligt.</para>
+    <para>Daneben trägt dreierlei im Quellbaum eine Version, und jede
+      bedeutet etwas anderes.</para>
+    <variablelist>
+      <varlistentry>
+        <term>Die Pakete: <literal>0.1.0</literal></term>
+        <listitem>
+          <para><indexterm><primary>Pakete</primary><secondary>ihre Versionen</secondary></indexterm>Die Version eines Scaly-Pakets ist der Name seines
+            Verzeichnisses: <filename>packages/fhir/0.1.0/</filename>,
+            <filename>packages/fhirclient/0.1.0/</filename> und das
+            erzeugte
+            <filename role="made">packages/fireclient/0.1.0/</filename>.
+            Die Nummer wiederholt sich überall, wo das Paket verlangt
+            wird (<xref linkend="dev-change-package-lines"/>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Das Modell: <literal>5.0.0</literal></term>
+        <listitem>
+          <para><indexterm><primary>Modell</primary><secondary>seine Version</secondary></indexterm>Das Attribut <tag class="attribute">version</tag> am
+            Wurzelelement des Modells. Der Generator schreibt es in die
+            Datensätze des Modells, und der Server schreibt es in eine
+            Datenbank, die er anlegt; es ist die Nummer in „Database
+            initialized at version 5.0.0“ (die Datenbank ist mit Version
+            5.0.0 eingerichtet).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Eine Datenbank: die Version, auf der sie steht</term>
+        <listitem>
+          <para><indexterm><primary>Version einer Datenbank</primary></indexterm>Ein Modell kann Upgrade-Schritte enthalten, jeden mit der
+            Version, zu der er führt. Beim Start liest der Server, auf
+            welcher Version die Datenbank steht, und führt in der
+            Reihenfolge des Modells alle Schritte aus, die ihr noch
+            fehlen, jeden in einer Transaktion, die auch die neue Version
+            schreibt
+            (<filename>packages/fhir/0.1.0/fhir/Upgrade.scaly</filename>);
+            ein Schritt, der scheitert, lässt die Datenbank auf dem Stand,
+            auf dem sie war, und der Server startet nicht. Das Modell im
+            Quellbaum hat keinen Schritt. Auf diese Version kommt es an,
+            wenn ein Server mit einer Datenbank gestartet wird, die ein
+            anderer Build von ihm oder der C#-Server angelegt hat
+            (<xref linkend="dev-storage"/>).</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Was ein Release bräuchte – ausführbare Dateien für mehrere
+      Systeme, einen Weg, das Web-Verzeichnis zusammen mit ihnen
+      auszuliefern, eine Nummer, die das Ganze benennt –, gibt es hier
+      nicht, und nichts im
+      Quellbaum bereitet es vor.</para>
+  </section>
+
+  <section xml:id="dev-change-must">
+    <title>Was gelten muss</title>
+
+    <section xml:id="dev-change-compared">
+      <title>Eine Änderung wird mit dem C#-Server verglichen, bevor sie in einen Commit kommt</title>
+      <para><indexterm><primary>Vergleiche</primary><secondary>vor einem Commit</secondary></indexterm>Die Vergleiche aus <xref linkend="dev-change-suites"/> werden von
+        Hand ausgeführt, und nur sie stehen zwischen einer Änderung und
+        dem Hauptbranch, also dem, was die Benutzer bauen. Eine Änderung
+        am Scaly-Server, die nur mit Anfragen ihres Autors erprobt
+        wurde, ist eine Vermutung über den C#-Server. Auch die
+        Blackbox-Suite entscheidet das nicht: Das README sagt, dass zwei
+        Server, die sie bestehen, deshalb noch nicht gleich antworten und
+        dass der Wechsellauf Unterschiede gefunden hat, die der Suite
+        entgangen waren. Was sich auf dem vorhandenen Rechner nicht
+        ausführen lässt, wird gesagt, nicht angenommen: Eine Änderung an
+        einer Anweisung, die auf zwei Datenbanken verglichen wurde, ist
+        auf zweien verglichen.</para>
+    </section>
+
+    <section xml:id="dev-change-turns">
+      <title>Neues Verhalten bekommt seine Zeilen im Wechsellauf</title>
+      <para><indexterm><primary><filename>tools/turns/</filename></primary></indexterm>Der Wechsellauf fragt, was in seinen Listen steht
+        (<filename>tools/turns/queries.txt</filename>,
+        <filename>tools/turns/steps.txt</filename>,
+        <filename>tools/turns/last.txt</filename>), und sonst nichts.
+        Eine Anfrage, die der Scaly-Server zu beantworten gelernt hat und
+        die in keiner Zeile steht, wird mit nichts verglichen; die
+        nächste Änderung kann sie unbemerkt scheitern lassen, und „beide
+        Server antworten gleich“ ist dann keine Aussage mehr über den ganzen
+        Server. Die Änderung, die das Verhalten bringt, bringt
+        also auch die Zeilen mit, dazu die Testvorlagen, die sie
+        brauchen, und der Zählwert im README ändert sich
+        (<xref linkend="dev-testing"/>).</para>
+    </section>
+
+    <section xml:id="dev-change-both-sides">
+      <title>Was die beiden Server gleich sagen, wird auf beiden Seiten zugleich geändert</title>
+      <para><indexterm><primary>C#-Server</primary><secondary>zusammen mit dem Scaly-Server geändert</secondary></indexterm>Eine Antwort oder eine gespeicherte Zeile darf sich ändern – ein
+        Fehler des C#-Servers darf behoben werden –, aber nur für beide
+        Server in einem Commit, sodass bei jedem Commit der Geschichte
+        jeder der beiden Server mit der Datenbank des anderen
+        weiterarbeiten kann. Ein Commit, der einen Fehler nur im
+        Scaly-Server behebt, hinterlässt einen Quellbaum, dessen zwei
+        Server sich unterscheiden, und jeder Vergleich, der danach mit
+        ihm ausgeführt wird, schlägt aus einem Grund fehl, der mit der verglichenen Änderung
+        nichts zu tun hat. Wird die C#-Seite nicht geändert, so
+        wiederholt der Scaly-Server, was sie tut, und die Dokumentation,
+        die der Server ausliefert, führt es unter ihren Grenzen
+        auf.</para>
+    </section>
+
+    <section xml:id="dev-change-model-converter">
+      <title>Das Modell im Quellbaum ist, was die Konverter schreiben</title>
+      <para><indexterm><primary>Modell</primary><secondary>von Hand bearbeitet</secondary></indexterm><indexterm><primary><filename>tools/pin-model.sh</filename></primary></indexterm>Wird in <filename>model/fhir.xml</filename> eine Zeile im Editor
+        geändert, so entsteht ein Modell, das kein Konverter schreibt:
+        <filename>tools/pin-model.sh</filename> mit
+        <option>--check</option> schlägt von da an fehl, der nächste Lauf
+        des Skripts ohne die Option macht die Bearbeitung zunichte, und
+        der C#-Server von <filename>upstream/</filename>, dessen
+        Generator das eigene Modell von upstream liest, hat sie nie
+        gesehen – die beiden Server werden dann aus zwei Modellen erzeugt
+        und unterscheiden sich überall, wo die Bearbeitung eine Rolle
+        spielt. Welche Ressourcen aktiv sind, ist aus demselben Grund in
+        den Konvertern entschieden. Eine Änderung am Modell ist deshalb
+        eine Änderung an
+        <filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename> und an
+        <filename>upstream/tools/fhir-to-xml/Program.cs</filename>,
+        Routine für Routine, und danach läuft das Skript; seine Prüfung
+        sichert die Regel (<xref linkend="dev-model"/>).</para>
+    </section>
+
+    <section xml:id="dev-change-readme-same-commit">
+      <title>Ein Satz des README, der durch eine Änderung nicht mehr stimmt, wird im selben Commit geändert</title>
+      <para><indexterm><primary><filename>README.md</filename></primary><secondary>mit der Änderung geändert</secondary></indexterm>Das README ist, was ein Fremder von fire weiß, und seine Zahlen
+        sind das, wofür das Repository da ist
+        (<xref linkend="dev-change-readme"/>). Eine Zahl, die den
+        Quellbaum nicht mehr beschreibt, ein Zählwert, über den der
+        Wechsellauf hinausgewachsen ist, ein Verzeichnis, das in der
+        Liste fehlt: Durch jedes davon sagt die Aufstellung etwas, was
+        nicht stimmt, und niemand außer dem Autor der Änderung wird es
+        bemerken. Das sichert kein Test.</para>
+    </section>
+
+    <section xml:id="dev-change-origin">
+      <title>Woher die C#-Seite kommt, sagt der Quellbaum an zwei Stellen, und nichts sonst darin sagt mehr</title>
+      <para><indexterm><primary>upstream</primary><secondary>was der Quellbaum über die Herkunft sagt</secondary></indexterm>Woher die C#-Seite kommt, sagt der Quellbaum in
+        <filename>README.md</filename> und in
+        <filename>upstream/LICENSE</filename>, und nichts sonst darin
+        sagt mehr. Das README sagt, dass der C#-Generator bei einem
+        Commit aus dem Repository übernommen wurde, in dem er entwickelt
+        wurde, welche Teile davon weggelassen wurden und dass
+        das Serverprodukt, für das der Generator entwickelt wurde, dessen
+        Konfiguration und jegliche Daten nicht in diesem Repository
+        liegen; die Lizenzdatei nennt, wer das Urheberrecht an
+        <filename>upstream/</filename> hält. Ein Beitrag fügt dem nichts
+        hinzu: Kein Kommentar, keine Testvorlage, kein Skript, kein
+        Commit und keine Seite eines Buchs sagt mehr darüber, woher die
+        C#-Seite kommt.</para>
+      <para>Das ist eine Regel und keine Höflichkeit: Was einmal in einem
+        öffentlichen Quellbaum steht, lässt sich nicht wieder daraus
+        entfernen. Kein Test sichert sie; das tut der Diff, mit den Augen
+        eines Fremden gelesen.</para>
+    </section>
+
+    <section xml:id="dev-change-no-secret">
+      <title>Kein Passwort und kein Geheimnis liegt im Quellbaum, und die Generatoren schreiben kein eigenes</title>
+      <para><indexterm><primary>Passwörter und Geheimnisse</primary></indexterm>Der C#-Generator schreibt eine Datei mit Einstellungen für den
+        Server, den er erzeugt. Was in dieser Datei als Passwort für eine
+        lokale Datenbank und als Geheimnis der Route zum Neuladen der
+        Anfangsdaten steht, kommt aus zwei optionalen Attributen am
+        Wurzelelement des Modells,
+        <tag class="attribute">password</tag> und
+        <tag class="attribute">reseed-secret</tag>
+        (<filename>model/fire.dtd</filename>). Ein Modell, das keins von
+        beiden nennt, bekommt eine Verbindungszeichenfolge ohne Passwort
+        und Einstellungen ohne das Geheimnis, und die Route antwortet
+        dann mit 404, gleich, womit sie gefragt wird. Das Modell im
+        Quellbaum nennt keins von beiden, und das bleibt so; keine Datei
+        eines Generators hat einen eigenen Wert, auf den sie ausweichen
+        könnte. Auch der eigene Vorgabewert des Scaly-Servers für die
+        Verbindungszeichenfolge, in
+        <filename>packages/fhir/0.1.0/fhir/Server.scaly</filename>,
+        enthält kein Passwort. Die Passwörter in den Skripten von
+        <filename>tools/</filename> sind die von Datenbanken, die die
+        Skripte anlegen und wieder entfernen.</para>
+    </section>
+
+    <section xml:id="dev-change-licence">
+      <title>Was aus upstream übernommen ist, bleibt unter der Lizenz von upstream, und das README sagt, wo</title>
+      <para><indexterm><primary>Lizenzen</primary></indexterm>Der Quellbaum hat zwei Lizenzdateien, beide MIT, jede mit einer
+        eigenen Copyright-Zeile: <filename>LICENSE</filename> für den
+        Quellbaum und <filename>upstream/LICENSE</filename> für
+        <filename>upstream/</filename>. Die Grenze zwischen ihnen
+        verläuft nicht allein am Verzeichnis entlang. Der Abschnitt
+        „Licence“ des README nennt, was außerhalb von
+        <filename>upstream/</filename> liegt und trotzdem zu upstream
+        gehört: was der Konverter in Scaly aus dem Konverter übernimmt,
+        dessen Portierung er ist; die DTD in
+        <filename>model/</filename>; die Gliederung von
+        <filename>documentation/fire.xml</filename> und die Passagen
+        darin über das Ansehen und das Bearbeiten. Eine Änderung, die mehr herüberholt – eine portierte Routine, eine
+        übernommene Passage, eine kopierte Datei –, sagt es dort im
+        selben Commit. Und umgekehrt: Eine Datei aus
+        <filename>upstream/</filename>, die der Scaly-Generator
+        einbindet, wird nicht nach <filename>codegen/</filename> kopiert,
+        um dort geändert zu werden; sie wird geändert, wo sie liegt, für beide Leser.</para>
+    </section>
+
+    <section xml:id="dev-change-package-lines">
+      <title>Eine Version wird an jeder Stelle angehoben, an der sie steht</title>
+      <para><indexterm><primary>Pakete</primary><secondary>wo eine Version steht</secondary></indexterm>Die Version eines Pakets ist der Name seines Verzeichnisses, und
+        auch jede <literal>package</literal>-Zeile, die das Paket
+        verlangt, nennt eine Nummer. Nicht alle diese Zeilen stehen in
+        Dateien, die eine Suche nach Scaly-Quellen findet: Die des
+        erzeugten Programms sind Text in
+        <filename>codegen/model.scm</filename>, die des erzeugten
+        Client-Pakets – zusammen mit dem Namen des Verzeichnisses, in das
+        es geschrieben wird – in <filename>codegen/client.scm</filename>.
+        Die übrigen stehen in
+        <filename>packages/fhir/0.1.0/fhir.scaly</filename>,
+        <filename>packages/fhirclient/0.1.0/fhirclient.scaly</filename>,
+        <filename>tools/client-test/client-test.scaly</filename> und
+        <filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename>.
+        Dasselbe gilt für die Zeilen, die die Pakete der Installation
+        verlangen, wenn eine neuere Toolchain die Mindestversion werden
+        soll. Eine vergessene Stelle zeigt sich beim nächsten Build, aber
+        nur bei dem des betroffenen Programms; deshalb werden nach einer
+        solchen Änderung alle drei gebaut: der Server, der Test des
+        Clients, der Konverter.</para>
+    </section>
+  </section>
+</chapter>

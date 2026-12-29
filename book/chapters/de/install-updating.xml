@@ -1,0 +1,331 @@
+<chapter xml:id="install-updating">
+  <title>Ein neueres fire, der Platz des C#-Servers und das Entfernen</title>
+  <para>Eine Installation von fire besteht aus einem Quellbaum, einem
+    daraus gebauten Programm und einer Datenbank. Dieses Kapitel handelt
+    von dem, was sie nach dem ersten Start ändert: von neueren Quellen und
+    davon, was ein neuerer Server mit einer Datenbank tut, die ein älterer
+    geschrieben hat; vom Scaly-Server mit der Datenbank des C#-Servers und
+    vom Weg zurück; von einem neueren Modell; und davon, was zu löschen
+    ist, wenn fire entfernt werden soll.</para>
+
+  <section xml:id="install-updating-newer">
+    <title>Neuere Quellen</title>
+    <para><indexterm significance="preferred"><primary>Aktualisieren von fire</primary></indexterm>fire
+      wird als Quelltext ausgeliefert; ein neueres fire ist also ein
+      neuerer Stand des Quellbaums – in einem Klon das, was <command>git
+      pull</command> bringt. Nichts Erzeugtes und nichts Gebautes liegt im
+      Repository; die eigenen Dateien des Quellbaums stehen einem neueren
+      Stand deshalb nie im Weg. Danach wird alles noch einmal so erzeugt und gebaut wie beim
+      ersten Mal (<xref linkend="install-building"/>), von der Wurzel des
+      Quellbaums aus:</para>
+    <programlisting language="sh">tools/generate.sh
+mkdir -p server/build
+scaly build server/fire.scaly -o server/build/fire</programlisting>
+    <para>Vorher wird der laufende Server beendet:
+      <filename>tools/generate.sh</filename> legt ein neues Web-Verzeichnis
+      und neue Quellen des Programms an die Stelle der alten, und der Build
+      überschreibt das alte Programm. <filename>tools/generate.sh</filename>
+      erzeugt zuerst alles in einem eigenen Verzeichnis und ersetzt, was
+      vorher da war, erst dann, wenn alles vollständig ist; ein Lauf, der
+      scheitert, lässt den Quellbaum also, wie er war. Danach wird der neue
+      Server mit den Einstellungen des alten gestartet (<xref
+      linkend="install-configuring"/>). In einem Lauf für dieses Buch, in
+      einem Quellbaum, in dem schon einmal erzeugt und gebaut worden war,
+      dauerten Erzeugen und Bauen etwa zehn Sekunden, und das neue Programm
+      arbeitete mit der SQLite-Datei des alten weiter.</para>
+    <para>Vor dem ersten Start des neuen Servers kommt eine Sicherung der
+      Datenbank (<xref linkend="install-databases"/>): Dieser Start ist der
+      einzige Zeitpunkt, zu dem ein Server von sich aus ein Schema
+      ändert.</para>
+  </section>
+
+  <section xml:id="install-updating-version">
+    <title>Die Version einer Datenbank</title>
+    <para><indexterm significance="preferred"><primary>Version</primary><secondary>des Modells</secondary></indexterm><indexterm><primary>Version</primary><secondary>einer Datenbank</secondary></indexterm>Das
+      Modell hat eine Version: das Attribut <tag
+      class="attribute">version</tag> des Elements <tag>fhir</tag> am
+      Anfang von <filename>model/fhir.xml</filename>, drei Zahlen mit
+      Punkten dazwischen; im unveränderten Quellbaum lautet sie 5.0.0. Der
+      Generator übergibt sie dem Programm mit dem Modell, und sie ist die
+      Version des Servers. Der Server schreibt sie in eine Datenbank, wenn er dort das
+      Schema anlegt, und bei jedem späteren Start vergleicht er die beiden,
+      Zahl für Zahl:</para>
+    <variablelist>
+      <varlistentry>
+        <term>Beide sind gleich</term>
+        <listitem>
+          <para>Der Server meldet, wo er lauscht, und sonst nichts.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Die Datenbank ist neuer</term>
+        <listitem>
+          <para><indexterm><primary>Meldungen beim Start</primary></indexterm>Der
+            Server startet nicht und endet mit Status 3. So endet das
+            Beispiel aus <xref linkend="install-databases"/>, in dem die
+            Zeile mit der Version von Hand auf 5.0.1 geändert wurde:</para>
+          <screen>== a database that is newer than the server
+Database version 5.0.1 is newer than software version 5.0.0
+status 3</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Die Datenbank ist älter</term>
+        <listitem>
+          <para>Der Server führt die Upgrade-Schritte seines Modells aus,
+            die von der Version der Datenbank zu seiner eigenen führen, und
+            lauscht danach. Hat das Modell keinen Schritt, der über die
+            Version der Datenbank hinausführt, so bleibt die Datenbank, wie
+            sie ist, auch die Version darin: Eine Datenbank, die von Hand
+            auf 4.9.9 zurückversetzt war, bediente der Server dieses Buchs
+            ohne eine Meldung.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="install-updating-steps">
+    <title>Upgrade-Schritte</title>
+    <para><indexterm significance="preferred"><primary>Upgrade-Schritte</primary></indexterm><indexterm><primary><tag>upgrade</tag></primary></indexterm>Ein
+      Upgrade-Schritt ist ein Element <tag>upgrade</tag> des Modells. Es
+      nennt die Version, zu der er führt, und was auf dem Weg dorthin
+      geschehen soll: ein Suchparameter, der hinzugekommen oder weggefallen
+      ist, ein Ressourcentyp, der hinzugekommen ist, und anderes (<xref
+      linkend="dev-model"/>). Der Generator schreibt das SQL jedes Schritts
+      für jede der drei Datenbanken; der Server führt die Schritte, die der
+      Datenbank fehlen, in der Reihenfolge des Modells aus
+      (<filename>packages/fhir/0.1.0/fhir/Upgrade.scaly</filename>). Ein
+      Schritt ist eine Transaktion: Zuerst kommt sein SQL. Dann
+      werden, in der Reihenfolge des Modells, die Suchtabellen, die er
+      hinzufügt, angelegt und aus den gespeicherten Ressourcen gefüllt und
+      die Anfangsdaten eines Ressourcentyps geladen, den er hinzufügt.
+      Zuletzt kommt die neue Version in die Zeile mit der Version. Vor und
+      nach jedem Schritt gibt der Server eine Zeile aus.</para>
+    <para>Das Modell des Quellbaums hat keinen Upgrade-Schritt. Der Test
+      dafür, <filename>tools/upgrade-test.sh</filename>, erzeugt ein Modell,
+      das zwei hat (<filename>tools/upgrade/model.py</filename>), versetzt
+      eine Datenbank in den Zustand zurück, den die Schritte erwarten, und
+      lässt beide Server je eine Kopie anheben (<xref
+      linkend="dev-testing"/>). Für dieses Buch wurde die Hälfte des Tests,
+      die den Scaly-Server betrifft, von Hand ausgeführt, mit einer
+      SQLite-Datei und mit einer PostgreSQL-Datenbank: Der Server des
+      unveränderten Modells legte eine Datenbank an und speicherte die
+      Ressourcen aus
+      <filename>tools/turns/linked/</filename>; die Datenbank wurde mit
+      <filename>tools/upgrade/before.sqlite.sql</filename> und mit
+      <filename>tools/upgrade/before.sql</filename> zurückversetzt; und ein
+      Server, der aus dem Modell mit den zwei Schritten erzeugt und gebaut
+      war, wurde damit gestartet. Bei beiden meldete er:</para>
+    <screen>Upgrading database to 5.0.1...
+Database upgraded to 5.0.1.
+Upgrading database to 5.0.2...
+Database upgraded to 5.0.2.
+Now listening on: http://localhost:5824</screen>
+    <para>Danach enthielt die Zeile mit der Version den Wert 5.0.2, eine
+      Suche nach <literal>gender</literal>, dessen Spalte der erste Schritt
+      hinzugefügt hatte, fand die gesuchte Ressource, und ein zweiter Start
+      desselben Servers meldete nur, wo er lauscht. Die Hälfte für den
+      C#-Server und der Vergleich der beiden Datenbanken, mit dem der Test
+      endet, gehörten nicht zu diesem Lauf.</para>
+    <para><indexterm><primary>Upgrade-Schritte</primary></indexterm>Ein
+      Schritt, der scheitert, wird als Ganzes zurückgerollt, und der Server
+      startet nicht. So war es mit einer Kopie derselben Datenbank, in der
+      es eine der Spalten, die der erste Schritt hinzufügt, schon
+      gab:</para>
+    <screen>Upgrading database to 5.0.1...
+The database refused a script: duplicate column name: gender
+The upgrade to 5.0.1 failed.</screen>
+    <para>Der Server endete mit Status 3, die Version in der Datenbank war
+      noch 5.0.0, und die Spalte, die der Schritt vor seinem Scheitern
+      hinzugefügt hatte, war wieder weg. Die Schritte vor dem gescheiterten
+      bleiben ausgeführt: Jeder hat seine eigene Transaktion und seine
+      eigene Version.</para>
+    <para>Zwei Arten von Schritten kann der Scaly-Server nicht ausführen,
+      wie <filename>packages/fhir/0.1.0/fhir/Upgrade.scaly</filename> sagt:
+      einen, der ein Bundle anwendet (<tag>applybundle</tag>), und einen,
+      der eine Datenmigration ausführt (<tag>datamigration</tag>); diese ist
+      eine Klasse, die in C# für den C#-Server geschrieben ist. Der Server
+      nennt das Bundle oder die Klasse, und der Schritt scheitert wie jeder
+      andere. Eine Datenbank, der ein solcher Schritt fehlt, wird vom
+      C#-Server angehoben.</para>
+    <para>Aus drei weiteren Gründen bricht ein Start mit Status 3 ab; eine
+      Zeile nennt den Grund, und die Version der Datenbank bleibt, wie sie
+      war. Ein Schritt kann eine Aktion enthalten, die der Server nicht
+      kennt: Dann scheitert der Schritt, und die Aktion wird genannt. Ein
+      Schritt kann einen Ressourcentyp hinzufügen, dessen Anfangsdaten sich
+      nicht alle laden lassen: Dann erscheint <literal>The seed data of
+      Patient did not go in: 1 resources failed.</literal> (die
+      Anfangsdaten von Patient wurden nicht geladen: 1 Ressource ist
+      gescheitert), und der Schritt wird samt den Ressourcen zurückgerollt,
+      bei denen es gelang. Und die Schritte eines Modells können selbst in
+      falscher Reihenfolge stehen, einer hinter einem höheren, oder einer
+      kann über die Version des Modells hinausgehen; der Server sieht vor
+      dem ersten Schritt nach und meldet <literal>Nothing is
+      upgraded</literal> (nichts wird angehoben). Diese letzte Prüfung
+      macht er bei jedem Start, welche Version die Datenbank auch
+      hat.</para>
+    <para><indexterm><primary>Downgrade</primary></indexterm>Einen Weg
+      zurück bietet der Server nicht. Eine Datenbank, die angehoben wurde,
+      ist neuer als der ältere Server, und der ältere Server lehnt sie ab:
+      Der Server des unveränderten Modells wurde mit der oben angehobenen
+      Datenbank gestartet, meldete <literal>Database version 5.0.2 is newer
+      than software version 5.0.0</literal> (die Version 5.0.2 der
+      Datenbank ist neuer als die Version 5.0.0 des Programms) und beendete
+      sich. Zurück führt nur die Sicherung, die vorher angelegt
+      wurde.</para>
+  </section>
+
+  <section xml:id="install-updating-csharp">
+    <title>An die Stelle des C#-Servers, und zurück</title>
+    <para><indexterm significance="preferred"><primary>C#-Server</primary></indexterm><indexterm><primary>direkter Ersatz</primary></indexterm>Das
+      README nennt den Scaly-Server einen direkten Ersatz für den
+      C#-Server: Er beantwortet dieselben Anfragen mit denselben Bytes und
+      führt dieselben Tabellen mit demselben Inhalt, auf allen drei
+      Datenbanken, <quote>sodass jeder der beiden Server
+      mit einer Datenbank weiterarbeiten kann, die der andere geschrieben
+      hat</quote>. Für eine Installation heißt das: den einen Server
+      beenden und den anderen mit denselben Einstellungen und derselben
+      Datenbank starten. Die Datenbank wird in keiner der beiden Richtungen
+      umgewandelt, und jeder Server lehnt eine Datenbank ab, die neuer ist
+      als er selbst – der Scaly-Server sofort; der C#-Server versucht es
+      sechzigmal im Abstand von zwei Sekunden, meldet jedes Mal, was nicht
+      stimmt, und endet nach zwei Minuten mit einer Exception. Das wurde für
+      dieses Buch mit einer SQLite-Datei ausgeführt.</para>
+    <para>Die Aussage stützt der Vergleich <command>tools/measure.sh
+      turns</command>, in dem sich die beiden Server an einer Datenbank
+      abwechseln (<xref linkend="dev-testing"/>, <xref
+      linkend="user-measuring"/>). Er geht in beide Richtungen: Der
+      Scaly-Server legt das Schema an, der C#-Server arbeitet damit weiter,
+      und jeder liest und ändert, was der andere gespeichert hat. Der
+      Vergleich wurde für dieses Buch mit SQLite und mit PostgreSQL
+      ausgeführt und gelang. Eine Datenbank, deren Schema der C#-Server
+      angelegt hat, gehört nicht dazu, und mit dem SQL Server wurde er
+      nicht ausgeführt. Wer den einen Server an die Stelle des anderen
+      treten lässt, erfährt aus den Quellen Folgendes:</para>
+    <itemizedlist>
+      <listitem>
+        <para><indexterm><primary><filename role="made">appsettings.json</filename></primary></indexterm>Die
+          Einstellungen heißen gleich, aber der C#-Server liest sie auch aus
+          einer Datei, <filename role="made">appsettings.json</filename>,
+          die der Generator von upstream mit Vorgabewerten schreibt. Der
+          Scaly-Server liest nur die Umgebung: Was in einer Bereitstellung
+          des C#-Servers in dieser Datei steht, wird für den Scaly-Server in
+          der Umgebung angegeben.</para>
+      </listitem>
+      <listitem>
+        <para>Von der Adresse in
+          <envar>Kestrel__Endpoints__MyHttpEndpoint__Url</envar> übernimmt
+          der Scaly-Server den Port, und er lauscht auf der
+          Loopback-Adresse, welcher Host auch genannt ist; nennt die
+          Adresse einen anderen, so meldet er das. Eine Adresse mit
+          <literal>https</literal> oder ohne Port lehnt er ab (<xref
+          linkend="install-configuring"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Von einer Verbindungszeichenfolge versteht der Scaly-Server
+          die Schlüsselwörter, die in <xref linkend="install-databases"/>
+          aufgeführt sind; von den übrigen meldet er, dass er sie nicht
+          liest. Eine Zeichenfolge, die für die Datenbanktreiber des
+          C#-Servers geschrieben ist, kann mehr verlangen, als der
+          Scaly-Server hat – dass die Sitzung mit PostgreSQL verschlüsselt
+          wird oder dass das Zertifikat des SQL Servers überprüft wird. Mit
+          einer solchen Zeichenfolge startet der Scaly-Server nicht: Wer
+          die Sitzung ohne diese Verschlüsselung oder Überprüfung
+          hinnimmt, sagt das in der Zeichenfolge.</para>
+      </listitem>
+      <listitem>
+        <para>Jeder Server hat sein eigenes Web-Verzeichnis, das sein
+          eigener Generator geschrieben hat. Für den Scaly-Server nennt
+          <envar>ASPNETCORE_WEBROOT</envar> das Verzeichnis <filename
+          role="made">server/wwwroot/</filename> dieses Quellbaums, nicht
+          das des C#-Servers.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>Rumpf einer Anfrage</primary></indexterm>Der
+          Scaly-Server nimmt den Rumpf einer Anfrage bis zu einer Größe von
+          16 MiB an; für den C#-Server legt der Generator von upstream die
+          Grenze auf 128 MiB fest.</para>
+      </listitem>
+      <listitem>
+        <para><indexterm><primary>Adressen in Antworten</primary></indexterm><indexterm><primary>Proxy</primary></indexterm>Der
+          C#-Server liest die Kopfzeile
+          <literal>X-Forwarded-Proto</literal>: Hinter einem Proxy, der TLS
+          terminiert und sie sendet, beginnen die Adressen in seinen
+          Antworten mit <literal>https</literal>. Der Scaly-Server liest sie
+          nicht, und seine Adressen beginnen mit <literal>http</literal>
+          (<xref linkend="install-configuring-front"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Upgrade-Schritte, die ein Bundle anwenden oder eine
+          Datenmigration ausführen, beherrscht nur der C#-Server (<xref
+          linkend="install-updating-steps"/>).</para>
+      </listitem>
+    </itemizedlist>
+    <para>Wie der C#-Server erzeugt und gebaut wird, steht in <xref
+      linkend="dev-upstream"/>.</para>
+  </section>
+
+  <section xml:id="install-updating-model">
+    <title>Ein neueres Modell</title>
+    <para><indexterm><primary><filename>tools/pin-model.sh</filename></primary></indexterm><indexterm><primary>Modell</primary></indexterm>Das
+      Modell, aus dem der Server erzeugt wird, liegt im Quellbaum,
+      <filename>model/fhir.xml</filename>, und mehr braucht ein Build
+      nicht. <filename>tools/pin-model.sh</filename> erzeugt es neu aus den
+      Definitionen von HL7, die das Skript dafür holt; was dazu nötig ist
+      und wann man es braucht, steht in <xref linkend="dev-model"/>. Eine
+      Installation braucht es nicht.</para>
+    <para>Über ein geändertes Modell muss man bei einer Installation
+      wissen, was ein Start damit tut: Der Server legt das Schema nur in
+      einer Datenbank an, die keines hat, und eine Datenbank, die eines
+      hat, ändert er nur so, wie es Upgrade-Schritte sagen. Wurde ein
+      Modell geändert, ohne dass es für die Änderung einen Schritt gibt –
+      ein aktivierter Ressourcentyp, ein neuer Suchparameter –, so kommt
+      die Änderung nicht dadurch in eine vorhandene Datenbank, dass der
+      neue Server mit ihr gestartet wird.</para>
+  </section>
+
+  <section xml:id="install-updating-removing">
+    <title>fire entfernen</title>
+    <para><indexterm significance="preferred"><primary>Entfernen von fire</primary></indexterm>Der
+      Server installiert nichts: keinen Dienst und keine Datei außerhalb
+      der Stellen, die ihm genannt wurden. Entfernt wird er, indem man ihn
+      beendet und Folgendes löscht:</para>
+    <variablelist>
+      <varlistentry>
+        <term>Der Quellbaum</term>
+        <listitem>
+          <para>Das Verzeichnis der Quellen mit dem, was darin erzeugt und
+            gebaut wurde: <filename role="made">server/</filename> und
+            <filename
+            role="made">packages/fireclient/</filename>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Die Datenbank</term>
+        <listitem>
+          <para>Die SQLite-Datei, die die Verbindungszeichenfolge genannt
+            hat, oder die eine Datenbank in PostgreSQL oder im SQL Server,
+            mit den Mitteln der Datenbank selbst (für dieses Buch
+            <literal>drop database "Restored"</literal> in
+            <command>psql</command>). Außerhalb dieser Datenbank legt der
+            Server nichts an.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Was die Werkzeuge hinterlassen haben</term>
+        <listitem>
+          <para><indexterm><primary><filename role="made">~/.cache/fire-measure/</filename></primary></indexterm>Nur
+            wenn die Messwerkzeuge gelaufen sind: Sie bewahren ihre
+            temporären Dateien, Protokolle und eine Python-Umgebung unter
+            <filename role="made">~/.cache/fire-measure/</filename> auf, wie
+            es in den Kommentaren an ihrem Anfang steht. Die Container, die
+            sie starten, entfernen sie selbst.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Die Scaly-Toolchain und dazzle wurden für sich installiert und
+      bleiben oder verschwinden unabhängig von fire (<xref
+      linkend="install-what"/>); was die Toolchain von dem Programm
+      kompiliert hat, bewahrt sie in ihrem eigenen Cache auf.</para>
+  </section>
+</chapter>

@@ -2,9 +2,18 @@
 ; configuration has, so that one deployment description serves either
 ; server:
 ;
-;   DatabaseType                              PostgreSql
+;   DatabaseType                              PostgreSql, Sqlite or SqlServer; PostgreSql when it is not set
 ;   ConnectionString                          Host=...;Port=...;Database=...;Username=...;Password=...
+;                                             (each provider says what it reads; needed for
+;                                             Sqlite and SqlServer)
 ;   Kestrel__Endpoints__MyHttpEndpoint__Url   http://localhost:5080
+;   ASPNETCORE_WEBROOT                        the directory of the pages (fhir/Files.scaly)
+;   SeedDataPath                              the directory of the seed data (fhir/Seed.scaly)
+;   externalUrl                               the base of the addresses seed data are answered with
+;   ReseedSecret                              the word that opens /admin/{secret}/reseed (fhir/Admin.scaly)
+;
+; A setting that asks for what this server does not do is refused at the
+; start, or said there: never passed over.
 
 ; The setting `name`, empty when it is not set.
 procedure setting(name: pointer[const_char]) returns Slice[u8]
@@ -39,6 +48,165 @@ function port_of(url: Slice[u8], fallback: int) returns int
         return fallback
     n
 }
+
+; The port number s is, 0 when it is none (1 to 65535, digits alone).
+function port_number(s: Slice[u8]) returns int
+{
+    if s.length = 0 or s.length > 5
+        return 0
+    var i: size_t 0
+    while i < s.length
+    {
+        if s[i] < 48 or s[i] > 57
+            return 0
+        i := i + 1
+    }
+    let n digits_of(s)
+    if n > 65535
+        return 0
+    n
+}
+
+; Can the server listen where the endpoint's URL says? It must be
+; http://HOST:PORT (a `/` may follow), or not set. Another host than the
+; loopback is taken with a line that says where the server listens: on
+; 127.0.0.1, whatever the URL names.
+procedure endpoint_taken(url: Slice[u8]) returns bool
+{
+    if url.length = 0
+        return true
+    if url.length >= 8 and keyword_is(url.slice_to(8), "https://")
+    {
+        Console.println("Kestrel__Endpoints__MyHttpEndpoint__Url asks for https, and this server speaks http alone: put what ends TLS in front of it and name an http address here.")
+        return false
+    }
+    var port 0
+    var host url.slice_to(0)
+    if url.length >= 7 and keyword_is(url.slice_to(7), "http://")
+    {
+        var end url.length
+        if url[end - 1] = 47
+            end := end - 1
+        var colon end
+        while colon > 7 and url[colon - 1] <> 58
+            colon := colon - 1
+        if colon > 8
+        {
+            host := url.subslice(7, colon - 1)
+            port := port_number(url.subslice(colon, end))
+        }
+    }
+    if port = 0
+    {
+        Console.println("Kestrel__Endpoints__MyHttpEndpoint__Url must name a host and a port, as http://localhost:5080 does: it is `String(url)`")
+        return false
+    }
+    if keyword_is(host, "localhost") = false and host.equals("127.0.0.1") = false
+        Console.println("Kestrel__Endpoints__MyHttpEndpoint__Url names the host `String(host)`, but this server listens on 127.0.0.1 alone: it is reached from this machine, or through a proxy on it.")
+    true
+}
+
+; Can the port be listened on? Tried before the database is touched, so
+; that a second server on a taken port leaves its database alone.
+procedure port_is_free(port: int) returns bool
+{
+    var l TcpListener.listen(port)
+    if l.is_open() = false
+        return false
+    l.close()
+    true
+}
+
+; The parts of a connection string as pairs (fhir/Query.scaly), read as the
+; database drivers of .NET read them: KEYWORD=VALUE, separated by
+; semicolons, blanks around both left out; a value in single or double
+; quotes may hold semicolons, and the quote itself written twice. False
+; when a part is not of that form.
+procedure connection_parts(s: Slice[u8], mutable text: ref[Array[u8]], mutable cells: ref[Array[i64]]) returns bool
+{
+    var at: size_t 0
+    while at < s.length
+    {
+        if s[at] = 59 or s[at] = 32
+        {
+            at := at + 1
+            continue
+        }
+        var eq at
+        while eq < s.length and s[eq] <> 61 and s[eq] <> 59
+            eq := eq + 1
+        if eq = at or eq >= s.length or s[eq] = 59
+            return false
+        cell(text, cells, trimmed(s.subslice(at, eq)))
+        at := eq + 1
+        while at < s.length and s[at] = 32
+            at := at + 1
+        if at < s.length and (s[at] = 34 or s[at] = 39)
+        {
+            let quote s[at]
+            var value Array[u8]()
+            var closed false
+            at := at + 1
+            while at < s.length and closed = false
+            {
+                if s[at] <> quote
+                    value.add(s[at])
+                else if at + 1 < s.length and s[at + 1] = quote
+                {
+                    value.add(quote)
+                    at := at + 1
+                }
+                else
+                    closed := true
+                at := at + 1
+            }
+            while at < s.length and s[at] = 32
+                at := at + 1
+            if closed = false or (at < s.length and s[at] <> 59)
+                return false
+            cell(text, cells, value.as_slice())
+        }
+        else
+        {
+            var end at
+            while end < s.length and s[end] <> 59
+                end := end + 1
+            cell(text, cells, trimmed(s.subslice(at, end)))
+            at := end
+        }
+    }
+    true
+}
+
+; Is key the connection string's keyword `lower` (in lower case, without
+; blanks), whatever its case and its blanks: `SSL Mode` is `sslmode`?
+function connection_keyword(key: Slice[u8], lower: Slice[u8]) returns bool
+{
+    var i: size_t 0
+    var k: size_t 0
+    while i < key.length
+    {
+        var c key[i]
+        i := i + 1
+        if c = 32
+            continue
+        if c >= 65 and c <= 90
+            c := c + 32
+        if k >= lower.length or c <> lower[k]
+            return false
+        k := k + 1
+    }
+    k = lower.length
+}
+
+; The line for a keyword the server does not read. (Its value is not said:
+; it may be a secret.)
+procedure say_not_read(key: Slice[u8])
+    Console.println("The connection string's `String(key)` is not read by this server: it has no effect.")
+
+; Is the host this machine itself?
+function on_loopback(host: Slice[u8]) returns bool
+    keyword_is(host, "localhost") or host.equals("::1") or (host.length > 4 and host.slice_to(4).equals("127."))
 
 ; The databases a server can run on; which one it does is
 ; database_in_use() (fhir/Database.scaly).

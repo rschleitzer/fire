@@ -1,0 +1,94 @@
+== a script of the web root
+HTTP/1.1 200 OK
+Content-Type: text/javascript
+== the address of the server itself
+HTTP/1.1 200 OK
+Content-Type: text/html
+    <title>Fire FHIR Server</title>
+== a directory, a file that is not there, another method
+HTTP/1.1 404 Not Found
+HTTP/1.1 404 Not Found
+HTTP/1.1 404 Not Found
+== a search, asked for as a browser asks
+HTTP/1.1 200 OK
+Date: <time>
+Vary: Accept
+Content-Type: text/html
+Content-Length: 1221
+
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Bundle</title>
+    <meta http-equiv='Content-Type' content='text/html; charset=UTF-8'/>
+    <script src='/js/Elements.js'></script>
+    <script src='/js/Bundle.js'></script>
+    <meta name='viewport' content='width=device-width, initial-scale=1.0'/>
+    <link rel='stylesheet' href='/css/fhir.css'/>
+    <link rel='stylesheet' href='/css/fhir-pub.css'/>
+    <link rel='stylesheet' href='/css/bootstrap.css'/>
+    <link rel='stylesheet' href='/css/bootstrap-fhir.css'/>
+    <link rel='stylesheet' href='/css/project.css'/>
+    <link rel='stylesheet' href='/css/jquery-ui.css'/>
+  </head>
+  <body>
+    <div id='json'><!--{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient"}],"total":1,"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/<id>","resource":{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter"]}],"gender":"male","birthDate":"1974-12-25","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}},"search":{"mode":"match"}}]}--></div>
+    <script>buildBundle();</script>
+  </body>
+</html>
+== a search saved as a file
+{"resourceType":"Bundle","type":"searchset"
+== a resource
+HTTP/1.1 200 OK
+Content-Type: text/html
+    <title>Patient</title>
+    <script src='/js/Elements.js'></script>
+    <script src='/js/Patient.js'></script>
+  <body id='body'>
+    <script>buildResource();</script>
+== a resource that is not there
+HTTP/1.1 404 Not Found
+Content-Type: text/html
+    <script src='/js/Elements.js'></script>
+    <script src='/js/OperationOutcome.js'></script>
+    <div id='json'><!--{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/nobody not found"}]}--></div>
+    <script>buildResource();</script>
+== the capability statement, and the script its page names
+HTTP/1.1 200 OK
+Content-Type: text/html
+    <script src='/js/Elements.js'></script>
+    <script src='/js/CapabilityStatement.js'></script>
+    <script>buildResource();</script>
+HTTP/1.1 200 OK
+== _format=html at a read
+HTTP/1.1 200 OK
+Content-Type: text/html
+== _format at a search
+HTTP/1.1 200 OK
+Date: <time>
+Vary: Accept
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: application/fhir+xml
+Content-Length: 267
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Bundle xmlns="http://hl7.org/fhir">
+  <type value="searchset"/>
+  <link>
+    <relation value="self"/>
+    <url value="http://localhost:<port>/fire/Patient?family=nobody&amp;_format=xml"/>
+  </link>
+  <total value="0"/>
+</Bundle>
+== a Binary, asked for as a browser asks
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"1"
+Last-Modified: <time>
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: text/html
+Content-Length: 8
+
+<b>x</b>

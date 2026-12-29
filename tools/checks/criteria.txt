@@ -1,0 +1,617 @@
+# the table of tools/checks/criteria.sh: request, status, left, diagnostics
+Patient?_foo.bar=1	400	4	Criterion '_foo.bar' cannot be applied
+Patient?_has:Observation:subject:_count=1	400	4	Criterion '_has:Observation:subject:_count' cannot be applied
+Patient?organization._count=1	400	4	Criterion 'organization._count' cannot be applied
+Patient?gender:not=	400	4	Criterion 'gender:not' cannot be applied
+Patient?identifier:not=	400	4	Criterion 'identifier:not' cannot be applied
+Patient?family:not=	400	4	Criterion 'family:not' cannot be applied
+Patient?family:missing=	400	4	Criterion 'family:missing' cannot be applied
+Patient?active=maybe	400	4	Criterion 'active' cannot be applied
+Patient?active:not=maybe	400	4	Criterion 'active:not' cannot be applied
+Patient?active:not=	400	4	Criterion 'active:not' cannot be applied
+Patient?family=One&family=	400	4	Criterion 'family' cannot be applied
+Patient?family=One&family=O	204	3	-
+Patient?family	400	4	Criterion 'family' cannot be applied
+Patient?_id=p1&family	400	4	Criterion 'family' cannot be applied
+Patient?organization=Organization/none&organization.name=Acme	204	4	-
+Patient?_id=p2&organization.name=Acme	204	4	-
+Patient?identifier=|	400	4	Criterion 'identifier' cannot be applied
+Patient?identifier:not=|	400	4	Criterion 'identifier:not' cannot be applied
+Patient?family=,	400	4	Criterion 'family' cannot be applied
+Patient?_id=	400	4	Criterion '_id' cannot be applied
+Patient?_id:not=p1	400	4	Criterion '_id:not' cannot be applied
+Patient?_id:missing=true	400	4	Criterion '_id:missing' cannot be applied
+Patient?_lastUpdated=ne2020	400	4	Criterion '_lastUpdated' cannot be applied
+Patient?_lastUpdated=nonsense	400	4	Invalid value 'nonsense' for date search parameter '_lastUpdated'
+Patient?_lastUpdated:not=2020	400	4	Criterion '_lastUpdated:not' cannot be applied
+Patient?birthdate=1970-01-01,nonsense	400	4	Criterion 'birthdate' cannot be applied
+Patient?nonsense.name=x	400	4	Criterion 'nonsense.name' cannot be applied
+Patient?organization:Nonsense.name=x	400	4	Criterion 'organization:Nonsense.name' cannot be applied
+Patient?_has:Observation:subject:code.x=1	400	4	Criterion '_has:Observation:subject:code.x' cannot be applied
+Patient?_has:Observation:subject:=1	400	4	Criterion '_has:Observation:subject:' cannot be applied
+Patient?_has::subject:code=c	400	4	Criterion '_has::subject:code' cannot be applied
+Patient?_has:Observation:subject:nonsense=	400	4	Criterion '_has:Observation:subject:nonsense' cannot be applied
+Patient?FAMILY=One	400	4	Unknown search parameter: FAMILY
+Patient?=x	400	4	Unknown search parameter: 
+Patient?code-value-quantity=c$1	400	4	Unknown search parameter: code
+Patient?gender=male&gender=female	204	4	-
+Patient?gender:not=male&gender:not=female	204	3	-
+Patient?family:not=One&family:not=Two	204	2	-
+Observation?issued:not=2020-01-01	400	1	Criterion 'issued:not' cannot be applied
+Observation?issued:not=nonsense	400	1	Criterion 'issued:not' cannot be applied
+Observation?issued=xx2020	400	1	Unknown search parameter: issued
+Observation?issued=nonsense	400	1	Unknown search parameter: issued
+Observation?code=c&code-value-quantity=c$120	400	1	Criterion 'code' cannot be applied
+Observation?code=&code-value-quantity=c$120	400	1	Criterion 'code' cannot be applied
+Observation?value-quantity=nonsense	400	1	Invalid value 'nonsense' for quantity search parameter
+Observation?code-value-quantity=c$	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=$120	400	1	Criterion 'code-value-quantity' cannot be applied
+Patient?nonsense:Organization.name=Nobody	400	4	Criterion 'nonsense:Organization.name' cannot be applied
+Patient?organization:Organization.name:exact=Acme	204	3	-
+Patient?organization.partof.name=Acme	204	4	-
+Patient?organization.partof.nonsense=1	400	4	Unknown search parameter: nonsense
+Patient?organization.partof.name=	400	4	Criterion 'organization.partof.name' cannot be applied
+Patient?organization.nonsense=1	400	4	Unknown search parameter: nonsense
+Patient?organization._has:Patient:organization:family=One	400	4	Criterion 'organization._has:Patient:organization:family' cannot be applied
+Patient?_has:Observation:subject:code-value-quantity=c$120	400	4	Criterion '_has:Observation:subject:code-value-quantity' cannot be applied
+Patient?_has:Observation:subject:value-quantity=x	400	4	Invalid value 'x' for quantity search parameter
+Patient?_has:Observation:nonsense:code=c	400	4	Criterion '_has:Observation:nonsense:code' cannot be applied
+Patient?_has:Nonsense:subject:code=c	400	4	Criterion '_has:Nonsense:subject:code' cannot be applied
+Patient?identifier=a,|	400	4	Criterion 'identifier' cannot be applied
+Patient?birthdate=ap1970	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=ne1970-01-01	204	3	-
+Patient?birthdate=zz1970,1970-01-01	400	4	Criterion 'birthdate' cannot be applied
+Patient?_lastUpdated=ne2020,nonsense	400	4	Invalid value 'nonsense' for date search parameter '_lastUpdated'
+Patient?family:nonsense=One	400	4	Criterion 'family:nonsense' cannot be applied
+Patient?nonsense:foo=1	400	4	Criterion 'nonsense:foo' cannot be applied
+Patient?nonsense=1	400	4	Unknown search parameter: nonsense
+Patient?nonsense=	400	4	Criterion 'nonsense' cannot be applied
+Patient?birthdate:not=1970-01-01	400	4	Criterion 'birthdate:not' cannot be applied
+Patient?organization:not=x	400	4	Criterion 'organization:not' cannot be applied
+Patient?organization:missing=true	204	1	-
+Patient?organization:missing=TRUE	204	1	-
+Patient?_lastUpdated:missing=false	204	0	-
+Patient?active=true,false	204	2	-
+Patient?active=true,maybe	400	4	Criterion 'active' cannot be applied
+Patient?active:not=true,false	400	4	Criterion 'active:not' cannot be applied
+Patient?_sort=family&_count=2	400	4	Conditional delete requires search parameters
+Patient?_COUNT=2	400	4	Unknown search parameter: _COUNT
+Patient?family=One&_format=json	204	3	-
+Patient?_has:Observation:subject:code=c&_id=p1	204	4	-
+Patient?_has:Observation:subject:code=c&_id=p3	204	3	-
+Patient?_id=p1,p2	204	2	-
+Patient?_id=p1&_id=p2	204	4	-
+Patient?name:missing=yes	400	4	Criterion 'name:missing' cannot be applied
+Observation?code-value-quantity=c$120&code-value-quantity=c$1	204	1	-
+Observation?code-value-quantity=c$120&code-value-quantity=c	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code:not=x&code-value-quantity=c$120	400	1	Criterion 'code:not' cannot be applied: nothing has the value it excludes
+Observation?patient.family=Three	204	0	-
+Observation?patient:Patient.family=Three	204	0	-
+Observation?subject.nonsense=1	400	1	Unknown search parameter: nonsense
+Observation?subject:Nonsense.family=x	400	1	Criterion 'subject:Nonsense.family' cannot be applied
+Observation?subject.family=	400	1	Criterion 'subject.family' cannot be applied
+Observation?component-code=x&component-code-value-quantity=c$120	400	1	Criterion 'component-code' cannot be applied
+Observation?value-quantity=gt100	204	0	-
+Observation?value-quantity=xx100	400	1	Unsupported prefix 'xx' for quantity search parameter
+Observation?value-quantity=100|	400	1	Invalid value '100|' for quantity search parameter: number or number|system|code
+Patient?gender:not=male,female	400	4	Criterion 'gender:not' cannot be applied
+Patient?identifier:not=s|v,a|b	400	4	Criterion 'identifier:not' cannot be applied
+Patient?family:not=One,Two	400	4	Criterion 'family:not' cannot be applied
+Patient?gender:not=,male	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:not=male,	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:not=%20male	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:not=%20	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:not=,	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:not=%09	400	4	Criterion 'gender:not' cannot be applied
+Patient?family:not=%20One	400	4	Criterion 'family:not' cannot be applied
+Patient?family:not=%09	400	4	Criterion 'family:not' cannot be applied
+Patient?identifier:not=%20s|v	400	4	Criterion 'identifier:not' cannot be applied
+Patient?identifier:not=v	204	1	-
+Patient?identifier:not=s|	204	1	-
+Patient?identifier:not=|v	400	4	Criterion 'identifier:not' cannot be applied
+Patient?identifier=|v	400	4	Criterion 'identifier' cannot be applied
+Patient?identifier=s|v|w	204	4	-
+Patient?identifier=||	400	4	Criterion 'identifier' cannot be applied
+Patient?identifier=s|	204	3	-
+Patient?gender=x|male	400	4	Criterion 'gender' cannot be applied
+Patient?gender=http://hl7.org/fhir/administrative-gender|male	400	4	Criterion 'gender' cannot be applied
+Patient?gender:not=http://hl7.org/fhir/administrative-gender|male	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:not=|male	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender=|	400	4	Criterion 'gender' cannot be applied
+Patient?gender:not=|	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender=x|	400	4	Criterion 'gender' cannot be applied
+Patient?active=1	400	4	Criterion 'active' cannot be applied
+Patient?active=TRUE	204	2	-
+Patient?active=%20true	204	2	-
+Patient?active:not=%20true	400	4	Criterion 'active:not' cannot be applied
+Patient?active:not=TRUE	204	2	-
+Patient?active=true,	204	2	-
+Patient?active:not=true,	400	4	Criterion 'active:not' cannot be applied
+Patient?organization:missing=%20true	400	4	Criterion 'organization:missing' cannot be applied
+Patient?organization:missing=true%20	400	4	Criterion 'organization:missing' cannot be applied
+Patient?gender:missing=%20true	400	4	Criterion 'gender:missing' cannot be applied
+Patient?gender:missing=+true	400	4	Criterion 'gender:missing' cannot be applied
+Patient?family:missing=true%20	400	4	Criterion 'family:missing' cannot be applied
+Patient?birthdate:missing=%20true	400	4	Criterion 'birthdate:missing' cannot be applied
+Patient?family:missing=true%09	400	4	Criterion 'family:missing' cannot be applied
+Patient?family:missing=true,	400	4	Criterion 'family:missing' cannot be applied
+Patient?family:missing=true,false	400	4	Criterion 'family:missing' cannot be applied
+Patient?family:missing=1	400	4	Criterion 'family:missing' cannot be applied
+Patient?family:exact=%25	204	4	-
+Patient?family=%00	400	4	Criterion 'family' cannot be applied
+Patient?family:contains=%00	400	4	Criterion 'family:contains' cannot be applied
+Patient?family:contains=O%00zzz	400	4	Criterion 'family:contains' cannot be applied
+Patient?family=O%00zzz	400	4	Criterion 'family' cannot be applied
+Patient?family:exact=One%00	400	4	Criterion 'family:exact' cannot be applied
+Patient?gender=male%00	400	4	Criterion 'gender' cannot be applied
+Patient?gender:not=male%00	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:contains=%00	400	4	Criterion 'gender:contains' cannot be applied
+Patient?identifier:contains=%00	400	4	Criterion 'identifier:contains' cannot be applied
+Patient?_id=p1%00	400	4	Criterion '_id' cannot be applied
+Patient?family=%FF	204	4	-
+Patient?family=One%FF	204	4	-
+Patient?family=%09	400	4	Criterion 'family' cannot be applied
+Patient?family=%09One	400	4	Criterion 'family' cannot be applied
+Patient?family=%01	400	4	Criterion 'family' cannot be applied
+Patient?family:=One	204	3	-
+Patient?family:=	400	4	Criterion 'family:' cannot be applied
+Patient?family:not:exact=One	400	4	Criterion 'family:not:exact' cannot be applied
+Patient?family:exact:not=One	400	4	Criterion 'family:exact:not' cannot be applied
+Patient?family:NOT=One	400	4	Criterion 'family:NOT' cannot be applied
+Patient?family:Exact=One	400	4	Criterion 'family:Exact' cannot be applied
+Patient?family::exact=One	400	4	Criterion 'family::exact' cannot be applied
+Patient?family:exact=one	204	4	-
+Patient?family:exact=One	204	3	-
+Patient?family:contains=n	204	3	-
+Patient?family:below=One	400	4	Criterion 'family:below' cannot be applied
+Patient?family:above=One	400	4	Criterion 'family:above' cannot be applied
+Patient?gender:exact=male	400	4	Criterion 'gender:exact' cannot be applied
+Patient?gender:contains=male	204	1	-
+Patient?gender:below=male	400	4	Criterion 'gender:below' cannot be applied
+Patient?birthdate:exact=1970-01-01	400	4	Criterion 'birthdate:exact' cannot be applied
+Patient?birthdate:contains=1970	400	4	Criterion 'birthdate:contains' cannot be applied
+Patient?_id:exact=p1	400	4	Criterion '_id:exact' cannot be applied
+Patient?_id:contains=p	400	4	Criterion '_id:contains' cannot be applied
+Patient?_id:below=p1	400	4	Criterion '_id:below' cannot be applied
+Patient?_id:=p1	204	3	-
+Patient?_id=,p1	204	3	-
+Patient?_id=p1,,p2	204	2	-
+Patient?_id=Patient/p1	204	4	-
+Patient?_id=%20	400	4	Criterion '_id' cannot be applied
+Patient?_id=,	400	4	Criterion '_id' cannot be applied
+Patient?_id=__no_match__	204	4	-
+Patient?organization:Organization=acme	400	4	Criterion 'organization:Organization' cannot be applied
+Patient?organization:identifier=x|y	400	4	Criterion 'organization:identifier' cannot be applied
+Patient?organization=acme	204	3	-
+Patient?organization=Organization/acme	204	3	-
+Patient?organization=Patient/acme	204	4	-
+Patient?organization=Organization/acme/_history/1	204	4	-
+Patient?organization=/acme	204	4	-
+Patient?organization=/	204	4	-
+Patient?organization=Organization/	204	4	-
+Patient?organization:contains=ac	400	4	Criterion 'organization:contains' cannot be applied
+Patient?organization:exact=acme	400	4	Criterion 'organization:exact' cannot be applied
+Patient?organization:missing=false	204	3	-
+Patient?family=One,	204	3	-
+Patient?family=,One	204	3	-
+Patient?family=One,,Two	204	2	-
+Patient?family=,,%20	400	4	Criterion 'family' cannot be applied
+Patient?family=One\,Two	400	4	Criterion 'family' cannot be applied
+Patient?birthdate=eq1970-01-01	204	3	-
+Patient?birthdate=gt1970-01-01	204	3	-
+Patient?birthdate=lt1980	204	3	-
+Patient?birthdate=ge1980-02	204	3	-
+Patient?birthdate=le1970	204	3	-
+Patient?birthdate=sa1970	204	3	-
+Patient?birthdate=eb1980	204	3	-
+Patient?birthdate=ge	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=g1970	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=GE1970	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=1970	204	3	-
+Patient?birthdate=1970-01	204	3	-
+Patient?birthdate=1970-02-30	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=1970-01-01x	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=1970-01-01T	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=1970-01-01T00:00:00	204	4	-
+Patient?birthdate=ge1970-01-01T00:00:00Z	204	2	-
+Patient?birthdate=ge1970-01-01T00:00:00%2B01:00	204	2	-
+Patient?birthdate=lt9999	204	2	-
+Patient?birthdate=lt9999-12-31	204	2	-
+Patient?birthdate=nonsense,1970-01-01	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=1970-01-01,1980-02-02	204	2	-
+Patient?_lastUpdated=ge2020	204	0	-
+Patient?_lastUpdated=lt2020	204	4	-
+Patient?_lastUpdated=sa2020	400	4	Criterion '_lastUpdated' cannot be applied
+Patient?_lastUpdated=ap2020	400	4	Criterion '_lastUpdated' cannot be applied
+Patient?_lastUpdated=ge	400	4	Invalid value 'ge' for date search parameter '_lastUpdated'
+Patient?_lastUpdated=,	400	4	Criterion '_lastUpdated' cannot be applied
+Patient?_lastUpdated=ge2020,sa2020	400	4	Criterion '_lastUpdated' cannot be applied
+Patient?_lastUpdated:exact=ge2020	400	4	Criterion '_lastUpdated:exact' cannot be applied
+Patient?_lastUpdated:missing=true	204	4	-
+Patient?family=&family=One	400	4	Criterion 'family' cannot be applied
+Patient?family=One&family=%20	400	4	Criterion 'family' cannot be applied
+Patient?birthdate=nonsense&birthdate=1970	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=1970&birthdate=nonsense	400	4	Criterion 'birthdate' cannot be applied
+Patient?_id=p1&_id=	400	4	Criterion '_id' cannot be applied
+Patient?_id=&_id=p1	400	4	Criterion '_id' cannot be applied
+Patient?organization.name=Acme&organization.name=	400	4	Criterion 'organization.name' cannot be applied
+Patient?organization.name=&organization.name=Acme	400	4	Criterion 'organization.name' cannot be applied
+Patient?_has:Observation:subject:code=c&_has:Observation:subject:code=	400	4	Criterion '_has:Observation:subject:code' cannot be applied
+Patient?_has:Observation:subject:code=&_has:Observation:subject:code=c	400	4	Criterion '_has:Observation:subject:code' cannot be applied
+Patient?_has:Observation:subject:code=c&_has:Observation:subject:code=zz	204	4	-
+Patient?gender:not=male&gender:not=	400	4	Criterion 'gender:not' cannot be applied
+Patient?family:missing=true&family:missing=	400	4	Criterion 'family:missing' cannot be applied
+Patient?family:missing=true&family:missing=false	204	4	-
+Patient?identifier=|&identifier=v	400	4	Criterion 'identifier' cannot be applied
+Patient?_lastUpdated=ge2020&_lastUpdated=lt2020	204	4	-
+Patient?_lastUpdated=ge2020&_lastUpdated=ne2020	400	4	Criterion '_lastUpdated' cannot be applied
+Patient?fam%69ly=One	204	3	-
+Patient?family%3Aexact=One	204	3	-
+Patient?family%3A=x	204	4	-
+Patient?family%3Anonsense=One	400	4	Criterion 'family:nonsense' cannot be applied
+Patient?%5Fcount=1	400	4	Conditional delete requires search parameters
+Patient?_co%75nt=1&_sort=family	400	4	Conditional delete requires search parameters
+Patient?organization%2Ename=Acme	204	3	-
+Patient?organization%2E%5Fcount=1	400	4	Criterion 'organization._count' cannot be applied
+Patient?_has%3AObservation%3Asubject%3Acode=c	204	3	-
+Patient?%5Fhas:Observation:subject:_count=1	400	4	Criterion '_has:Observation:subject:_count' cannot be applied
+Patient?family=O+e	204	4	-
+Patient?+family=One	400	4	Unknown search parameter:  family
+Patient?family+=One	400	4	Unknown search parameter: family 
+Patient?%20=One	400	4	Unknown search parameter:  
+Patient?+_count=1	400	4	Unknown search parameter:  _count
+Patient?_count+=1	400	4	Unknown search parameter: _count 
+Patient?&&	400	4	Conditional delete requires search parameters
+Patient?&	400	4	Conditional delete requires search parameters
+Patient??	400	4	Criterion '?' cannot be applied
+Patient??family=One	400	4	Unknown search parameter: ?family
+Patient?&family=One	204	3	-
+Patient?family=One&	204	3	-
+Patient?family=One&&	204	3	-
+Patient?=	400	4	Criterion '' cannot be applied
+Patient?=&family=One	400	4	Criterion '' cannot be applied
+Patient?family=One&=	400	4	Criterion '' cannot be applied
+Patient?family=One&=x	400	4	Unknown search parameter: 
+Patient?family=One&x	400	4	Criterion 'x' cannot be applied
+Patient?family=One&_count	204	3	-
+Patient?family=One&_count=1&_count=2	204	3	-
+Patient?_count=1&_count=2	400	4	Conditional delete requires search parameters
+Patient?_count=1&_sort=x&_format=json&_pretty=true	400	4	Conditional delete requires search parameters
+Patient?family==One	204	4	-
+Patient?family=One=	204	4	-
+Patient?family=%4	204	4	-
+Patient?family=%zz	204	4	-
+Patient?family=One%26gender=female	204	4	-
+Patient?family=One;gender=female	204	4	-
+Patient?_COUNT=1	400	4	Unknown search parameter: _COUNT
+Patient?_Id=p1	400	4	Unknown search parameter: _Id
+Patient?_ID=p1	400	4	Unknown search parameter: _ID
+Patient?Family=One	400	4	Unknown search parameter: Family
+Patient?_id=p1&_ID=p2	400	4	Unknown search parameter: _ID
+Patient?family=One&FAMILY=O	400	4	Unknown search parameter: FAMILY
+Patient?family=O&FAMILY=One	400	4	Unknown search parameter: FAMILY
+Patient?_count=1&_COUNT=1	400	4	Unknown search parameter: _COUNT
+Patient?family=One&_count=1&_COUNT=1	400	4	Unknown search parameter: _COUNT
+Patient?family=One&_Sort=x	400	4	Unknown search parameter: _Sort
+Patient?ORGANIZATION.name=Acme	400	4	Criterion 'ORGANIZATION.name' cannot be applied
+Patient?organization.NAME=Acme	400	4	Unknown search parameter: NAME
+Patient?organization.name=Acme&ORGANIZATION.name=Nope	400	4	Criterion 'ORGANIZATION.name' cannot be applied
+Patient?organization.name=Acme&Organization.Name=Nope	400	4	Criterion 'Organization.Name' cannot be applied
+Patient?_offset=1	400	4	Conditional delete requires search parameters
+Patient?_total=none	400	4	Conditional delete requires search parameters
+Patient?_include=Patient:organization	400	4	Conditional delete requires search parameters
+Patient?_revinclude=Observation:subject	400	4	Conditional delete requires search parameters
+Patient?_include:iterate=x	400	4	Conditional delete requires search parameters
+Patient?_revinclude:iterate=x	400	4	Conditional delete requires search parameters
+Patient?_include:recurse=x	400	4	Criterion '_include:recurse' cannot be applied
+Patient?_summary=true	400	4	Conditional delete requires search parameters
+Patient?_elements=id	400	4	Conditional delete requires search parameters
+Patient?_format=json	400	4	Conditional delete requires search parameters
+Patient?_pretty=true	400	4	Conditional delete requires search parameters
+Patient?_type=Patient	400	4	Unknown search parameter: _type
+Patient?_text=x	400	4	Unknown search parameter: _text
+Patient?_content=x	400	4	Unknown search parameter: _content
+Patient?_list=x	400	4	Unknown search parameter: _list
+Patient?_query=x	400	4	Unknown search parameter: _query
+Patient?_filter=name%20eq%20x	400	4	Unknown search parameter: _filter
+Patient?_tag=x	400	4	Unknown search parameter: _tag
+Patient?_tag:not=x	400	4	Criterion '_tag:not' cannot be applied
+Patient?_profile=x	400	4	Unknown search parameter: _profile
+Patient?_security=x	400	4	Unknown search parameter: _security
+Patient?_source=x	400	4	Unknown search parameter: _source
+Patient?_language=x	400	4	Unknown search parameter: _language
+Patient?_contained=both	400	4	Unknown search parameter: _contained
+Patient?_containedType=container	400	4	Unknown search parameter: _containedType
+Patient?_maxresults=1	400	4	Unknown search parameter: _maxresults
+Patient?_score=1	400	4	Unknown search parameter: _score
+Patient?_since=2020	400	4	Unknown search parameter: _since
+Patient?_at=2020	400	4	Unknown search parameter: _at
+Patient?_graph=x	400	4	Unknown search parameter: _graph
+Patient?_in=x	400	4	Unknown search parameter: _in
+Patient?_count:missing=true	400	4	Criterion '_count:missing' cannot be applied
+Patient?_count:not=1	400	4	Criterion '_count:not' cannot be applied
+Patient?_count:=1	400	4	Unknown search parameter: _count
+Patient?_sort:exact=1	400	4	Unknown search parameter: _sort
+Patient?_has:Observation:subject:_format=1	400	4	Criterion '_has:Observation:subject:_format' cannot be applied
+Patient?_has:Observation:subject:_include:iterate=1	400	4	Criterion '_has:Observation:subject:_include:iterate' cannot be applied
+Patient?family=One&_type=Patient	400	4	Unknown search parameter: _type
+Patient?family=One&_has=x	400	4	Unknown search parameter: _has
+Patient?family=One&_has:Observation=x	400	4	Criterion '_has:Observation' cannot be applied
+Patient?name=One	204	3	-
+Patient?phonetic=One	204	3	-
+Patient?deceased=true	204	4	-
+Patient?deceased=false	204	4	-
+Patient?deceased:not=true	400	4	Criterion 'deceased:not' cannot be applied: nothing has the value it excludes
+Patient?deceased:missing=true	204	0	-
+Patient?death-date:missing=true	400	4	Criterion 'death-date:missing' cannot be applied
+Patient?	400	4	Conditional delete requires search parameters
+Binary?_id=zz	204	0	-
+Binary?_count=1	400	0	Conditional delete requires search parameters
+Binary?contenttype=x	400	0	Unknown search parameter: contenttype
+Patient?gender:not=male%2Cfemale	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:not=male%2cfemale	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender%3Anot=male%2Cfemale	400	4	Criterion 'gender:not' cannot be applied
+Patient?family:not=One%2C	400	4	Criterion 'family:not' cannot be applied
+Patient?family:not=One%20	400	4	Criterion 'family:not' cannot be applied
+Patient?family:not=One+	400	4	Criterion 'family:not' cannot be applied
+Patient?family:not=+One	400	4	Criterion 'family:not' cannot be applied
+Patient?identifier:not=s%7Cv	204	1	-
+Patient?identifier:not=s|%20v	400	4	Criterion 'identifier:not' cannot be applied: nothing has the value it excludes
+Patient?identifier:not=s%20|v	400	4	Criterion 'identifier:not' cannot be applied: nothing has the value it excludes
+Patient?identifier:not=s|v|x	400	4	Criterion 'identifier:not' cannot be applied: nothing has the value it excludes
+Patient?identifier:not=||	400	4	Criterion 'identifier:not' cannot be applied
+Patient?identifier=%20|v	400	4	Criterion 'identifier' cannot be applied
+Patient?identifier=a,|v	400	4	Criterion 'identifier' cannot be applied
+Patient?identifier=v,|v	400	4	Criterion 'identifier' cannot be applied
+Patient?identifier=|v,v	400	4	Criterion 'identifier' cannot be applied
+Patient?identifier=a,%20|v	400	4	Criterion 'identifier' cannot be applied
+Patient?identifier=%7Cv	400	4	Criterion 'identifier' cannot be applied
+Patient?identifier:contains=|v	400	4	Criterion 'identifier:contains' cannot be applied
+Patient?identifier:exact=|v	400	4	Criterion 'identifier:exact' cannot be applied
+Patient?identifier:below=|v	400	4	Criterion 'identifier:below' cannot be applied
+Patient?identifier:above=|v	400	4	Criterion 'identifier:above' cannot be applied
+Patient?identifier:contains=s|	204	3	-
+Patient?family:missing=True	204	3	-
+Patient?family:missing=tRuE	204	3	-
+Patient?family:missing=%20true	400	4	Criterion 'family:missing' cannot be applied
+Patient?family:missing=,true	400	4	Criterion 'family:missing' cannot be applied
+Patient?family:missing=true%00	400	4	Criterion 'family:missing' cannot be applied
+Patient?family:missing=%C2%A0true	400	4	Criterion 'family:missing' cannot be applied
+Patient?family:missing=False	204	1	-
+Patient?_id:missing=false	400	4	Criterion '_id:missing' cannot be applied
+Patient?_lastUpdated:missing=%20true	400	4	Criterion '_lastUpdated:missing' cannot be applied
+Patient?gender=male|	400	4	Criterion 'gender' cannot be applied
+Patient?gender=|male	400	4	Criterion 'gender' cannot be applied
+Patient?gender=female,|male	400	4	Criterion 'gender' cannot be applied
+Patient?gender=female,x%7Cmale	400	4	Criterion 'gender' cannot be applied
+Patient?gender:not=x|male	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:not=male|	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:contains=a|b	400	4	Criterion 'gender:contains' cannot be applied
+Patient?gender:exact=a|b	400	4	Criterion 'gender:exact' cannot be applied
+Patient?gender:above=a|b	400	4	Criterion 'gender:above' cannot be applied
+Patient?gender:below=a|b	400	4	Criterion 'gender:below' cannot be applied
+Patient?active=|true	400	4	Criterion 'active' cannot be applied
+Patient?active=x|true	400	4	Criterion 'active' cannot be applied
+Patient?active:not=x|true	400	4	Criterion 'active:not' cannot be applied
+Patient?_id=x|p1	400	4	Criterion '_id' cannot be applied
+Patient?_id=|p1	400	4	Criterion '_id' cannot be applied
+Patient?_id=p1,x|p2	400	4	Criterion '_id' cannot be applied
+Patient?_id:exact=x|p1	400	4	Criterion '_id:exact' cannot be applied
+Patient?_id=p1|	400	4	Criterion '_id' cannot be applied
+Patient?family=One%5C	400	4	Criterion 'family' cannot be applied
+Patient?family=One\	400	4	Criterion 'family' cannot be applied
+Patient?family:not=One\	400	4	Criterion 'family:not' cannot be applied
+Patient?_id=p1\	400	4	Criterion '_id' cannot be applied
+Patient?identifier=s\|v	400	4	Criterion 'identifier' cannot be applied
+Patient?birthdate=1970\	400	4	Criterion 'birthdate' cannot be applied
+Patient?organization.name=Acme\	400	4	Criterion 'organization.name' cannot be applied
+Patient?_has:Observation:subject:code=c\	400	4	Criterion '_has:Observation:subject:code' cannot be applied
+Patient?organization.name=Ac%00me	400	4	Criterion 'organization.name' cannot be applied
+Patient?organization.name:contains=%00	400	4	Criterion 'organization.name:contains' cannot be applied
+Patient?organization.name:contains=%0A	400	4	Criterion 'organization.name:contains' cannot be applied
+Patient?_has:Observation:subject%20:code=c	400	4	Criterion '_has:Observation:subject :code' cannot be applied
+Patient?_has:Observation:subject:code=c%00	400	4	Criterion '_has:Observation:subject:code' cannot be applied
+Patient?_has:Observation:subject:code=%0Ac	400	4	Criterion '_has:Observation:subject:code' cannot be applied
+Patient?family=One%0A	400	4	Criterion 'family' cannot be applied
+Patient?family=%7F	400	4	Criterion 'family' cannot be applied
+Patient?family=One&_count=%00	204	3	-
+Patient?family=%C2%80	400	4	Criterion 'family' cannot be applied
+Patient?gender:not=%EF%BC%8Cmale	400	4	Criterion 'gender:not' cannot be applied: nothing has the value it excludes
+Patient?_has:Observation:subject:code:not=c,x	400	4	Criterion '_has:Observation:subject:code:not' cannot be applied
+Patient?_has:Observation:subject:code:not=%20c	400	4	Criterion '_has:Observation:subject:code:not' cannot be applied
+Patient?_has:Observation:subject:code=|c	400	4	Criterion '_has:Observation:subject:code' cannot be applied
+Patient?_has:Observation:subject:status=x|final	400	4	Criterion '_has:Observation:subject:status' cannot be applied
+Patient?_has:Observation:subject:value-quantity=120|x|	400	4	Criterion '_has:Observation:subject:value-quantity' cannot be applied
+Patient?_has:Observation:subject:value-quantity=gt1,120|x|	400	4	Criterion '_has:Observation:subject:value-quantity' cannot be applied
+Patient?organization.name:not=Acme,x	400	4	Criterion 'organization.name:not' cannot be applied
+Patient?organization.name:missing=%20true	400	4	Criterion 'organization.name:missing' cannot be applied
+Observation?value-quantity=120|x|	400	1	Criterion 'value-quantity' cannot be applied
+Observation?value-quantity=120|%20|	400	1	Criterion 'value-quantity' cannot be applied
+Observation?value-quantity=120||	204	0	-
+Observation?value-quantity=1,120|x|	400	1	Criterion 'value-quantity' cannot be applied
+Observation?code-value-quantity=c$ne1	204	0	-
+Observation?code-value-quantity=c$%2B120	204	0	-
+Observation?code-value-quantity=c$ge119.9999999999999999999999999999999	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?value-quantity=1,20	204	1	-
+Observation?value-quantity=GT1	400	1	Unsupported prefix 'GT' for quantity search parameter
+Observation?value-quantity=eq120	204	0	-
+Observation?code-value-quantity=C$120	204	1	-
+Observation?code-value-quantity=l|c$120&code-value-quantity=x$120	204	1	-
+Observation?code-value-quantity=x$120&code-value-quantity=c$120	204	1	-
+Observation?code-value-quantity=c$120&component-code-value-quantity=c$120	204	1	-
+Observation?code-value-quantity=c$120&nonsense=1	400	1	Unknown search parameter: nonsense
+Observation?code-value-quantity=c$120&_count=1	204	0	-
+Observation?code-value-quantity=c$120&subject=x	204	1	-
+Observation?code-value-quantity=c$120&subject.family=Three	204	0	-
+Observation?code-value-quantity=c$120&subject.family=	400	1	Criterion 'subject.family' cannot be applied
+Observation?date=2020	204	1	-
+Observation?status=final&status:not=final	204	1	-
+Observation?category:not=x	400	1	Criterion 'category:not' cannot be applied: nothing has the value it excludes
+Observation?code:not=c	204	1	-
+Observation?code:not=l|c	204	1	-
+Observation?code:not=zz|c	400	1	Criterion 'code:not' cannot be applied: nothing has the value it excludes
+Observation?code=l|c	204	0	-
+Observation?code=l|C	204	1	-
+Observation?code:contains=l|C	204	0	-
+Observation?code:contains=C	204	0	-
+Observation?subject:missing=true	204	1	-
+Patient?organization=acme%20	204	3	-
+Patient?organization=%20	400	4	Criterion 'organization' cannot be applied
+Patient?organization=|	204	4	-
+Patient?organization=Organization/acme,Organization/zz	204	3	-
+Patient?organization=acme/_history/1	204	4	-
+Patient?organization=//acme	204	4	-
+Patient?birthdate=2020-01-01,1970	204	3	-
+Patient?birthdate=1970,ap2000	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=1970-01-01/1980-01-01	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=ne1970,ne1980	204	2	-
+Patient?birthdate=le	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=lelt1970	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=eqeq1970	400	4	Criterion 'birthdate' cannot be applied
+Patient?family=;	204	4	-
+Patient?family='%20OR%201=1--	204	4	-
+Patient?family:exact='%20OR%20'1'='1	204	4	-
+Patient?_id='%20OR%20'1'='1	204	4	-
+Patient?identifier=s'%20OR%201=1--|v	204	4	-
+Patient?family=$1	204	4	-
+Patient?family=@p0	204	4	-
+Patient?birthdate=%C2%AD1970	400	4	Criterion 'birthdate' cannot be applied
+Patient?family=%25	204	4	-
+Patient?family=_	204	4	-
+Patient?family:contains=%25	204	4	-
+Patient?family:contains=_	204	4	-
+Patient?family=%25wo	204	4	-
+Patient?identifier:contains=%25	204	4	-
+Patient?gender:contains=_	204	4	-
+Patient?family:not=%25	400	4	Criterion 'family:not' cannot be applied: nothing has the value it excludes
+Patient?family=%	204	4	-
+Observation?code-value-quantity=c$120|x|	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=|c$120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$120\	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$120%00	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-concept=c$|x	400	1	Criterion 'code-value-concept' cannot be applied
+Observation?code-value-quantity=c$gt	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$gt1,	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$1,20	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$1,2,0	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$%C2%A4120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$(120)	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$ge(120)	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$120-	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$gt120-	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$ge%20120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$120%20	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$1.2e2	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$+120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?value-quantity=%28120%29	400	1	Invalid value '(120)' for quantity search parameter
+Observation?value-quantity=120-	400	1	Invalid value '120-' for quantity search parameter
+Observation?value-quantity=gt120-	400	1	Invalid value 'gt120-' for quantity search parameter
+Observation?code-value-quantity=c$ap120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$GT1	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=%20$120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=,$120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c,$120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c\$120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c%09$120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=%00c$120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$120&code-value-quantity=|c$120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=|c$120&code-value-quantity=c$120	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-concept=c$x	204	1	-
+Observation?code-value-concept=c$	400	1	Criterion 'code-value-concept' cannot be applied
+Observation?code-value-concept=c$a|b	204	1	-
+Observation?code-value-concept=c$%09	400	1	Criterion 'code-value-concept' cannot be applied
+Observation?code-value-concept=c$%20	400	1	Criterion 'code-value-concept' cannot be applied
+Observation?code-value-concept=c$x\	400	1	Criterion 'code-value-concept' cannot be applied
+Observation?code-value-concept=c$x,y	400	1	Criterion 'code-value-concept' cannot be applied
+Observation?code-value-concept=c$|	400	1	Criterion 'code-value-concept' cannot be applied
+Observation?component-code-value-concept=c$x	204	1	-
+Observation?component-code-value-concept=|c$x	400	1	Criterion 'component-code-value-concept' cannot be applied
+Observation?component-code-value-quantity=c$x	400	1	Criterion 'component-code-value-quantity' cannot be applied
+Observation?component-code-value-quantity=c$	400	1	Criterion 'component-code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$ne120	204	1	-
+Observation?code-value-quantity=c$eq120	204	0	-
+Observation?code-value-quantity=c$le120	204	0	-
+Observation?code-value-quantity=c$sa1	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$120||	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$.	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$-	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$ge-1	204	0	-
+Observation?code-value-quantity=c$120.0	204	0	-
+Observation?code-value-quantity=c$120&code-value-quantity=c$	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$120&code-value-quantity=c$x	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?code-value-quantity=c$x&code-value-quantity=c$120	400	1	Criterion 'code-value-quantity' cannot be applied
+# a modifier is taken only where the search has a case for it
+Patient?family:below=O	400	4	Criterion 'family:below' cannot be applied
+Patient?family:exact=One	204	3	-
+Patient?family:contains=hre	204	3	-
+Patient?identifier:contains=v	204	3	-
+Patient?identifier:exact=s|v	400	4	Criterion 'identifier:exact' cannot be applied
+Patient?gender:contains=fem	204	3	-
+Patient?active:exact=true	400	4	Criterion 'active:exact' cannot be applied
+Patient?organization:below=Organization/acme	400	4	Criterion 'organization:below' cannot be applied
+Patient?organization.name:below=Acme	400	4	Criterion 'organization.name:below' cannot be applied
+Patient?organization.name:exact=Acme	204	3	-
+Observation?value-quantity:exact=120	400	1	Criterion 'value-quantity:exact' cannot be applied
+Patient?_has:Observation:subject:code:exact=c	400	4	Criterion '_has:Observation:subject:code:exact' cannot be applied
+# a date has the shape of a date, and nothing behind it
+Patient?birthdate=1970-01-01-xyz	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=1970-01-01x	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=1970-1-1	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=ge%201970	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=197	400	4	Criterion 'birthdate' cannot be applied
+Patient?birthdate=ge1970-01-01T00:00:00Z	204	2	-
+# a blank nobody sees around what is not to be
+Patient?gender:not=%C2%A0	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:not=%E2%80%83male	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:not=male%E3%80%80	400	4	Criterion 'gender:not' cannot be applied
+# a character nobody sees in a value: refused whatever the modifier
+Patient?gender:not=%E2%80%8Bmale	400	4	Criterion 'gender:not' cannot be applied
+Patient?gender:not=ma%E2%80%8Dle	400	4	Criterion 'gender:not' cannot be applied
+Patient?family=On%E2%80%8Be	400	4	Criterion 'family' cannot be applied
+Patient?family:exact=%C2%ADOne	400	4	Criterion 'family:exact' cannot be applied
+Patient?family:contains=n%E2%81%A0e	400	4	Criterion 'family:contains' cannot be applied
+Patient?family=One,%E2%80%8FTwo	400	4	Criterion 'family' cannot be applied
+Patient?identifier=s|v%F3%A0%80%81	400	4	Criterion 'identifier' cannot be applied
+Patient?_id=p1%E2%80%8E	400	4	Criterion '_id' cannot be applied
+Patient?organization.name=Ac%EF%B8%8Fme	400	4	Criterion 'organization.name' cannot be applied
+Patient?organization=Organization/ac%CD%8Fme	400	4	Criterion 'organization' cannot be applied
+Patient?_has:Observation:subject:code=8480-6%E2%80%AE	400	4	Criterion '_has:Observation:subject:code' cannot be applied
+Patient?gender=male%C2%85	400	4	Criterion 'gender' cannot be applied
+Patient?family=%E3%85%A4One	400	4	Criterion 'family' cannot be applied
+Patient?family=One%EF%BE%A0	400	4	Criterion 'family' cannot be applied
+Patient?family=One%EF%BF%B9	400	4	Criterion 'family' cannot be applied
+Patient?family=%E1%9E%B4One	400	4	Criterion 'family' cannot be applied
+Patient?family=%E1%A0%8BOne	400	4	Criterion 'family' cannot be applied
+Patient?family=%E1%85%9FOne	400	4	Criterion 'family' cannot be applied
+Patient?family=%D8%9COne	400	4	Criterion 'family' cannot be applied
+Patient?family=%EF%BB%BFOne	400	4	Criterion 'family' cannot be applied
+Patient?family:not=%E2%81%A3One	400	4	Criterion 'family:not' cannot be applied
+# a number of more digits than a column keeps (with SQLite it is the shorter number there)
+Observation?value-quantity=120.0000000000000000000000000000000001	400	1	Criterion 'value-quantity' cannot be applied
+Observation?value-quantity=120.00000000000001	400	1	Criterion 'value-quantity' cannot be applied
+Observation?value-quantity=ge119.9999999999999999	400	1	Criterion 'value-quantity' cannot be applied
+Observation?value-quantity=100,120.0000000000000001	400	1	Criterion 'value-quantity' cannot be applied
+Observation?value-quantity:not=120.0000000000000001	400	1	Criterion 'value-quantity:not' cannot be applied
+Observation?code-value-quantity=c$120.0000000000000000000000000000000001	400	1	Criterion 'code-value-quantity' cannot be applied
+Observation?value-quantity=120.000000000000	204	0	-
+# a number that needs more places than a column keeps is 0 there, or without bound
+Observation?value-quantity=1e-30	400	1	Criterion 'value-quantity' cannot be applied
+Observation?value-quantity=0.0000000000000000000000000000001	400	1	Criterion 'value-quantity' cannot be applied
+Observation?value-quantity=lt1e-30	400	1	Criterion 'value-quantity' cannot be applied
+Observation?value-quantity=1e999	400	1	Criterion 'value-quantity' cannot be applied
+Observation?value-quantity=lt1e999	400	1	Criterion 'value-quantity' cannot be applied
+Observation?value-quantity=1e99999	400	1	Criterion 'value-quantity' cannot be applied
+Observation?code-value-quantity=c$0.0000000000000000000000000000001	400	1	Criterion 'code-value-quantity' cannot be applied
+# a letter and a combining mark look like the one letter and are not; a no-break space anywhere
+Patient?family=Mu%CC%88ller	400	4	Criterion 'family' cannot be applied
+Patient?family:not=Mu%CC%88ller	400	4	Criterion 'family:not' cannot be applied
+Patient?family:exact=O%CD%A0ne	400	4	Criterion 'family:exact' cannot be applied
+Patient?family=On%C2%A0e	400	4	Criterion 'family' cannot be applied
+Patient?family=On%E2%80%AFe	400	4	Criterion 'family' cannot be applied
+Patient?organization.name=Acme%CC%81	400	4	Criterion 'organization.name' cannot be applied
+# a delete by what nothing is: the value that is excluded is one nothing has
+Patient?gender:not=zz	400	4	Criterion 'gender:not' cannot be applied: nothing has the value it excludes
+Patient?family:not=Nobody	400	4	Criterion 'family:not' cannot be applied: nothing has the value it excludes
+Patient?organization.name:not=Nowhere	400	4	Criterion 'organization.name:not' cannot be applied: nothing has the value it excludes
+Patient?_has:Observation:subject:code:not=zz	400	4	Criterion '_has:Observation:subject:code:not' cannot be applied: nothing has the value it excludes
+Patient?birthdate:not=1900-01-01	400	4	Criterion 'birthdate:not' cannot be applied

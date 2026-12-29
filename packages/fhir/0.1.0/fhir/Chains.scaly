@@ -96,8 +96,13 @@ procedure joined_cell(mutable text: ref[Array[u8]], mutable cells: ref[Array[i64
 ; The reference of a node as a line of set, once, read by its LAST parts
 ; as the index reads it (Search.reference_cells): type/id -- the base of
 ; an absolute URL and a version behind /_history/ left out --, or, with
-; ids, the id alone. One without a slash is none.
-procedure reference_line_of(mutable set: ref[Array[u8]], reference: JsonValue, ids: bool)
+; ids, the id alone. One without a slash is none, and with ids one whose
+; id is empty or holds a comma (they are joined with commas: a,b would
+; name two). With `only`, a reference to another type than that is none
+; either, nor one that is not relative (another server's Patient/p4 says
+; nothing of this one's) -- and an id with a comma leaves the line ","
+; in the set: the caller refuses.
+procedure reference_line_of(mutable set: ref[Array[u8]], reference: JsonValue, ids: bool, only: Slice[u8])
 {
     if reference.is_text() = false
         return
@@ -115,6 +120,15 @@ procedure reference_line_of(mutable set: ref[Array[u8]], reference: JsonValue, i
     }
     let s slash_before(whole, end)
     var from: size_t 0
+    if only.length > 0
+    {
+        if s < 0
+            return
+        if whole.subslice((slash_before(whole, s as size_t) + 1) as size_t, s as size_t).equals(only) = false
+            return
+        if slash_before(whole, s as size_t) >= 0
+            return
+    }
     if s >= 0
     {
         if ids
@@ -125,6 +139,19 @@ procedure reference_line_of(mutable set: ref[Array[u8]], reference: JsonValue, i
     else if ids = false
         return
     let line whole.subslice(from, end)
+    ; an id is handed on whatever its form (an older server stored ids
+    ; no PUT takes today) -- but for an empty one, which names nothing,
+    ; and one with a comma, which the list joined with commas cannot
+    ; carry: strictly that is said (the line ","), not passed over
+    if ids and (line.length = 0 or has_byte(line, 44))
+    {
+        if only.length > 0 and line.length > 0 and has_line(set.as_slice(), ",") = false
+        {
+            set.add(44 as u8)
+            set.add(10 as u8)
+        }
+        return
+    }
     if has_line(set.as_slice(), line)
         return
     set.add(line)
@@ -133,14 +160,14 @@ procedure reference_line_of(mutable set: ref[Array[u8]], reference: JsonValue, i
 
 ; Every reference the path (a.b, from its part `at`) reaches below value,
 ; an array on the way taken item by item.
-procedure collect_references(value: JsonValue, path: Slice[u8], at: size_t, mutable set: ref[Array[u8]], ids: bool)
+procedure collect_references(value: JsonValue, path: Slice[u8], at: size_t, mutable set: ref[Array[u8]], ids: bool, only: Slice[u8])
 {
     if value.is_array()
     {
         var i: size_t 0
         while i < value.length()
         {
-            collect_references(value.item(i), path, at, set, ids)
+            collect_references(value.item(i), path, at, set, ids, only)
             i := i + 1
         }
         return
@@ -148,38 +175,71 @@ procedure collect_references(value: JsonValue, path: Slice[u8], at: size_t, muta
     if value.is_null()
         return
     if entry(path, 46, at).length > 0
-        return collect_references(value.get(entry(path, 46, at)), path, at + 1, set, ids)
-    reference_line_of(set, value.get("reference"), ids)
+        return collect_references(value.get(entry(path, 46, at)), path, at + 1, set, ids, only)
+    reference_line_of(set, value.get("reference"), ids, only)
 }
 
 ; Search a type for everything the pairs match (upstream asks for ten
 ; thousand). A type the server does not store has nothing. STORED, FAILED
-; when the database does not answer, BROKEN for a search upstream fails on.
-procedure search_all(type: Slice[u8], text: Slice[u8], cells: Slice[i64], mutable found: ref[Array[u8]], mutable rows: ref[Array[i64]]) returns int mutable pg_pool, sqlite_thread, tds_pool
-{
-    var problem Array[u8]()
-    let status search_all_saying(type, text, cells, found, rows, &problem)
-    if status = REFUSED
-        return BROKEN
-    status
-}
-
-; search_all, and REFUSED with `problem` saying why for a search the type
-; refuses (upstream's ArgumentException).
-procedure search_all_saying(type: Slice[u8], text: Slice[u8], cells: Slice[i64], mutable found: ref[Array[u8]], mutable rows: ref[Array[i64]], mutable problem: ref[Array[u8]]) returns int mutable pg_pool, sqlite_thread, tds_pool
+; when the database does not answer, BROKEN for a search upstream fails on,
+; and REFUSED with `problem` saying why for a search the type refuses
+; (upstream's ArgumentException). Inside the transaction `scope`
+; when there is one; `strict`: the pairs are criteria of a conditional
+; interaction, each of which must narrow the search. `whole`: the caller
+; decides on the list and must have all of it -- where more match than
+; are asked for, REFUSED, and `problem` says so (a conditional
+; interaction never acts on a list that was cut).
+procedure search_all_saying(scope: u64, strict: bool, whole: bool, type: Slice[u8], text: Slice[u8], cells: Slice[i64], mutable found: ref[Array[u8]], mutable rows: ref[Array[i64]], mutable problem: ref[Array[u8]]) returns int mutable pg_pool, sqlite_thread, tds_pool
 {
     if known_type(type) = false
         return STORED
-    let result resource_search(0, type, text, cells, 10000, 0, found, rows, problem)
+    if strict and criteria_narrow(type, text, cells, problem) = false
+        return REFUSED
+    let result resource_search(scope, type, text, cells, 10000, 0, found, rows, problem)
+    if whole and result.status = STORED and result.version_id > 10000
+    {
+        problem.length := 0
+        put_bytes(problem, "more than 10000 resources match it")
+        return REFUSED
+    }
     if result.status = STORED or result.status = FAILED or result.status = REFUSED
         return result.status
     BROKEN
+}
+
+; Does `problem` end with the words of a list that would have been cut?
+function many_matched(problem: Slice[u8]) returns bool
+    problem.length >= 34 and problem.slice_from(problem.length - 34).equals("more than 10000 resources match it")
+
+; REFUSED, and `problem` names the criterion `key` as it came and says
+; that more match it than a conditional interaction may decide on.
+procedure refuse_many(key: Slice[u8], mutable problem: ref[Array[u8]]) returns int
+{
+    problem.length := 0
+    refuse_criterion(key, problem)
+    put_bytes(problem, ": ")
+    put_bytes(problem, "more than 10000 resources match it")
+    REFUSED
 }
 
 ; Does `problem` say that the type has no such parameter (the search
 ; builder's words; upstream's UnknownSearchParameterException)?
 function unknown_parameter(problem: Slice[u8]) returns bool
     problem.length >= 26 and problem.slice_to(26).equals("Unknown search parameter: ")
+
+; Is `problem` the refusal of a criterion (refuse_criterion's words)?
+function criterion_refused(problem: Slice[u8]) returns bool
+    problem.length >= 11 and problem.slice_to(11).equals("Criterion '")
+
+; REFUSED, and `problem` names the criterion `key` as it came: what a
+; search behind a chain refused in the name of the parameter it was
+; handed is refused in the name of the whole chain.
+procedure refuse_chain(key: Slice[u8], mutable problem: ref[Array[u8]]) returns int
+{
+    problem.length := 0
+    refuse_criterion(key, problem)
+    REFUSED
+}
 
 ; Is key a chained parameter?
 function chained(key: Slice[u8]) returns bool
@@ -212,7 +272,7 @@ function chain_base(key: Slice[u8]) returns Slice[u8]
 ; search_all_saying answered (REFUSED with `problem`). A chain without a
 ; type passes over the target types that have no such parameter; when none
 ; has it, the chain is refused.
-procedure resolve_chains(type: Slice[u8], text: Slice[u8], cells: Slice[i64], mutable out_text: ref[Array[u8]], mutable out_cells: ref[Array[i64]], mutable problem: ref[Array[u8]]) returns int mutable pg_pool, sqlite_thread, tds_pool
+procedure resolve_chains(scope: u64, strict: bool, type: Slice[u8], text: Slice[u8], cells: Slice[i64], mutable out_text: ref[Array[u8]], mutable out_cells: ref[Array[i64]], mutable problem: ref[Array[u8]]) returns int mutable pg_pool, sqlite_thread, tds_pool
 {
     var i: size_t 0
     while i < pair_count(cells)
@@ -266,6 +326,10 @@ procedure resolve_chains(type: Slice[u8], text: Slice[u8], cells: Slice[i64], mu
                 targets := reference_line(type, base)
                 skip := 2
             }
+            ; strictly, a chain leads somewhere: through a reference
+            ; parameter of the type, to a type the server stores
+            if strict and (entry(targets, 32, skip).length = 0 or (skip = 0 and (known_type(targets) = false or reference_line(type, base).length = 0)))
+                return refuse_chain(key, problem)
             var references Array[u8]()
             var unknown Array[u8]()
             var searched false
@@ -283,9 +347,11 @@ procedure resolve_chains(type: Slice[u8], text: Slice[u8], cells: Slice[i64], mu
                 var target_problem Array[u8]()
                 var found Array[u8]()
                 var rows Array[i64]()
-                var status resolve_chains(target, one_text.as_slice(), one_cells.as_slice(), &resolved_text, &resolved_cells, &target_problem)
+                var status resolve_chains(scope, strict, target, one_text.as_slice(), one_cells.as_slice(), &resolved_text, &resolved_cells, &target_problem)
+                ; (strictly judged is the parameter the request wrote; what
+                ; a chain behind it resolved to was judged where it was read)
                 if status = STORED
-                    status := search_all_saying(target, resolved_text.as_slice(), resolved_cells.as_slice(), &found, &rows, &target_problem)
+                    status := search_all_saying(scope, strict and chained(remaining) = false, strict, target, resolved_text.as_slice(), resolved_cells.as_slice(), &found, &rows, &target_problem)
                 if status = REFUSED and skip > 0 and unknown_parameter(target_problem.as_slice())
                 {
                     ; a target type without the parameter has nothing that could match
@@ -295,6 +361,10 @@ procedure resolve_chains(type: Slice[u8], text: Slice[u8], cells: Slice[i64], mu
                 }
                 if status <> STORED
                 {
+                    if status = REFUSED and many_matched(target_problem.as_slice())
+                        return refuse_many(key, problem)
+                    if status = REFUSED and criterion_refused(target_problem.as_slice())
+                        return refuse_chain(key, problem)
                     put_bytes(problem, target_problem.as_slice())
                     return status
                 }
@@ -302,6 +372,16 @@ procedure resolve_chains(type: Slice[u8], text: Slice[u8], cells: Slice[i64], mu
                 var r: size_t 0
                 while r * 4 < rows.length
                 {
+                    ; (a resource whose id holds a comma -- an older
+                    ; server stored such -- cannot be handed on in a list
+                    ; joined with commas: left out, strictly refused)
+                    if has_byte(found.as_slice().subslice(rows[r * 4] as size_t, (rows[r * 4] + rows[r * 4 + 1]) as size_t), 44)
+                    {
+                        if strict
+                            return refuse_chain(key, problem)
+                        r := r + 1
+                        continue
+                    }
                     references.add(target)
                     references.add(47 as u8)
                     references.add(found.as_slice().subslice(rows[r * 4] as size_t, (rows[r * 4] + rows[r * 4 + 1]) as size_t))
@@ -327,8 +407,11 @@ procedure resolve_chains(type: Slice[u8], text: Slice[u8], cells: Slice[i64], mu
         }
         else
         {
+            ; nothing matches: an _id without a value, which the search
+            ; reads as a condition nothing meets -- never an id, for an id
+            ; is one a resource could have
             cell(out_text, out_cells, "_id")
-            cell(out_text, out_cells, "__no_match__")
+            cell(out_text, out_cells, "")
         }
     }
     STORED
@@ -338,10 +421,24 @@ procedure resolve_chains(type: Slice[u8], text: Slice[u8], cells: Slice[i64], mu
 ; pairs in text and cells: when there are any, the _id of the pairs is the
 ; ids the chains leave -- or one nothing has. STORED, or what
 ; search_all_saying answered (REFUSED with `problem`).
-procedure resolve_reverse_chains(asked_text: Slice[u8], asked_cells: Slice[i64], text: Slice[u8], cells: Slice[i64], mutable out_text: ref[Array[u8]], mutable out_cells: ref[Array[i64]], mutable problem: ref[Array[u8]]) returns int mutable pg_pool, sqlite_thread, tds_pool
+;
+; A search passes over a reverse chain it cannot read -- one that lacks a
+; part, names a type the server does not store or a reference parameter
+; the type does not have --, and the ids the chains leave stand in place
+; of an _id of the request's own. Read strictly (the criteria of a
+; conditional interaction) each of these is refused, as is a parameter
+; behind the chain that is itself a chain or a composite, and an _id of
+; the request's own stays a criterion beside the chains'. And strictly a
+; reference counts only when it names the type that is searched (`type`):
+; a search takes the id of a reference to any type -- an Observation about
+; Group/p1 speaks for Patient/p1 there.
+procedure resolve_reverse_chains(scope: u64, strict: bool, type: Slice[u8], asked_text: Slice[u8], asked_cells: Slice[i64], text: Slice[u8], cells: Slice[i64], mutable out_text: ref[Array[u8]], mutable out_cells: ref[Array[i64]], mutable problem: ref[Array[u8]]) returns int mutable pg_pool, sqlite_thread, tds_pool
 {
     var ids Array[u8]()
     var any false
+    var only: Slice[u8] ""
+    if strict
+        only := type
     var i: size_t 0
     while i < pair_count(asked_cells)
     {
@@ -354,30 +451,61 @@ procedure resolve_reverse_chains(asked_text: Slice[u8], asked_cells: Slice[i64],
         let target entry(key, 58, 1)
         let reference entry(key, 58, 2)
         if target.length = 0 or reference.length = 0 or key.length <= 7 + target.length + reference.length
+        {
+            if strict
+            {
+                refuse_criterion(key, problem)
+                return REFUSED
+            }
             continue
+        }
         let parameter key.slice_from(7 + target.length + reference.length)
+        if strict and (known_type(target) = false or left_to_handler(parameter))
+        {
+            refuse_criterion(key, problem)
+            return REFUSED
+        }
+        var target_problem Array[u8]()
         var one_text Array[u8]()
         var one_cells Array[i64]()
         cell(&one_text, &one_cells, parameter)
         cell(&one_text, &one_cells, value)
         var found Array[u8]()
         var rows Array[i64]()
-        let status search_all_saying(target, one_text.as_slice(), one_cells.as_slice(), &found, &rows, problem)
+        let status search_all_saying(scope, strict, strict, target, one_text.as_slice(), one_cells.as_slice(), &found, &rows, &target_problem)
         if status <> STORED
+        {
+            if status = REFUSED and many_matched(target_problem.as_slice())
+                return refuse_many(key, problem)
+            if status = REFUSED and criterion_refused(target_problem.as_slice())
+                return refuse_chain(key, problem)
+            put_bytes(problem, target_problem.as_slice())
             return status
+        }
         let line reference_line(target, reference)
         ; a reference parameter the type does not have says nothing
         if line.length = 0 or entry(line, 32, 1).equals("-")
+        {
+            if strict
+            {
+                refuse_criterion(key, problem)
+                return REFUSED
+            }
             continue
+        }
         var referenced Array[u8]()
         var r: size_t 0
         while r * 4 < rows.length
         {
             let parsed JsonValue.parse(found.as_slice().subslice(rows[r * 4 + 2] as size_t, (rows[r * 4 + 2] + rows[r * 4 + 3]) as size_t))
             if parsed.ok()
-                collect_references(parsed.value, entry(line, 32, 1), 0, &referenced, true)
+                collect_references(parsed.value, entry(line, 32, 1), 0, &referenced, true, only)
             r := r + 1
         }
+        ; (an id the list cannot carry: a conditional interaction does not
+        ; act on the rest)
+        if has_line(referenced.as_slice(), ",")
+            return refuse_chain(key, problem)
         if any = false
             ids.add(referenced.as_slice())
         else
@@ -387,7 +515,15 @@ procedure resolve_reverse_chains(asked_text: Slice[u8], asked_cells: Slice[i64],
     var p: size_t 0
     while p < pair_count(cells)
     {
-        if any = false or pair_key(text, cells, p).equals("_id") = false
+        let own pair_key(text, cells, p)
+        ; (strictly the reverse chains are spent here: the search is
+        ; handed criteria alone)
+        if strict and own.length >= 5 and own.slice_to(5).equals("_has:")
+        {
+            p := p + 1
+            continue
+        }
+        if any = false or strict or own.equals("_id") = false
         {
             cell(out_text, out_cells, pair_key(text, cells, p))
             cell(out_text, out_cells, pair_value(text, cells, p))
@@ -400,7 +536,7 @@ procedure resolve_reverse_chains(asked_text: Slice[u8], asked_cells: Slice[i64],
     if ids.length > 0
         joined_cell(out_text, out_cells, ids.as_slice())
     else
-        cell(out_text, out_cells, "__no_match__")
+        cell(out_text, out_cells, "")
     STORED
 }
 
@@ -415,7 +551,7 @@ procedure include_targets(contents: Slice[u8], content_cells: Slice[i64], path: 
     {
         let parsed JsonValue.parse(contents.subslice(content_cells[r * 4 + 2] as size_t, (content_cells[r * 4 + 2] + content_cells[r * 4 + 3]) as size_t))
         if parsed.ok()
-            collect_references(parsed.value, path, 0, &references, false)
+            collect_references(parsed.value, path, 0, &references, false, "")
         r := r + 1
     }
     var at: size_t 0
@@ -458,7 +594,7 @@ procedure include_targets(contents: Slice[u8], content_cells: Slice[i64], path: 
 
 ; Add the resources of `searching` that refer through `parameter` to the
 ; references in `targets` (type/id, commas between), each once.
-procedure include_referrers(searching: Slice[u8], parameter: Slice[u8], targets: Slice[u8], mutable seen: ref[Array[u8]], mutable included: ref[Array[u8]], mutable included_cells: ref[Array[i64]]) returns int mutable pg_pool, sqlite_thread, tds_pool
+procedure include_referrers(searching: Slice[u8], parameter: Slice[u8], targets: Slice[u8], mutable seen: ref[Array[u8]], mutable included: ref[Array[u8]], mutable included_cells: ref[Array[i64]], mutable problem: ref[Array[u8]]) returns int mutable pg_pool, sqlite_thread, tds_pool
 {
     var one_text Array[u8]()
     var one_cells Array[i64]()
@@ -466,7 +602,7 @@ procedure include_referrers(searching: Slice[u8], parameter: Slice[u8], targets:
     cell(&one_text, &one_cells, targets)
     var found Array[u8]()
     var rows Array[i64]()
-    let status search_all(searching, one_text.as_slice(), one_cells.as_slice(), &found, &rows)
+    let status search_all_saying(0, false, false, searching, one_text.as_slice(), one_cells.as_slice(), &found, &rows, problem)
     if status <> STORED
         return status
     var r: size_t 0
@@ -494,8 +630,9 @@ procedure include_referrers(searching: Slice[u8], parameter: Slice[u8], targets:
 
 ; What _include, _include:iterate, _revinclude and _revinclude:iterate of
 ; the request (its pairs) add to the resources found (cells of four: id,
-; content): into included, cells of four (type/id, content).
-procedure resolve_includes(type: Slice[u8], text: Slice[u8], cells: Slice[i64], found: Slice[u8], rows: Slice[i64], mutable included: ref[Array[u8]], mutable included_cells: ref[Array[i64]]) returns int mutable pg_pool, sqlite_thread, tds_pool
+; content): into included, cells of four (type/id, content). REFUSED with
+; `problem` for a parameter the type that is to refer has none of.
+procedure resolve_includes(type: Slice[u8], text: Slice[u8], cells: Slice[i64], found: Slice[u8], rows: Slice[i64], mutable included: ref[Array[u8]], mutable included_cells: ref[Array[i64]], mutable problem: ref[Array[u8]]) returns int mutable pg_pool, sqlite_thread, tds_pool
 {
     var seen Array[u8]()
     var p: size_t 0
@@ -581,7 +718,7 @@ procedure resolve_includes(type: Slice[u8], text: Slice[u8], cells: Slice[i64], 
                 k := k + 1
                 if entry(include, 58, 1).length = 0
                     continue
-                let status include_referrers(entry(include, 58, 0), entry(include, 58, 1), targets.as_slice(), &seen, included, included_cells)
+                let status include_referrers(entry(include, 58, 0), entry(include, 58, 1), targets.as_slice(), &seen, included, included_cells, problem)
                 if status <> STORED
                     return status
             }
@@ -619,7 +756,7 @@ procedure resolve_includes(type: Slice[u8], text: Slice[u8], cells: Slice[i64], 
                 }
                 if of_source.length = 0
                     continue
-                let status include_referrers(entry(include, 58, 0), entry(include, 58, 1), of_source.as_slice(), &seen, included, included_cells)
+                let status include_referrers(entry(include, 58, 0), entry(include, 58, 1), of_source.as_slice(), &seen, included, included_cells, problem)
                 if status <> STORED
                     return status
             }
@@ -627,4 +764,231 @@ procedure resolve_includes(type: Slice[u8], text: Slice[u8], cells: Slice[i64], 
         p := p + 1
     }
     STORED
+}
+
+; Is there a pair named key?
+function has_pair(text: Slice[u8], cells: Slice[i64], key: Slice[u8]) returns bool
+{
+    var i: size_t 0
+    while i < pair_count(cells)
+    {
+        if pair_key(text, cells, i).equals(key)
+            return true
+        i := i + 1
+    }
+    false
+}
+
+; What a search of a type finds: the pairs' chains resolved, forward and
+; reverse, and its composites filtered -- the code parts are searched for,
+; the answer is filtered here and the page taken from what is left. At
+; most `count` of the matches from `offset` on are appended to found, with
+; a cell each in rows (id, content); the answer's version_id is the number
+; of all that match. REFUSED with `problem`, BROKEN and FAILED as
+; resource_search answers them.
+;
+; EVERY interaction that searches asks here -- the search itself, the
+; conditional create, update and delete, an entry of a Bundle --, so that
+; a conditional interaction finds what the search of the same criteria
+; finds and nothing else. `strict` is for the criteria of a conditional
+; interaction: what a search would pass over is refused -- a composite
+; that lacks a part first, then what the chains refuse, then the first of
+; the criteria left that would not narrow the search (criteria_narrow).
+procedure search_matches(scope: u64, type: Slice[u8], text: Slice[u8], cells: Slice[i64], count: i64, offset: i64, strict: bool, mutable found: ref[Array[u8]], mutable rows: ref[Array[i64]], mutable problem: ref[Array[u8]]) returns StoreResult mutable pg_pool, sqlite_thread, tds_pool
+{
+    if strict
+    {
+        ; a composite needs both its parts, and the code it is searched
+        ; by stands in place of a criterion of that name
+        var i: size_t 0
+        while i < pair_count(cells)
+        {
+            let key pair_key(text, cells, i)
+            let value pair_value(text, cells, i)
+            i := i + 1
+            if composite(key)
+            {
+                if dollar(value) = 0 or dollar(value) + 1 >= value.length
+                {
+                    refuse_criterion(key, problem)
+                    return StoreResult(REFUSED, 0, 0)
+                }
+                if has_pair(text, cells, code_parameter(key))
+                {
+                    refuse_criterion(code_parameter(key), problem)
+                    return StoreResult(REFUSED, 0, 0)
+                }
+                ; each half is read as ONE value, as the filter reads it:
+                ; the code as a token of the parameter it is searched by,
+                ; the other as a quantity (a plain decimal, a prefix the
+                ; filter compares by) or as a token. What a criterion of
+                ; that parameter would be refused for, the composite is
+                ; refused for, in its own name.
+                let code value.slice_to(dollar(value))
+                let wanted value.slice_from(dollar(value) + 1)
+                var half_text Array[u8]()
+                var half_cells Array[i64]()
+                cell(&half_text, &half_cells, code_parameter(key))
+                cell(&half_text, &half_cells, code)
+                var concept false
+                if key.slice_from(key.length - 7).equals("concept")
+                {
+                    concept := true
+                    if key.equals("code-value-concept")
+                        cell(&half_text, &half_cells, "value-concept")
+                    else
+                        cell(&half_text, &half_cells, "component-value-concept")
+                    cell(&half_text, &half_cells, wanted)
+                }
+                var said Array[u8]()
+                var taken has_byte(value, 44) = false and (concept or composite_quantity(wanted))
+                if taken and criteria_narrow(type, half_text.as_slice(), half_cells.as_slice(), &said) = false
+                {
+                    ; (a type that has no such parameter says so itself)
+                    if criterion_refused(said.as_slice()) = false and said.length > 0
+                    {
+                        problem.add(said.as_slice())
+                        return StoreResult(REFUSED, 0, 0)
+                    }
+                    taken := false
+                }
+                if taken = false
+                {
+                    refuse_criterion(key, problem)
+                    return StoreResult(REFUSED, 0, 0)
+                }
+            }
+        }
+    }
+    ; the chains, forward and reverse, become plain parameters
+    var chained_text Array[u8]()
+    var chained_cells Array[i64]()
+    let chains resolve_chains(scope, strict, type, text, cells, &chained_text, &chained_cells, problem)
+    if chains <> STORED
+        return StoreResult(chains, 0, 0)
+    var plain_text Array[u8]()
+    var plain_cells Array[i64]()
+    let reverse resolve_reverse_chains(scope, strict, type, text, cells, chained_text.as_slice(), chained_cells.as_slice(), &plain_text, &plain_cells, problem)
+    if reverse <> STORED
+        return StoreResult(reverse, 0, 0)
+    if strict
+    {
+        ; the criteria left: the request's own pairs that are no chain,
+        ; no reverse chain and no composite. What these were resolved to
+        ; is not judged again.
+        var own_text Array[u8]()
+        var own_cells Array[i64]()
+        var o: size_t 0
+        while o < pair_count(cells)
+        {
+            let key pair_key(text, cells, o)
+            if chained(key) = false and composite(key) = false and (key.length >= 5 and key.slice_to(5).equals("_has:")) = false
+            {
+                cell(&own_text, &own_cells, key)
+                cell(&own_text, &own_cells, pair_value(text, cells, o))
+            }
+            o := o + 1
+        }
+        if criteria_narrow(type, own_text.as_slice(), own_cells.as_slice(), problem) = false
+            return StoreResult(REFUSED, 0, 0)
+    }
+    if has_composites(text, cells) = false
+        return resource_search(scope, type, plain_text.as_slice(), plain_cells.as_slice(), count, offset, found, rows, problem)
+
+    var code_text Array[u8]()
+    var code_cells Array[i64]()
+    composite_pairs(text, cells, plain_text.as_slice(), plain_cells.as_slice(), &code_text, &code_cells)
+    var all Array[u8]()
+    var all_rows Array[i64]()
+    let result resource_search(scope, type, code_text.as_slice(), code_cells.as_slice(), 10000, 0, &all, &all_rows, problem)
+    if result.status <> STORED
+        return result
+    ; the composites are judged over the resources their codes find: a
+    ; conditional interaction does not decide on a list of them that was cut
+    if strict and result.version_id > 10000
+    {
+        var c: size_t 0
+        while c < pair_count(cells) and composite(pair_key(text, cells, c)) = false
+            c := c + 1
+        refuse_many(pair_key(text, cells, c), problem)
+        return StoreResult(REFUSED, 0, 0)
+    }
+    var matching: i64 0
+    var r: size_t 0
+    while r * 4 < all_rows.length
+    {
+        let content all.as_slice().subslice(all_rows[r * 4 + 2] as size_t, (all_rows[r * 4 + 2] + all_rows[r * 4 + 3]) as size_t)
+        if matches_composites(content, text, cells)
+        {
+            if matching >= offset and matching - offset < count
+            {
+                cell(found, rows, all.as_slice().subslice(all_rows[r * 4] as size_t, (all_rows[r * 4] + all_rows[r * 4 + 1]) as size_t))
+                cell(found, rows, content)
+            }
+            matching := matching + 1
+        }
+        r := r + 1
+    }
+    StoreResult(STORED, matching, 0)
+}
+
+; What the criteria of a conditional interaction find: the pairs without
+; the result parameters, searched strictly (search_matches), at most
+; `count` of the matches. With no criterion among the pairs the
+; interaction is refused -- it would stand for every resource of the
+; type --: REFUSED, and `problem` says "<what> requires search parameters".
+procedure conditional_matches(scope: u64, type: Slice[u8], text: Slice[u8], cells: Slice[i64], count: i64, what: Slice[u8], mutable found: ref[Array[u8]], mutable rows: ref[Array[i64]], mutable problem: ref[Array[u8]]) returns StoreResult mutable pg_pool, sqlite_thread, tds_pool
+{
+    var criteria Array[u8]()
+    var criteria_cells Array[i64]()
+    var i: size_t 0
+    while i < pair_count(cells)
+    {
+        if result_parameter(pair_key(text, cells, i)) = false
+        {
+            cell(&criteria, &criteria_cells, pair_key(text, cells, i))
+            cell(&criteria, &criteria_cells, pair_value(text, cells, i))
+        }
+        i := i + 1
+    }
+    if criteria_cells.length = 0
+    {
+        put_bytes(problem, what)
+        put_bytes(problem, " requires search parameters")
+        return StoreResult(REFUSED, 0, 0)
+    }
+    let matches search_matches(scope, type, criteria.as_slice(), criteria_cells.as_slice(), count, 0, true, found, rows, problem)
+    if matches.status <> STORED or what.equals("Conditional delete") = false
+        return matches
+    ; a delete by what something is NOT: where nothing has the value that
+    ; is excluded, the criterion is true of everything -- and a value that
+    ; only looks like a stored one excludes nothing. Each such criterion
+    ; is asked once without its :not
+    var n: size_t 0
+    while n < pair_count(criteria_cells.as_slice())
+    {
+        let key pair_key(criteria.as_slice(), criteria_cells.as_slice(), n)
+        let value pair_value(criteria.as_slice(), criteria_cells.as_slice(), n)
+        n := n + 1
+        if key.length < 5 or key.slice_from(key.length - 4).equals(":not") = false
+            continue
+        var one_text Array[u8]()
+        var one_cells Array[i64]()
+        cell(&one_text, &one_cells, key.slice_to(key.length - 4))
+        cell(&one_text, &one_cells, value)
+        var had Array[u8]()
+        var had_rows Array[i64]()
+        var had_problem Array[u8]()
+        let having search_matches(scope, type, one_text.as_slice(), one_cells.as_slice(), 0, 0, false, &had, &had_rows, &had_problem)
+        if having.status = STORED and having.version_id > 0
+            continue
+        found.length := 0
+        rows.length := 0
+        problem.length := 0
+        refuse_criterion(key, problem)
+        if having.status = STORED
+            put_bytes(problem, ": nothing has the value it excludes")
+        return StoreResult(REFUSED, 0, 0)
+    }
+    matches
 }

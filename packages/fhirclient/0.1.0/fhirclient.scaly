@@ -4,8 +4,11 @@
 ; resource type is here; the search parameters of a model's resources are
 ; written by the generator (codegen/client.scm) as a package of their own.
 ;
-; NOT in it: TLS, authentication, a retry of a request that failed, more
-; than one connection.
+; A request without an answer is reported, not repeated -- but for the cases
+; in which it cannot have been carried out or a second time changes nothing
+; (Client.scaly has them): a create is never sent twice.
+;
+; NOT in it: TLS, authentication, more than one connection.
 
 package scaly 0.2.0
 package json 0.2.0

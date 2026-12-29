@@ -1,0 +1,5 @@
+{"resourceType":"Observation","id":"o6","status":"final",
+ "code":{"coding":[{"system":"urn:example:codes","code":"checkup"}]},
+ "subject":{"reference":"Patient/p1"},
+ "hasMember":[{"reference":"Observation/o1"},{"reference":"Observation/o3"}],
+ "valueCanonical":"http://example.org/fhir/ValueSet/checkups/yearly"}

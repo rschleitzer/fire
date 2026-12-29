@@ -1,0 +1,1180 @@
+<chapter xml:id="user-search">
+  <title>Suchen</title>
+  <para>Eine Suche fragt nach den Ressourcen eines Typs, die bestimmte
+    Bedingungen erfüllen, und wird mit einem Bundle beantwortet. Dieses
+    Kapitel beschreibt, was dieser Server von der Suche in FHIR beherrscht:
+    welche Parameter ein Typ hat, worauf ein Wert bei jedem Parametertyp
+    passt, welche Modifikatoren und Präfixe angenommen werden, Ketten und
+    umgekehrte Ketten, was sich mitliefern, sortieren und seitenweise
+    abrufen lässt und was abgelehnt wird. Es sagt auch, wo der Server eine
+    Anfrage annimmt und stillschweigend weniger leistet, als verlangt war,
+    denn einer Antwort mit Status 200 ist das nicht anzusehen.</para>
+  <para>Jede Suche, die in diesem Kapitel gezeigt wird, wurde ausgeführt.
+    Die Suchen stehen im Skript
+    <filename>book/examples/user-search/searches.sh</filename>, die
+    Antworten daneben in
+    <filename>book/examples/user-search/searches.out</filename>, und
+    <filename>book/examples/run.sh</filename> führt sie noch einmal aus. Wie
+    aus einer Suche SQL wird, ist das Thema von
+    <xref linkend="dev-search"/>.</para>
+
+  <section xml:id="user-search-asking">
+    <title>Eine Suche und ihre Antwort</title>
+    <para><indexterm significance="preferred"><primary>Suche</primary></indexterm><indexterm significance="preferred"><primary>Searchset</primary></indexterm><indexterm><primary>Bundle</primary><secondary>einer Suche</secondary></indexterm>Eine
+      Suche ist ein <literal>GET</literal> auf einen Ressourcentyp, mit den
+      Bedingungen im Query-String. Im Folgenden steht
+      <literal>$BASE</literal> für die Basisadresse des Servers, zum
+      Beispiel <uri>http://localhost:5080/fire</uri>.</para>
+    <programlisting language="sh">curl -s "$BASE/Patient?gender=female&amp;_count=1"</programlisting>
+    <para>Die Antwort ist eine einzige Zeile JSON; hier ist sie, wie alles
+      JSON in diesem Kapitel, an ihren Membern umbrochen:</para>
+    <screen>{"resourceType":"Bundle","type":"searchset",
+"link":[{"relation":"self",
+"url":"http://localhost:&lt;port&gt;/fire/Patient?gender=female\u0026_count=1"},
+{"relation":"next",
+"url":"http://localhost:&lt;port&gt;/fire/Patient?gender=female\u0026_count=1\u0026_offset=1"}],
+"total":2,
+"entry":[
+{"fullUrl":"http://localhost:&lt;port&gt;/fire/Patient/p4",
+"resource":{"resourceType":"Patient","id":"p4",
+"name":[{"family":"\u00D6zdemir","given":["Ava"]}],
+"gender":"female","birthDate":"1990-11-20","deceasedBoolean":true,
+"meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}},
+"search":{"mode":"match"}}]}</screen>
+    <para>(<literal>&lt;port&gt;</literal> und <literal>&lt;time&gt;</literal>
+      stehen für das, was von Lauf zu Lauf verschieden ist.) Das Bundle
+      enthält die Links zu dieser Seite und ihren Nachbarn
+      (<xref linkend="user-search-paging"/>), in <literal>total</literal>
+      die Gesamtzahl aller Treffer, gleich, auf welcher Seite sie stehen, und
+      für jede Ressource der Seite einen Eintrag mit ihrer Adresse und einem
+      <literal>search.mode</literal>: <literal>match</literal> oder, bei
+      einer Ressource, die nur da ist, weil eine andere auf sie verweist,
+      <literal>include</literal> (<xref linkend="user-search-include"/>).
+      Das JSON schreibt ein Et-Zeichen als <literal>\u0026</literal> und
+      einen Buchstaben außerhalb von ASCII mit seiner Nummer; wer das JSON
+      mit einem Parser liest, bekommt die Zeichen zurück. Um die Antwort als
+      XML oder als HTML-Seite zu erhalten, senden Sie eine Kopfzeile
+      <literal>Accept</literal> oder den Parameter
+      <literal>_format</literal> (<xref linkend="user-overview"/>). Der
+      Parameter sagt, wie die Antwort geschrieben wird, und ist
+      keine Bedingung. Auch
+      <literal>_pretty</literal> wird angenommen, ändert aber nichts: Das
+      JSON bleibt eine einzige Zeile.</para>
+    <para>Auch wenn nichts gefunden wird, ist die Antwort ein Bundle mit
+      Status 200:</para>
+    <screen>{"resourceType":"Bundle","type":"searchset",
+"link":[{"relation":"self",
+"url":"http://localhost:&lt;port&gt;/fire/Patient?name=nobody"}],
+"total":0,
+"entry":[
+]}</screen>
+    <para><indexterm><primary>OperationOutcome</primary><secondary>einer abgelehnten Suche</secondary></indexterm>Eine
+      Suche, die der Server ablehnt, wird mit Status 400 und einem
+      OperationOutcome beantwortet, das den Grund nennt:</para>
+    <programlisting language="sh">curl -s -i "$BASE/Patient?nonsense=1"</programlisting>
+    <screen>HTTP/1.1 400 Bad Request
+Date: &lt;time&gt;
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 134
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Unknown search parameter: nonsense"}]}</screen>
+    <para>Eine Suche gilt immer einem einzigen Typ. Eine Suche über alle
+      Typen gibt es nicht: <literal>GET /fire?_id=p1</literal> wird mit
+      Status 405 beantwortet, <literal>POST /fire/_search</literal> mit 404.
+      Eine gelöschte Ressource wird nicht gefunden.</para>
+
+    <section xml:id="user-search-example">
+      <title>Die Ressourcen der Beispiele</title>
+      <para><indexterm><primary><filename>book/examples/user-search/searches.sh</filename></primary></indexterm>Das
+        Skript startet einen Server mit einer leeren Datenbank und speichert
+        die vierzehn Ressourcen aus
+        <filename>book/examples/user-search/data/</filename>. Jede liegt in
+        einer eigenen Datei, die nach Typ und ID benannt ist:</para>
+      <programlisting language="sh">for file in "$EXAMPLES"/user-search/data/*.json; do
+    name=$(basename "$file" .json)
+    fire_curl -o /dev/null -w "PUT ${name%%.*}/${name#*.} %{http_code}\n" -X PUT \
+        -H 'Content-Type: application/fhir+json' --data-binary "@$file" \
+        "$BASE/${name%%.*}/${name#*.}"
+done</programlisting>
+      <para>Zusammen sind sie eine kleine Praxis:</para>
+      <itemizedlist>
+        <listitem>
+          <para>zwei Practitioner: <literal>gp1</literal>, Dr. Anna Schmidt,
+            und <literal>gp2</literal>, Bo Johnson;</para>
+        </listitem>
+        <listitem>
+          <para>vier Patienten: <literal>p1</literal>, Emma Louise Brown,
+            geboren 1990-04-05, in Berlin, bei <literal>gp1</literal>;
+            <literal>p2</literal>, Liam Brownlow, geboren 1985-12-31, bei
+            <literal>gp1</literal> und mit einem Link auf
+            <literal>p1</literal>; <literal>p3</literal>, Noah Taylor,
+            Geburtsname Brown, geboren <literal>2001-07</literal>, nicht
+            aktiv, bei <literal>gp2</literal>; <literal>p4</literal>, Ava
+            Özdemir, geboren 1990-11-20, verstorben, ohne Practitioner, ohne
+            Identifier und ohne <literal>active</literal>;</para>
+        </listitem>
+        <listitem>
+          <para>zwei Encounter: <literal>e1</literal> von
+            <literal>p1</literal> bei <literal>gp1</literal>, abgeschlossen,
+            am 2026-03-04 von 9 bis 10 Uhr; <literal>e2</literal> von
+            <literal>p2</literal> bei <literal>gp2</literal>, seit
+            2026-03-05 im Gange, ohne Ende;</para>
+        </listitem>
+        <listitem>
+          <para>sechs Observations: <literal>o1</literal> und
+            <literal>o2</literal>, Herzfrequenzen (LOINC 8867-4) von 72 und
+            95,5 pro Minute bei <literal>p1</literal> und
+            <literal>p2</literal>; <literal>o3</literal>, ein Blutdruck von
+            <literal>p1</literal>, vorläufig, mit zwei Komponenten von 120
+            und 80 mmHg; <literal>o4</literal>, ein Gewicht von 81,5 kg bei
+            <literal>p3</literal> am 2025-12-31; <literal>o5</literal>, eine
+            Stimmung über die Woche vom 2026-03-01 bis zum 2026-03-07, bei
+            der die Referenz auf den Patienten als Adresse
+            <uri>http://example.org/fhir/Patient/p1</uri> geschrieben ist;
+            <literal>o6</literal>, eine Vorsorgeuntersuchung von
+            <literal>p1</literal>, mit <literal>o1</literal> und
+            <literal>o3</literal> als Membern und ohne Datum.</para>
+        </listitem>
+      </itemizedlist>
+      <para>Die Funktion <literal>ask</literal> des Skripts sendet eine Suche
+        und schreibt ihre Antwort in eine Zeile: die Suche, die Gesamtzahl
+        und die Einträge in der Reihenfolge der Antwort, mit
+        <literal>(include)</literal> hinter einem Eintrag, der kein Treffer
+        ist. Ist die Antwort kein Bundle, schreibt sie den Status und den
+        Text des OperationOutcome. Von hier an werden diese Zeilen
+        gezeigt:</para>
+      <programlisting language="sh">ask 'Patient'
+ask 'Observation'</programlisting>
+      <screen>Patient =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Observation =&gt; 6: Observation/o6 Observation/o5 Observation/o4 Observation/o3 Observation/o2 Observation/o1</screen>
+      <para>Ohne <literal>_sort</literal> kommen die Ressourcen in der
+        Reihenfolge ihrer letzten Änderung, die neueste zuerst.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-search-parameters">
+    <title>Die Parameter eines Typs</title>
+    <para><indexterm significance="preferred"><primary>Suchparameter</primary></indexterm><indexterm><primary>CapabilityStatement</primary></indexterm><indexterm><primary><literal>SearchParameter</literal></primary></indexterm>Die
+      Suchparameter eines Ressourcentyps sind die, die das Modell
+      (<filename>model/fhir.xml</filename>) für ihn enthält, übernommen aus
+      den Definitionen von HL7 für FHIR R5, und dazu <literal>_id</literal>
+      und <literal>_lastUpdated</literal>, die jeder Typ hat. Der Server
+      nennt sie an zwei Stellen: Das CapabilityStatement
+      (<literal>GET /fire/metadata</literal>) führt für jeden Typ unter
+      <literal>searchParam</literal> Name und Typ seiner Parameter auf,
+      und</para>
+    <programlisting language="sh">curl -s "$BASE/SearchParameter?base=Patient"</programlisting>
+    <para>liefert die Parameter eines einzelnen Typs als Bundle von
+      Ressourcen des Typs <literal>SearchParameter</literal>, jede mit ihrem
+      <literal>code</literal>, ihrem <literal>type</literal> und der
+      <literal>expression</literal>, die sagt, wo in der Ressource die Werte
+      stehen. Für Patient sind es 23, <literal>_lastUpdated</literal>
+      eingeschlossen; <literal>_id</literal> steht nur im
+      CapabilityStatement.</para>
+    <para>Der Name eines Parameters gilt nur genau so, wie er geschrieben
+      ist: <literal>Name</literal> ist kein Parameter von Patient. Ein
+      Parameter, den der Typ nicht hat, wird abgelehnt und nicht übergangen,
+      gleich, was eine Kopfzeile <literal>Prefer: handling</literal> sagt
+      (<xref linkend="user-search-refused"/>, mit den wenigen Fällen, in
+      denen er nicht abgelehnt wird).</para>
+    <para><indexterm><primary>Suche</primary><secondary>mehrere Werte</secondary></indexterm>Mehrere
+      Werte eines Parameters, durch Kommas getrennt, sind Alternativen. Wird
+      ein Parameter mehrmals angegeben oder werden verschiedene Parameter
+      angegeben, so müssen alle Bedingungen erfüllt sein:</para>
+    <screen>Patient?name=brownl,taylor =&gt; 2: Patient/p3 Patient/p2
+Patient?name=brown&amp;name=taylor =&gt; 1: Patient/p3
+Patient?name=brown&amp;gender=male =&gt; 2: Patient/p3 Patient/p2
+Patient?name= =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1</screen>
+    <para>Ein Parameter ohne Wert ist keine Bedingung, mit drei Ausnahmen:
+      <literal>_id=</literal> findet nichts; <literal>:not</literal> ohne
+      Wert findet bei einem String-Parameter die Ressourcen, die für den
+      Parameter keinen Wert haben, und wird bei einem booleschen Parameter
+      abgelehnt. Ein Komma trennt immer: Einen Wert, der ein Komma enthält,
+      kann man nicht schreiben. In einem Query-String ist ein Pluszeichen
+      ein Leerzeichen; das Pluszeichen eines Werts wird deshalb
+      <literal>%2B</literal> geschrieben.</para>
+  </section>
+
+  <section xml:id="user-search-types">
+    <title>Worauf jeder Parametertyp passt</title>
+
+    <section xml:id="user-search-string">
+      <title>String</title>
+      <para><indexterm><primary>Suchparameter</primary><secondary>String</secondary></indexterm><indexterm><primary><literal>:exact</literal></primary></indexterm><indexterm><primary><literal>:contains</literal></primary></indexterm>Ein
+        String-Parameter passt auf einen Wert, der mit dem gesuchten Text
+        <emphasis>beginnt</emphasis>, ohne Unterscheidung von Groß- und
+        Kleinschreibung. Mit <literal>:exact</literal> muss der ganze Wert
+        gleich sein, auch in der Groß- und Kleinschreibung; mit
+        <literal>:contains</literal> muss er den Text an irgendeiner Stelle
+        enthalten, ohne Unterscheidung von Groß- und Kleinschreibung.</para>
+      <screen>Patient?name=brown =&gt; 3: Patient/p3 Patient/p2 Patient/p1
+Patient?name=BROWN =&gt; 3: Patient/p3 Patient/p2 Patient/p1
+Patient?given=lou =&gt; 1: Patient/p1
+Practitioner?name=dr =&gt; 1: Practitioner/gp1
+Patient?name:exact=Brown =&gt; 2: Patient/p3 Patient/p1
+Patient?name:exact=brown =&gt; 0: 
+Patient?name:contains=row =&gt; 3: Patient/p3 Patient/p2 Patient/p1</screen>
+      <para>Die Werte von <literal>name</literal> sind die Teile jedes
+        Namens, jeder für sich: der Text des Namens, der Familienname, jeder
+        Vorname und die Namenszusätze davor und dahinter.
+        <literal>phonetic</literal> wird genauso beantwortet wie
+        <literal>name</literal>; eine Suche nach dem Klang gibt es nicht. Bei
+        <literal>address</literal> bilden Adresszeilen, Stadt, Bundesland,
+        Postleitzahl und Land einer Adresse, durch Leerzeichen verbunden,
+        einen einzigen Wert. Eine Suche, die an seinem Anfang ansetzt,
+        findet also die Straße und nicht die Stadt:</para>
+      <screen>Patient?address=haupt =&gt; 1: Patient/p1
+Patient?address=berlin =&gt; 0: 
+Patient?address:contains=berlin =&gt; 1: Patient/p1
+Patient?address-city=ber =&gt; 1: Patient/p1</screen>
+      <para>Platzhalter gibt es nicht: Ein Prozentzeichen, ein Unterstrich,
+        ein Sternchen oder ein umgekehrter Schrägstrich im Wert steht für
+        sich selbst, hier wie bei <literal>:contains</literal> und
+        <literal>:not</literal>. Keiner der vier Patienten hat eines dieser
+        Zeichen im Namen:</para>
+      <screen>Patient?name=b_own =&gt; 0: 
+Patient?name=%25ylo =&gt; 0: 
+Patient?name:contains=%25 =&gt; 0: </screen>
+      <para><indexterm><primary>SQLite</primary><secondary>Suche ohne Unterscheidung von Groß- und Kleinschreibung</secondary></indexterm>Bei
+        SQLite gilt <quote>ohne Unterscheidung von Groß- und
+        Kleinschreibung</quote> nur für die Buchstaben von ASCII. Ein
+        Buchstabe außerhalb von ASCII wird verglichen, wie er geschrieben
+        ist, auch mit <literal>:contains</literal> und
+        <literal>:not</literal>: Ein Patient mit dem Namen Özdemir wird
+        mit <literal>Özdemir</literal> und mit <literal>ÖZDEMIR</literal>
+        gefunden, nicht mit <literal>özdemir</literal>. PostgreSQL findet
+        den Namen mit jeder dieser Schreibweisen.</para>
+      <screen>Patient?name=%C3%96zdemir =&gt; 1: Patient/p4
+Patient?name=%C3%B6zdemir =&gt; 0: 
+Patient?name:exact=%C3%96zdemir =&gt; 1: Patient/p4
+Patient?name:contains=zdemir =&gt; 1: Patient/p4</screen>
+    </section>
+
+    <section xml:id="user-search-token">
+      <title>Token</title>
+      <para><indexterm><primary>Suchparameter</primary><secondary>Token</secondary></indexterm>Ein
+        Token-Parameter passt auf einen Code, auf den Wert eines Identifiers
+        oder auf den Wert eines ContactPoint, und zwar genau und mit
+        Unterscheidung von Groß- und Kleinschreibung. Angegeben wird
+        <literal>code</literal>, <literal>system|code</literal> oder, für
+        jeden Code eines Systems, <literal>system|</literal>.
+        <literal>|code</literal> wird wie <literal>code</literal>
+        beantwortet: Es findet den Code in jedem System, nicht nur einen
+        ohne System. Ein senkrechter Strich allein ist keine Bedingung:
+        <literal>identifier=|</literal> findet jede Ressource, die einen
+        Identifier hat. <literal>:contains</literal> findet einen Code, der
+        den Text an irgendeiner Stelle enthält, ohne Unterscheidung von
+        Groß- und Kleinschreibung.</para>
+      <screen>Patient?identifier=P-1 =&gt; 2: Patient/p2 Patient/p1
+Patient?identifier=p-1 =&gt; 0: 
+Patient?identifier=urn:example:mrn|P-1 =&gt; 1: Patient/p1
+Patient?identifier=urn:example:mrn| =&gt; 2: Patient/p2 Patient/p1
+Patient?identifier=|P-1 =&gt; 2: Patient/p2 Patient/p1
+Patient?identifier=urn:example:mrn|P-1,urn:example:mrn|P-2 =&gt; 2: Patient/p2 Patient/p1
+Patient?identifier:contains=p- =&gt; 3: Patient/p3 Patient/p2 Patient/p1
+Patient?telecom=phone|%2B49%2030%201234 =&gt; 1: Patient/p1
+Observation?code=http://loinc.org|8867-4 =&gt; 2: Observation/o2 Observation/o1</screen>
+      <para>Ein Parameter sucht dort, wo es seine Definition sagt. Der Code
+        einer Komponente einer Observation ist nicht deren
+        <literal>code</literal>; <literal>component-code</literal> und
+        <literal>combo-code</literal> finden ihn:</para>
+      <screen>Observation?code=8480-6 =&gt; 0: 
+Observation?component-code=8480-6 =&gt; 1: Observation/o3
+Observation?combo-code=8480-6 =&gt; 1: Observation/o3</screen>
+      <para><indexterm><primary>Suchparameter</primary><secondary>als Spalte geführt</secondary></indexterm>Einige
+        Token-Parameter sind ein einfacher Code oder ein boolescher Wert,
+        den eine Ressource nur einmal hat: <literal>status</literal> bei den
+        meisten Typen, <literal>gender</literal>, <literal>active</literal>,
+        <literal>intent</literal>, <literal>priority</literal> und einige
+        mehr. Der Server führt sie als Spalte neben der Ressource
+        (<xref linkend="user-databases"/>) und vergleicht den Wert als
+        Ganzes: Gefunden wird der Code allein, nicht aber
+        <literal>system|code</literal> und <literal>|code</literal>. Ein
+        boolescher Wert ist <literal>true</literal> oder
+        <literal>false</literal>, gleich, ob groß- oder kleingeschrieben;
+        jedes andere Wort wird mit Status 400 abgelehnt.</para>
+      <screen>Patient?gender=male =&gt; 2: Patient/p3 Patient/p2
+Patient?gender=MALE =&gt; 0: 
+Patient?gender=http://hl7.org/fhir/administrative-gender|male =&gt; 0: 
+Patient?gender=|male =&gt; 0: 
+Patient?gender:contains=ema =&gt; 2: Patient/p4 Patient/p1
+Patient?active=TRUE =&gt; 2: Patient/p2 Patient/p1
+Patient?active=false =&gt; 1: Patient/p3
+Patient?active=yes =&gt; 400 Invalid value 'yes' for boolean search parameter 'active'</screen>
+    </section>
+
+    <section xml:id="user-search-date">
+      <title>Datum</title>
+      <para><indexterm><primary>Suchparameter</primary><secondary>Datum</secondary></indexterm><indexterm significance="preferred"><primary>Präfix</primary><secondary>eines Datums</secondary></indexterm>Ein
+        Datum ist in einer Ressource wie in einer Suche eine Zeitspanne: ein
+        Jahr, ein Monat oder ein Tag von seinem ersten Zeitpunkt bis zu
+        seinem letzten, oder, bei einem Wert mit Uhrzeit, dieser eine
+        Zeitpunkt. Ein Tag ist ein Tag in UTC, und eine Uhrzeit ohne
+        Zeitzone gilt als UTC. Ein Zeitraum ist die Zeitspanne von seinem
+        Anfang bis zu seinem Ende; fehlt eines davon, ist sie dort offen.
+        Eine Suche vergleicht die beiden Zeitspannen:</para>
+      <informaltable>
+        <tgroup cols="2">
+          <thead>
+            <row>
+              <entry>Präfix</entry>
+              <entry>Die Ressource wird gefunden, wenn ihre Zeitspanne</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry>keines, <literal>eq</literal></entry>
+              <entry>innerhalb der gesuchten liegt</entry>
+            </row>
+            <row>
+              <entry><literal>ne</literal></entry>
+              <entry>nicht innerhalb der gesuchten liegt</entry>
+            </row>
+            <row>
+              <entry><literal>gt</literal>, <literal>sa</literal></entry>
+              <entry>nach dem Ende der gesuchten beginnt</entry>
+            </row>
+            <row>
+              <entry><literal>lt</literal>, <literal>eb</literal></entry>
+              <entry>vor dem Beginn der gesuchten endet</entry>
+            </row>
+            <row>
+              <entry><literal>ge</literal></entry>
+              <entry>mit dem Beginn der gesuchten oder später endet</entry>
+            </row>
+            <row>
+              <entry><literal>le</literal></entry>
+              <entry>mit dem Ende der gesuchten oder früher beginnt</entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </informaltable>
+      <screen>Patient?birthdate=1990-04-05 =&gt; 1: Patient/p1
+Patient?birthdate=1990 =&gt; 2: Patient/p4 Patient/p1
+Patient?birthdate=ne1990 =&gt; 2: Patient/p3 Patient/p2
+Patient?birthdate=gt1990 =&gt; 1: Patient/p3
+Patient?birthdate=ge1990 =&gt; 3: Patient/p4 Patient/p3 Patient/p1
+Patient?birthdate=lt1990 =&gt; 1: Patient/p2
+Patient?birthdate=le1990 =&gt; 3: Patient/p4 Patient/p2 Patient/p1
+Patient?birthdate=ge1986&amp;birthdate=le2000 =&gt; 2: Patient/p4 Patient/p1
+Observation?date=2026-03-04 =&gt; 2: Observation/o3 Observation/o1
+Observation?date=2026-03-04T10:30:00%2B01:00 =&gt; 1: Observation/o1
+Observation?date=2026-03-04T09:30 =&gt; 1: Observation/o1</screen>
+      <para><quote>Innerhalb</quote> ist wörtlich zu nehmen. Der Patient,
+        der <literal>2001-07</literal> geboren ist, wird mit dem Jahr
+        gefunden, nicht aber mit einem Tag dieses Monats, und die Observation
+        über eine Woche wird mit keinem einzelnen Tag der Woche gefunden,
+        wohl aber mit einem Bereich, der sich mit ihr überschneidet. Ein
+        Zeitraum ohne Ende ist nicht vorbei:</para>
+      <screen>Patient?birthdate=2001 =&gt; 1: Patient/p3
+Patient?birthdate=2001-07-15 =&gt; 0: 
+Observation?date=2026-03-02 =&gt; 0: 
+Observation?date=ge2026-03-02&amp;date=le2026-03-03 =&gt; 1: Observation/o5
+Encounter?date=ge2026-03-06 =&gt; 1: Encounter/e2
+Encounter?date=gt2026-03-06 =&gt; 0: </screen>
+      <para>Das Präfix <literal>ap</literal> gibt es für ein Datum nicht,
+        abgelehnt wird es aber auch nicht: Ein Wert mit <literal>ap</literal>,
+        einer mit zwei beliebigen Buchstaben, die kein Präfix sind, und
+        einer, der überhaupt kein Datum ist, ist <emphasis>keine
+        Bedingung</emphasis>. Die Antwort enthält jede Ressource, die für
+        den Parameter einen Wert hat. Unter Alternativen wird ein solcher Wert
+        weggelassen, und die anderen zählen:</para>
+      <screen>Patient?birthdate=ap1990 =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?birthdate=nonsense =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Observation?date=nonsense =&gt; 5: Observation/o5 Observation/o4 Observation/o3 Observation/o2 Observation/o1</screen>
+    </section>
+
+    <section xml:id="user-search-id">
+      <title><literal>_id</literal> und <literal>_lastUpdated</literal></title>
+      <para><indexterm><primary><literal>_id</literal></primary></indexterm><indexterm><primary><literal>_lastUpdated</literal></primary></indexterm><literal>_id</literal>
+        passt auf die ID, genau und mit Unterscheidung von Groß- und
+        Kleinschreibung, und nimmt mehrere IDs an.
+        <literal>_lastUpdated</literal> ist der Zeitpunkt der letzten
+        Änderung und wird wie ein Datum verglichen, mit zwei Unterschieden:
+        Ein Wert, der kein Datum ist, wird abgelehnt, und von den Präfixen
+        gibt es nur <literal>eq</literal>, <literal>gt</literal>,
+        <literal>lt</literal>, <literal>ge</literal> und
+        <literal>le</literal>. Mit <literal>ne</literal>,
+        <literal>sa</literal>, <literal>eb</literal> und
+        <literal>ap</literal> ist der Wert keine Bedingung. Dasselbe gilt für
+        die sechs Datumsparameter, die der Server als Spalte führt:
+        <literal>date</literal> bei AuditEvent und DocumentReference,
+        <literal>issued</literal> bei DiagnosticReport und ImagingSelection,
+        <literal>recorded</literal> bei Provenance und
+        <literal>start</literal> bei Slot.</para>
+      <screen>Patient?_id=p1,p2,nope =&gt; 2: Patient/p2 Patient/p1
+Patient?_id=P1 =&gt; 0: 
+Patient?_lastUpdated=gt2020-01-01 =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?_lastUpdated=gt2030 =&gt; 0: 
+Patient?_lastUpdated=sa2030 =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?_lastUpdated=nonsense =&gt; 400 Invalid value 'nonsense' for date search parameter '_lastUpdated'</screen>
+    </section>
+
+    <section xml:id="user-search-quantity">
+      <title>Quantity und Zahl</title>
+      <para><indexterm><primary>Suchparameter</primary><secondary>Quantity und Zahl</secondary></indexterm><indexterm><primary>Präfix</primary><secondary>einer Quantity oder Zahl</secondary></indexterm>Eine
+        Quantity wird über ihre Zahl gesucht oder über
+        <literal>number|system|code</literal>. Ist das System leer
+        (<literal>number||code</literal>), darf an der Stelle des Codes der
+        Code der Quantity oder ihre Einheit stehen; ein System ohne Code
+        (<literal>number|system|</literal>) wird nicht beachtet. Die Zahl
+        wird als Zahl verglichen, mit den Präfixen <literal>eq</literal>,
+        <literal>ne</literal>, <literal>gt</literal>, <literal>lt</literal>,
+        <literal>ge</literal>, <literal>le</literal> und
+        <literal>ap</literal> für einen Wert, der bis zu einem Zehntel über
+        oder unter der gesuchten Zahl liegt.</para>
+      <screen>Observation?value-quantity=72 =&gt; 1: Observation/o1
+Observation?value-quantity=72.0 =&gt; 1: Observation/o1
+Observation?value-quantity=gt80 =&gt; 2: Observation/o4 Observation/o2
+Observation?value-quantity=ne72 =&gt; 2: Observation/o4 Observation/o2
+Observation?value-quantity=ap80 =&gt; 2: Observation/o4 Observation/o1
+Observation?value-quantity=72|http://unitsofmeasure.org|/min =&gt; 1: Observation/o1
+Observation?value-quantity=72||beats/minute =&gt; 1: Observation/o1
+Observation?value-quantity=gt80||kg =&gt; 1: Observation/o4
+Observation?component-value-quantity=gt100||mm[Hg] =&gt; 1: Observation/o3</screen>
+      <para>Einheiten werden nicht umgerechnet. Ein Wert, der keine Zahl ist,
+        einer mit nur einem senkrechten Strich und die Präfixe
+        <literal>sa</literal> und <literal>eb</literal> werden
+        abgelehnt:</para>
+      <screen>Observation?value-quantity=72|/min =&gt; 400 Invalid value '72|/min' for quantity search parameter: number or number|system|code
+Observation?value-quantity=abc =&gt; 400 Invalid value 'abc' for quantity search parameter
+Observation?value-quantity=sa72 =&gt; 400 Unsupported prefix 'sa' for quantity search parameter</screen>
+      <para>Das Modell hat vier Zahlenparameter
+        (<literal>probability</literal> bei RiskAssessment ist einer davon).
+        Sie nehmen dieselben sechs Präfixe an, <literal>ap</literal> aber
+        nicht:</para>
+      <screen>RiskAssessment?probability=gt0.5 =&gt; 0: 
+RiskAssessment?probability=ap0.5 =&gt; 400 Unsupported prefix 'ap' for number search parameter</screen>
+    </section>
+
+    <section xml:id="user-search-uri">
+      <title>URI</title>
+      <para><indexterm><primary>Suchparameter</primary><secondary>URI</secondary></indexterm><indexterm><primary><literal>:below</literal></primary></indexterm><indexterm><primary><literal>:above</literal></primary></indexterm>Ein
+        URI-Parameter passt auf den ganzen Wert, wie er geschrieben ist, mit
+        Unterscheidung von Groß- und Kleinschreibung.
+        <literal>:below</literal> findet auch, was unterhalb der gesuchten
+        Adresse steht, abgetrennt durch einen Schrägstrich;
+        <literal>:above</literal> findet auch die Adressen, unterhalb derer
+        die gesuchte steht.</para>
+      <screen>Observation?value-canonical=http://example.org/fhir/ValueSet/checkups/yearly =&gt; 1: Observation/o6
+Observation?value-canonical=http://example.org/fhir/ValueSet/checkups =&gt; 0: 
+Observation?value-canonical:below=http://example.org/fhir/ValueSet =&gt; 1: Observation/o6
+Observation?value-canonical:below=http://example.org/fhir/Value =&gt; 0: 
+Observation?value-canonical:above=http://example.org/fhir/ValueSet/checkups/yearly/2026 =&gt; 1: Observation/o6</screen>
+    </section>
+
+    <section xml:id="user-search-reference">
+      <title>Referenz</title>
+      <para><indexterm><primary>Suchparameter</primary><secondary>Referenz</secondary></indexterm>Eine
+        Referenz wird über die ID gesucht, über <literal>Type/id</literal>
+        oder über eine Adresse, die so endet. Der Server vergleicht Typ und
+        ID, die letzten beiden Teile einer Referenz, und nichts davor: Eine
+        Referenz, die als Adresse eines anderen Servers geschrieben ist, gilt
+        bei einer Suche als Referenz auf die hiesige Ressource mit diesem Typ
+        und dieser ID.</para>
+      <screen>Observation?subject=Patient/p1 =&gt; 4: Observation/o6 Observation/o5 Observation/o3 Observation/o1
+Observation?subject=p1 =&gt; 4: Observation/o6 Observation/o5 Observation/o3 Observation/o1
+Observation?patient=p1 =&gt; 4: Observation/o6 Observation/o5 Observation/o3 Observation/o1
+Observation?subject=http://example.org/fhir/Patient/p1 =&gt; 4: Observation/o6 Observation/o5 Observation/o3 Observation/o1
+Observation?subject=Practitioner/p1 =&gt; 0: 
+Observation?subject=Patient/p1,Patient/p3 =&gt; 5: Observation/o6 Observation/o5 Observation/o4 Observation/o3 Observation/o1
+Observation?has-member=Observation/o1 =&gt; 1: Observation/o6</screen>
+      <para>Eine ID allein wird ohne Typ verglichen, auch wenn der Parameter
+        nur einen einzigen Typ zulässt: <literal>patient=p1</literal> findet
+        auch eine Observation zu <literal>Group/p1</literal>. Wenn Sie den
+        Typ angeben wollen, schreiben Sie ihn in den Wert. Als Modifikator
+        (<literal>subject:Patient=p1</literal>) wird er nicht
+        beachtet:</para>
+      <screen>Observation?subject:Practitioner=p1 =&gt; 4: Observation/o6 Observation/o5 Observation/o3 Observation/o1</screen>
+      <para>Ein Wert mit einer Version
+        (<literal>Patient/p1/_history/1</literal>) findet nur Referenzen, die
+        mit dieser Version gespeichert wurden.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-search-modifiers">
+    <title>Modifikatoren</title>
+    <para><indexterm significance="preferred"><primary>Modifikator</primary></indexterm><indexterm><primary><literal>:missing</literal></primary></indexterm><indexterm><primary><literal>:not</literal></primary></indexterm>Der
+      Server kennt nur diese Modifikatoren:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <thead>
+          <row>
+            <entry>Modifikator</entry>
+            <entry>Bei welchen Parametern, und was er bewirkt</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>:exact</literal></entry>
+            <entry>String: der ganze Wert, mit Unterscheidung von Groß- und
+              Kleinschreibung</entry>
+          </row>
+          <row>
+            <entry><literal>:contains</literal></entry>
+            <entry>String und Token: der Text an irgendeiner Stelle des Werts
+              oder des Codes, ohne Unterscheidung von Groß- und
+              Kleinschreibung</entry>
+          </row>
+          <row>
+            <entry><literal>:missing</literal></entry>
+            <entry>jeder Parameter des Modells außer den zusammengesetzten,
+              dazu <literal>_lastUpdated</literal>: mit
+              <literal>true</literal> die Ressourcen, die dafür keinen Wert
+              haben, mit allem anderen die, die einen haben</entry>
+          </row>
+          <row>
+            <entry><literal>:not</literal></entry>
+            <entry>String und Token: die Ressourcen, bei denen kein Wert
+              passt, auch die ohne einen Wert; der gesuchte Wert wird als
+              Ganzes genommen, ein Komma gehört dazu</entry>
+          </row>
+          <row>
+            <entry><literal>:below</literal>, <literal>:above</literal></entry>
+            <entry>URI</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <screen>Patient?active:missing=true =&gt; 1: Patient/p4
+Patient?general-practitioner:missing=true =&gt; 1: Patient/p4
+Observation?value-quantity:missing=false =&gt; 3: Observation/o4 Observation/o2 Observation/o1
+Encounter?end-date:missing=true =&gt; 1: Encounter/e2
+Patient?name:not=brown =&gt; 1: Patient/p4
+Patient?identifier:not=urn:example:mrn|P-1 =&gt; 3: Patient/p4 Patient/p3 Patient/p2
+Patient?gender:not=male =&gt; 2: Patient/p4 Patient/p1
+Observation?status:not=final =&gt; 1: Observation/o3</screen>
+    <para>Ein
+      Modifikator, den der Server gar nicht oder nicht für diesen
+      Parametertyp kennt, wird <emphasis>nicht abgelehnt</emphasis>. Er wird
+      weggelassen, und die Suche läuft, als stünde er nicht da. Ist
+      <literal>:not</literal> oder <literal>:missing</literal> auf den
+      Parameter nicht anwendbar, läuft sie ganz ohne Bedingung. Zu den nicht
+      bekannten Modifikatoren gehören <literal>:text</literal>,
+      <literal>:in</literal>, <literal>:not-in</literal>,
+      <literal>:of-type</literal>, <literal>:identifier</literal> und, bei
+      einem Token, <literal>:above</literal> und
+      <literal>:below</literal>:</para>
+    <screen>Patient?name:nonsense=brown =&gt; 3: Patient/p3 Patient/p2 Patient/p1
+Patient?identifier:text=P-1 =&gt; 2: Patient/p2 Patient/p1
+Observation?code:text=heart =&gt; 0: 
+Observation?subject:identifier=urn:example:mrn|P-1 =&gt; 0: 
+Patient?birthdate:not=1990 =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Observation?subject:not=Patient/p1 =&gt; 6: Observation/o6 Observation/o5 Observation/o4 Observation/o3 Observation/o2 Observation/o1
+Patient?_id:not=p1 =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1</screen>
+    <para>Die dritte Zeile sucht nach dem Code <literal>heart</literal>, die
+      vierte nach einer Referenz mit diesem Text.</para>
+  </section>
+
+  <section xml:id="user-search-chains">
+    <title>Ketten</title>
+    <para><indexterm significance="preferred"><primary>Kette</primary></indexterm><indexterm><primary>Suche</primary><secondary>verketteter Parameter</secondary></indexterm>Ein
+      verketteter Parameter sucht nach einer Eigenschaft dessen, worauf eine
+      Referenz verweist: <literal>reference.parameter</literal> oder, wenn
+      die Referenz auf mehrere Typen verweisen kann und einer davon gemeint
+      ist, <literal>reference:Type.parameter</literal>. Hinter dem Punkt
+      steht ein beliebiger Parameter des Zieltyps, auch
+      <literal>_id</literal> und <literal>_lastUpdated</literal>, mit seinen
+      Modifikatoren, Präfixen und Alternativen, und er kann selbst eine Kette
+      sein. Ein zusammengesetzter Parameter oder ein <literal>_has</literal>
+      hinter dem Punkt wird nicht beachtet, ebenso wenig ein Parameter hinter
+      dem Punkt, der keinen Wert hat: Eine solche Kette findet jede
+      Ressource, deren Referenz auf eine vorhandene Ressource des Zieltyps
+      verweist.</para>
+    <screen>Patient?general-practitioner.family=schmidt =&gt; 2: Patient/p2 Patient/p1
+Patient?general-practitioner:Practitioner.family=schmidt =&gt; 2: Patient/p2 Patient/p1
+Patient?general-practitioner.family:exact=schmidt =&gt; 0: 
+Patient?general-practitioner.family=schmidt,johnson =&gt; 3: Patient/p3 Patient/p2 Patient/p1
+Observation?subject.family=taylor =&gt; 1: Observation/o4
+Observation?encounter.status=completed =&gt; 2: Observation/o3 Observation/o1
+Observation?patient.general-practitioner.family=johnson =&gt; 1: Observation/o4
+Observation?patient.general-practitioner:Practitioner.identifier=urn:example:staff|S-1&amp;code=8867-4 =&gt; 2: Observation/o2 Observation/o1</screen>
+    <para>Ohne Typ wird der Parameter in jedem Typ gesucht, auf den die
+      Referenz verweisen kann, und Typen, die keinen Parameter dieses Namens
+      haben, werden übergangen. Nur wenn keiner ihn hat, wird die Suche
+      abgelehnt. Mehrere Ketten über eine Referenz müssen für
+      <emphasis>dasselbe</emphasis> Ziel erfüllt sein:</para>
+    <screen>Patient?general-practitioner.family=schmidt&amp;general-practitioner.given=anna =&gt; 2: Patient/p2 Patient/p1
+Patient?general-practitioner.family=schmidt&amp;general-practitioner.given=bo =&gt; 0: 
+Patient?general-practitioner.nonsense=x =&gt; 400 Unknown search parameter: nonsense</screen>
+    <para>Eine Kette, deren erster Teil kein Referenzparameter des Typs ist
+      oder die einen Typ nennt, den der Server nicht hat, wird nicht
+      abgelehnt. Sie findet nichts:</para>
+    <screen>Patient?general-practitioner:Nope.name=x =&gt; 0: 
+Patient?nonsense.family=x =&gt; 0: </screen>
+    <para>Und hier die Kette mit einem zusammengesetzten Parameter hinter dem
+      Punkt. Sie findet die einzige Observation, die Member hat, gleich,
+      welche das sind:</para>
+    <screen>Observation?has-member.code-value-quantity=8867-4$gt80 =&gt; 1: Observation/o6</screen>
+    <para>Der Server beantwortet eine Kette, indem er zuerst den Zieltyp
+      durchsucht und dann nach Referenzen auf das Gefundene sucht. Vom
+      Zieltyp nimmt er höchstens zehntausend Treffer: Erfüllen mehr
+      Ressourcen die Bedingung einer Kette, so beachtet sie nur die
+      zehntausend, die zuletzt geändert wurden, und der Antwort ist das nicht
+      anzusehen.</para>
+  </section>
+
+  <section xml:id="user-search-has">
+    <title>Umgekehrte Ketten</title>
+    <para><indexterm significance="preferred"><primary><literal>_has</literal></primary></indexterm><indexterm><primary>umgekehrte Kette</primary><see><literal>_has</literal></see></indexterm><literal>_has:Type:reference:parameter=value</literal>
+      findet die Ressourcen, auf die eine Ressource des Typs
+      <literal>Type</literal> über ihren Referenzparameter
+      <literal>reference</literal> verweist, sofern diese verweisende
+      Ressource <literal>parameter=value</literal> erfüllt: die Patienten,
+      für die es eine Herzfrequenz gibt, oder die Practitioner eines
+      Encounters eines Patienten.</para>
+    <screen>Patient?_has:Observation:subject:code=8867-4 =&gt; 2: Patient/p2 Patient/p1
+Patient?_has:Observation:patient:code=8867-4 =&gt; 2: Patient/p2 Patient/p1
+Patient?_has:Observation:subject:value-quantity=gt80 =&gt; 2: Patient/p3 Patient/p2
+Patient?_has:Encounter:patient:status=completed =&gt; 1: Patient/p1
+Practitioner?_has:Patient:general-practitioner:_id=p3 =&gt; 1: Practitioner/gp2
+Practitioner?_has:Encounter:practitioner:patient=p1 =&gt; 1: Practitioner/gp1</screen>
+    <para>Mehrere umgekehrte Ketten und andere Parameter daneben müssen alle
+      erfüllt sein. Jede umgekehrte Kette wird für sich beantwortet; zwei
+      davon müssen also nicht von derselben Observation erfüllt
+      werden:</para>
+    <screen>Patient?_has:Observation:subject:code=8867-4&amp;_has:Observation:subject:status=preliminary =&gt; 1: Patient/p1
+Patient?_has:Observation:subject:code=8867-4&amp;gender=male =&gt; 1: Patient/p2</screen>
+    <para>Von einer umgekehrten Kette prüft der Server den letzten Teil, den
+      Parameter und seinen Wert, und lehnt ab, was der genannte Typ nicht hat
+      oder nicht lesen kann:</para>
+    <screen>Patient?_has:Observation:subject:nonsense=1 =&gt; 400 Unknown search parameter: nonsense
+Patient?_has:Observation:subject:value-quantity=bogus =&gt; 400 Invalid value 'bogus' for quantity search parameter</screen>
+    <para>Der
+      Rest wird ungeprüft übernommen, und fünf Dinge muss man dabei
+      wissen:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Eine umgekehrte Kette, die einen Typ nennt, den der Server
+          nicht hat, oder einen Referenzparameter, den dieser Typ nicht hat,
+          ist keine Bedingung: Die Antwort enthält alle Ressourcen. Dasselbe
+          gilt, wenn ihr die letzten Teile fehlen
+          (<literal>_has:Observation:subject=x</literal>); nur
+          ein <literal>_has</literal>, hinter dem nichts steht, wird
+          abgelehnt.</para>
+      </listitem>
+      <listitem>
+        <para>Ein <literal>_id</literal> in derselben Anfrage wird
+          weggelassen. Schränken Sie eine solche Suche mit einem anderen
+          Parameter ein.</para>
+      </listitem>
+      <listitem>
+        <para>Innerhalb einer umgekehrten Kette sind eine Kette, ein zweites
+          <literal>_has</literal>, ein zusammengesetzter Parameter und ein
+          Parameter ohne Wert keine Bedingung: Die Antwort enthält jede
+          Ressource, auf die eine Ressource des Typs verweist.</para>
+      </listitem>
+      <listitem>
+        <para>Verglichen werden die IDs und nicht die Typen. Nennt eine
+          Observation als Performer einen Practitioner, so findet
+          <literal>Patient?_has:Observation:performer:...</literal> einen
+          Patienten, der zufällig die ID dieses Practitioners hat. Auch
+          eine Referenz auf eine Ressource eines anderen Servers zählt mit
+          ihrer ID. Auf die Form der ID kommt es nicht an: Auch eine, die
+          keine Aktualisierung annimmt, etwa <literal>old_1</literal> in
+          einer Datenbank, die ein älterer Server geschrieben hat, wird
+          gefunden. Eine Referenz, die nur aus einer ID besteht, ohne einen
+          Typ davor, benennt nichts, und ebenso wenig eine mit einer leeren
+          ID oder mit einem Komma in der ID.</para>
+      </listitem>
+      <listitem>
+        <para>Wie eine Kette beachtet auch eine umgekehrte Kette höchstens
+          zehntausend Ressourcen des Typs.</para>
+      </listitem>
+    </itemizedlist>
+    <screen>Patient?_has:Observation:nonsense:code=8867-4 =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?_has:Nope:subject:code=8867-4 =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?_has:Observation:subject:code=8867-4&amp;_id=p2 =&gt; 2: Patient/p2 Patient/p1
+Patient?_has:Observation:patient:encounter.status=completed =&gt; 3: Patient/p3 Patient/p2 Patient/p1
+Patient?_has:Observation:subject=x =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1</screen>
+  </section>
+
+  <section xml:id="user-search-composite">
+    <title>Zusammengesetzte Parameter</title>
+    <para><indexterm significance="preferred"><primary>zusammengesetzter Parameter</primary></indexterm>Ein
+      zusammengesetzter Parameter fragt nach zwei Angaben an derselben
+      Stelle: nach einem Code und dem Wert, der zu ihm gehört, verbunden
+      durch ein Dollarzeichen. Der Server beantwortet vier, alle für
+      Observation: <literal>code-value-quantity</literal>,
+      <literal>code-value-concept</literal>,
+      <literal>component-code-value-quantity</literal> und
+      <literal>component-code-value-concept</literal>. Bei den beiden, die
+      nach einer Komponente fragen, müssen Code und Wert in ein und derselben
+      Komponente stehen.</para>
+    <screen>Observation?code-value-quantity=8867-4$gt80 =&gt; 1: Observation/o2
+Observation?code-value-quantity=http://loinc.org|8867-4$72 =&gt; 1: Observation/o1
+Observation?code-value-concept=urn:example:codes|mood$urn:example:answers|good =&gt; 1: Observation/o5
+Observation?component-code-value-quantity=8480-6$gt100 =&gt; 1: Observation/o3
+Observation?component-code-value-quantity=8462-4$gt100 =&gt; 0: 
+Observation?component-code-value-quantity=8480-6$gt100&amp;component-code-value-quantity=8462-4$lt90 =&gt; 1: Observation/o3
+Observation?code-value-quantity=8867-4$gt70&amp;_sort=date&amp;_count=1 =&gt; 2: Observation/o1</screen>
+    <para>Der Teil mit dem Code ist <literal>code</literal>,
+      <literal>system|code</literal> oder <literal>|code</literal>; ein
+      <literal>system|</literal> ohne Code findet hier nichts. Der Teil mit
+      der Quantity kann weniger als ein Quantity-Parameter: Er ist eine Zahl
+      mit einem der Präfixe <literal>eq</literal>, <literal>ne</literal>,
+      <literal>gt</literal>, <literal>lt</literal>, <literal>ge</literal>,
+      <literal>le</literal>. Mit <literal>ap</literal>, mit System und Code
+      hinter der Zahl oder mit allem anderen, was keine solche Zahl ist,
+      findet er nichts und lehnt nichts ab, und ein Komma trennt hier keine
+      Alternativen. Ein zusammengesetzter Wert ohne Dollarzeichen ist keine
+      Bedingung, und ein einfaches <literal>code</literal> neben einem
+      Parameter <literal>code-value-...</literal> wird bei der Suche
+      weggelassen. Das CapabilityStatement führt einen fünften
+      zusammengesetzten Parameter auf, <literal>code-value-concept</literal>
+      für Device; er wird wie die anderen angenommen und findet
+      nichts:</para>
+    <screen>Observation?code-value-quantity=8867-4$ap72 =&gt; 0: 
+Observation?code-value-quantity=8867-4$72||/min =&gt; 0: 
+Observation?code-value-quantity=8867-4$gt80,29463-7$gt80 =&gt; 0: 
+Observation?code-value-quantity=http://loinc.org|$gt80 =&gt; 0: 
+Observation?code-value-quantity=8867-4$abc =&gt; 0: 
+Observation?code-value-quantity=8867-4 =&gt; 6: Observation/o6 Observation/o5 Observation/o4 Observation/o3 Observation/o2 Observation/o1
+Observation?code-value-quantity=8867-4$gt70&amp;code=29463-7 =&gt; 2: Observation/o2 Observation/o1
+Observation?combo-code-value-quantity=8480-6$gt100 =&gt; 400 Unknown search parameter: combo-code-value-quantity
+Device?code-value-concept=a$b =&gt; 0: </screen>
+    <para>Der Server beantwortet einen zusammengesetzten Parameter, indem er
+      nach dem Code sucht und dann in die gefundenen Ressourcen hineinsieht,
+      höchstens in zehntausend. Das Dollarzeichen darf in einem Query-String
+      wie in einem Formular so geschrieben werden, wie es ist, oder als
+      <literal>%24</literal>.</para>
+  </section>
+
+  <section xml:id="user-search-include">
+    <title><literal>_include</literal> und <literal>_revinclude</literal></title>
+    <para><indexterm significance="preferred"><primary><literal>_include</literal></primary></indexterm><literal>_include=Type:parameter</literal>
+      fügt der Antwort hinzu, worauf die Treffer über einen
+      Referenzparameter verweisen, <literal>Type:parameter:TargetType</literal>
+      nur die Ressourcen eines bestimmten Typs, und <literal>Type:*</literal>
+      alles, worauf sie über irgendeinen Referenzparameter des Typs
+      verweisen. <literal>Type</literal> ist der Typ, in dem gesucht wird.
+      Mehrere Includes werden als mehrere Parameter oder durch Kommas
+      getrennt angegeben. Eine Ressource wird nur einmal hinzugefügt, hinter
+      den Treffern und mit <literal>include</literal> als
+      <literal>search.mode</literal>; die Gesamtzahl zählt nur die
+      Treffer.</para>
+    <screen>Observation?_id=o1&amp;_include=Observation:subject =&gt; 1: Observation/o1 Patient/p1(include)
+Observation?_id=o1&amp;_include=Observation:subject,Observation:performer =&gt; 1: Observation/o1 Patient/p1(include) Practitioner/gp1(include)
+Observation?_id=o1&amp;_include=Observation:subject:Group =&gt; 1: Observation/o1
+Observation?_id=o1&amp;_include=Observation:* =&gt; 1: Observation/o1 Patient/p1(include) Encounter/e1(include) Practitioner/gp1(include)
+Observation?_id=o1,o3&amp;_include=Observation:subject =&gt; 2: Observation/o3 Observation/o1 Patient/p1(include)
+Observation?_id=o5&amp;_include=Observation:subject =&gt; 1: Observation/o5 Patient/p1(include)</screen>
+    <para>Die letzte Zeile folgt der Referenz, die als Adresse eines anderen
+      Servers geschrieben ist, zum hiesigen Patienten mit dieser ID
+      (<xref linkend="user-search-reference"/>). Mitgeliefert wird, was zu
+      den Treffern der ausgegebenen Seite gehört. Ein
+      <literal>_include</literal>, das nicht mit dem Typ beginnt, in dem
+      gesucht wird, das keinen Referenzparameter dieses Typs nennt oder das
+      nur aus <literal>*</literal> besteht, fügt nichts hinzu und wird nicht
+      abgelehnt.</para>
+    <para><indexterm significance="preferred"><primary><literal>_revinclude</literal></primary></indexterm><literal>_revinclude=Type:parameter</literal>
+      fügt die Ressourcen des genannten Typs hinzu, die über diesen Parameter
+      auf die Treffer verweisen:</para>
+    <screen>Patient?_id=p1&amp;_revinclude=Observation:subject =&gt; 1: Patient/p1 Observation/o6(include) Observation/o5(include) Observation/o3(include) Observation/o1(include)
+Patient?_id=p1&amp;_revinclude=Observation:subject&amp;_revinclude=Encounter:patient =&gt; 1: Patient/p1 Observation/o6(include) Observation/o5(include) Observation/o3(include) Observation/o1(include) Encounter/e1(include)
+Patient?_id=p1&amp;_revinclude=Patient:link =&gt; 1: Patient/p1 Patient/p2(include)
+Patient?_id=p1&amp;_revinclude=Nope:subject =&gt; 1: Patient/p1</screen>
+    <para>Ein Typ, den der Server nicht hat, fügt nichts hinzu. Ein
+      Parameter, den der Typ nicht hat, und ein <literal>*</literal> an
+      seiner Stelle werden mit Status 400 abgelehnt, wenn die Seite einen
+      Treffer hat. Hat sie keinen, weil nichts passt oder weil
+      <literal>_count=0</literal> keine Einträge verlangt, werden sie nicht
+      beachtet:</para>
+    <screen>Patient?_id=p1&amp;_revinclude=Observation:nonsense =&gt; 400 Unknown search parameter: nonsense
+Patient?_id=p1&amp;_revinclude=Observation:* =&gt; 400 Unknown search parameter: *
+Patient?_id=nope&amp;_revinclude=Observation:nonsense =&gt; 0: </screen>
+    <para><indexterm><primary><literal>:iterate</literal></primary></indexterm>Beide
+      Arten von Includes nehmen <literal>:iterate</literal> an, aber in einem
+      engen Sinn. Der
+      Server arbeitet in vier Schritten und führt jeden einmal aus:
+      <literal>_include</literal> für die Treffer;
+      <literal>_include:iterate</literal>, eines nach dem anderen, wie sie in
+      der Anfrage stehen, jedes für das, was vor ihm hinzugefügt wurde;
+      <literal>_revinclude</literal> für die Treffer;
+      <literal>_revinclude:iterate</literal> für alles, was bis dahin
+      hinzugefügt wurde.</para>
+    <screen>Observation?_id=o1&amp;_include=Observation:subject&amp;_include:iterate=Patient:general-practitioner =&gt; 1: Observation/o1 Patient/p1(include) Practitioner/gp1(include)
+Observation?_id=o6&amp;_include=Observation:has-member&amp;_include:iterate=Observation:subject =&gt; 1: Observation/o6 Observation/o1(include) Observation/o3(include) Patient/p1(include)
+Patient?_id=p1&amp;_revinclude=Encounter:patient&amp;_revinclude:iterate=Observation:encounter =&gt; 1: Patient/p1 Encounter/e1(include) Observation/o3(include) Observation/o1(include)</screen>
+    <para>Ein <literal>_include:iterate</literal> folgt deshalb nicht dem,
+      was es selbst hinzugefügt hat (ein zweites dahinter tut es, ein zweites
+      davor nicht). Es geht auch nicht von den Treffern aus, und es sieht
+      nicht, was ein <literal>_revinclude</literal> hinzufügt, denn das kommt
+      später. <literal>_revinclude:iterate</literal> beachtet nur die
+      mitgelieferten Ressourcen des <emphasis>ersten</emphasis> Typs, auf den
+      der Parameter verweisen kann, in der Reihenfolge des Modells: Bei
+      <literal>Patient:general-practitioner</literal> ist das die
+      Organization; die Patienten eines mitgelieferten Practitioners werden
+      also nicht hinzugefügt. Mit <literal>:iterate</literal> fügt ein
+      Parameter, den der Typ nicht hat, nichts hinzu und wird nicht
+      abgelehnt. <literal>:recurse</literal> wird abgelehnt.</para>
+    <screen>Observation?_id=o1&amp;_include:iterate=Observation:subject =&gt; 1: Observation/o1
+Observation?_id=o1&amp;_include=Observation:encounter&amp;_include:iterate=Encounter:patient&amp;_include:iterate=Patient:general-practitioner =&gt; 1: Observation/o1 Encounter/e1(include) Patient/p1(include) Practitioner/gp1(include)
+Observation?_id=o1&amp;_include=Observation:encounter&amp;_include:iterate=Patient:general-practitioner&amp;_include:iterate=Encounter:patient =&gt; 1: Observation/o1 Encounter/e1(include) Patient/p1(include)
+Patient?_id=p1&amp;_revinclude=Encounter:patient&amp;_include:iterate=Encounter:practitioner =&gt; 1: Patient/p1 Encounter/e1(include)
+Patient?_id=p1&amp;_include=Patient:general-practitioner&amp;_revinclude:iterate=Patient:general-practitioner =&gt; 1: Patient/p1 Practitioner/gp1(include)
+Observation?_id=o1&amp;_include:recurse=Observation:subject =&gt; 400 Unknown search parameter: _include</screen>
+  </section>
+
+  <section xml:id="user-search-sort">
+    <title>Sortieren</title>
+    <para><indexterm significance="preferred"><primary><literal>_sort</literal></primary></indexterm><literal>_sort</literal>
+      nimmt Sortierschlüssel an, durch Kommas getrennt; ein Bindestrich vor
+      einem Schlüssel steht für die absteigende Reihenfolge. Ohne
+      Sortierschlüssel gilt die Reihenfolge der letzten Änderung, die neueste
+      zuerst. Ressourcen, die für einen Schlüssel keinen Wert haben,
+      stehen in beiden Richtungen am Ende, und Ressourcen, die in allen
+      Schlüsseln gleich sind, stehen in der Reihenfolge ihrer IDs. Von
+      mehreren Parametern <literal>_sort</literal> zählt der letzte.</para>
+    <screen>Patient?_sort=birthdate =&gt; 4: Patient/p2 Patient/p1 Patient/p4 Patient/p3
+Patient?_sort=-birthdate =&gt; 4: Patient/p3 Patient/p4 Patient/p1 Patient/p2
+Patient?_sort=gender,-birthdate =&gt; 4: Patient/p4 Patient/p1 Patient/p3 Patient/p2
+Patient?_sort=gender&amp;_sort=birthdate =&gt; 4: Patient/p2 Patient/p1 Patient/p4 Patient/p3
+Observation?_sort=date =&gt; 6: Observation/o4 Observation/o5 Observation/o3 Observation/o1 Observation/o2 Observation/o6
+Observation?_sort=-date =&gt; 6: Observation/o2 Observation/o1 Observation/o3 Observation/o5 Observation/o4 Observation/o6</screen>
+    <para>Ein Schlüssel ist <literal>_lastUpdated</literal> oder ein
+      Parameter des Typs, und zwar ein String (sortiert ohne Unterscheidung
+      von Groß- und Kleinschreibung), ein Token, ein Datum (sortiert nach dem
+      Beginn seiner Zeitspanne) oder eine Zahl. Hat eine Ressource für einen
+      Schlüssel mehrere Werte, so entscheidet einer davon, und welcher es
+      ist, bestimmt die Datenbank
+      (<xref linkend="user-search-databases"/>). Ein Referenzparameter ist
+      nur zusammen mit dem Typ und dem Schlüssel seines Ziels ein
+      Sortierschlüssel, <literal>reference:Type.key</literal>:</para>
+    <screen>Patient?_sort=general-practitioner:Practitioner.family =&gt; 4: Patient/p3 Patient/p1 Patient/p2 Patient/p4
+Observation?_sort=patient:Patient.birthdate,-date =&gt; 6: Observation/o2 Observation/o1 Observation/o3 Observation/o5 Observation/o6 Observation/o4</screen>
+    <para>Alles andere wird abgelehnt: <literal>_id</literal>, ein ganzer
+      Name (<literal>name</literal>, <literal>phonetic</literal>; sortieren
+      Sie nach <literal>family</literal> oder <literal>given</literal>), eine
+      Quantity, eine URI, ein zusammengesetzter Parameter, eine Referenz ohne
+      ihr Ziel und <literal>_sort:desc</literal>.</para>
+    <screen>Patient?_sort=general-practitioner =&gt; 400 Sorting by reference parameter 'general-practitioner' requires chaining syntax: _sort=general-practitioner:&lt;TargetType&gt;.&lt;property&gt;.
+Patient?_sort=name =&gt; 400 Sort 'name' is not supported.
+Patient?_sort=_id =&gt; 400 Sort '_id' is not supported.
+Observation?_sort=value-quantity =&gt; 400 Sort 'value-quantity' is not supported.
+Patient?_sort:desc=birthdate =&gt; 400 Unknown search parameter: _sort</screen>
+  </section>
+
+  <section xml:id="user-search-paging">
+    <title>Seiten: <literal>_count</literal>, <literal>_offset</literal>, die Links und <literal>_total</literal></title>
+    <para><indexterm significance="preferred"><primary><literal>_count</literal></primary></indexterm><indexterm significance="preferred"><primary><literal>_offset</literal></primary></indexterm><indexterm><primary>Blättern</primary></indexterm>Eine
+      Seite hat zwanzig Treffer, wenn <literal>_count</literal> keine andere
+      Zahl nennt, und höchstens tausend. Ein <literal>_count</literal>, das
+      keine ganze Zahl ist, wird nicht beachtet, und eines unter 0 gilt als
+      0. <literal>_offset</literal> sagt, wie viele Treffer übersprungen
+      werden; ein Wert unter 0 gilt als 0, also als die erste Seite. Die
+      Gesamtzahl ist die aller Treffer.</para>
+    <screen>Patient?_count=2 =&gt; 4: Patient/p4 Patient/p3
+Patient?_count=2&amp;_offset=2 =&gt; 4: Patient/p2 Patient/p1
+Patient?_count=2&amp;_offset=3 =&gt; 4: Patient/p1
+Patient?_offset=10 =&gt; 4: 
+Patient?_count=2&amp;_offset=-1 =&gt; 4: Patient/p4 Patient/p3
+Patient?_count=abc =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1</screen>
+    <para><indexterm><primary>Bundle</primary><secondary>Links einer Suche</secondary></indexterm>Die
+      Links des Bundles führen weiter. <literal>self</literal> ist die
+      Anfrage, wie sie ankam; <literal>next</literal> ist vorhanden, solange
+      hinter dieser Seite noch Treffer kommen, <literal>previous</literal>
+      auf jeder Seite außer der ersten. <literal>first</literal> und
+      <literal>last</literal> gibt es nicht. Die Links enthalten dieselbe Suche
+      mit einem anderen <literal>_offset</literal>, neu geschrieben (aus
+      einem Komma wird <literal>%2c</literal>):</para>
+    <screen>Patient?_count=2&amp;gender=male,female
+{"relation":"self","url":"http://localhost:&lt;port&gt;/fire/Patient?_count=2\u0026gender=male,female"}
+{"relation":"next","url":"http://localhost:&lt;port&gt;/fire/Patient?_count=2\u0026gender=male%2cfemale\u0026_offset=2"}
+Patient?gender=male,female&amp;_count=2&amp;_offset=2
+{"relation":"self","url":"http://localhost:&lt;port&gt;/fire/Patient?gender=male,female\u0026_count=2\u0026_offset=2"}
+{"relation":"previous","url":"http://localhost:&lt;port&gt;/fire/Patient?gender=male%2cfemale\u0026_count=2\u0026_offset=0"}</screen>
+    <para>Zwischen zwei Seiten merkt sich der Server nichts. Jede Seite ist
+      eine eigene Suche, gezählt und geholt, wenn sie verlangt wird. Kommen
+      zwischen zwei Anfragen Ressourcen hinzu, verschwinden welche oder
+      ändern sie sich, so verschiebt sich daher, was eine Seite enthält.
+      Sortieren Sie nach etwas, das sich nicht ändert, so sind die Seiten
+      beständiger als in der voreingestellten Reihenfolge, die der letzten
+      Änderung folgt.</para>
+    <para><indexterm significance="preferred"><primary><literal>_total</literal></primary></indexterm><indexterm><primary><literal>_summary</literal></primary></indexterm>Wenn
+      Sie nur die Anzahl wissen wollen, fragen Sie mit
+      <literal>_summary=count</literal> oder <literal>_count=0</literal>: Sie
+      erhalten die Gesamtzahl, keine Einträge und außer
+      <literal>self</literal> keinen Link. <literal>_total=none</literal>
+      lässt die Gesamtzahl weg und mit ihr den Link <literal>next</literal>,
+      ob noch Treffer kommen oder nicht. Jeder andere Wert von
+      <literal>_total</literal> ändert nichts: Die Gesamtzahl wird immer
+      genau gezählt.</para>
+    <screen>Patient?_summary=count =&gt; 4: 
+Patient?_count=0 =&gt; 4: 
+Patient?_total=none&amp;_count=2 =&gt; -: Patient/p4 Patient/p3
+Patient?_total=estimate&amp;_count=2 =&gt; 4: Patient/p4 Patient/p3
+Patient?_total=none&amp;_count=2
+{"relation":"self","url":"http://localhost:&lt;port&gt;/fire/Patient?_total=none\u0026_count=2"}</screen>
+  </section>
+
+  <section xml:id="user-search-summary">
+    <title><literal>_summary</literal> und <literal>_elements</literal></title>
+    <para><indexterm significance="preferred"><primary><literal>_summary</literal></primary></indexterm><indexterm significance="preferred"><primary><literal>_elements</literal></primary></indexterm><literal>_elements</literal>
+      nennt die Member einer Ressource, die in der Antwort stehen sollen, mit
+      den Namen, die sie auf der obersten Ebene der Ressource haben, durch
+      Kommas getrennt; <literal>resourceType</literal>,
+      <literal>id</literal> und <literal>meta</literal> sind immer dabei. Ein
+      Pfad in einen Member hinein (<literal>name.family</literal>) nennt
+      nichts. Von mehreren <literal>_elements</literal> zählt das erste.
+      Mitgelieferte Ressourcen werden ebenso gekürzt.</para>
+    <screen>Patient?_id=p4&amp;_elements=name,gender
+{"resourceType":"Patient","id":"p4",
+"name":[{"family":"\u00D6zdemir","given":["Ava"]}],
+"gender":"female",
+"meta":{"versionId":"1","lastUpdated":"&lt;time&gt;",
+"tag":[{"system":"http://terminology.hl7.org/CodeSystem/v3-ObservationValue",
+"code":"SUBSETTED"}]}}
+Patient?_id=p4&amp;_elements=name.family
+{"resourceType":"Patient","id":"p4",
+"meta":{"versionId":"1","lastUpdated":"&lt;time&gt;",
+"tag":[{"system":"http://terminology.hl7.org/CodeSystem/v3-ObservationValue",
+"code":"SUBSETTED"}]}}</screen>
+    <para>Eine gekürzte Ressource ist als solche am Meta-Tag
+      <literal>SUBSETTED</literal> in ihrem <literal>meta</literal> zu
+      erkennen. <literal>_summary</literal> hat vier Werte, die etwas
+      bewirken: <literal>count</literal>
+      (<xref linkend="user-search-paging"/>); <literal>text</literal>, das
+      <literal>resourceType</literal>, <literal>id</literal>,
+      <literal>meta</literal> und <literal>text</literal> übrig lässt;
+      <literal>data</literal>, das den Member <literal>text</literal>
+      weglässt; und <literal>true</literal>, das nichts weglässt und nur das
+      Tag setzt, denn der Server kennt keine Summary-Elemente.</para>
+    <screen>Patient?_id=p4&amp;_summary=true
+{"resourceType":"Patient","id":"p4",
+"name":[{"family":"\u00D6zdemir","given":["Ava"]}],
+"gender":"female","birthDate":"1990-11-20","deceasedBoolean":true,
+"meta":{"versionId":"1","lastUpdated":"&lt;time&gt;",
+"tag":[{"system":"http://terminology.hl7.org/CodeSystem/v3-ObservationValue",
+"code":"SUBSETTED"}]}}
+Patient?_id=p4&amp;_summary=text
+{"resourceType":"Patient","id":"p4",
+"meta":{"versionId":"1","lastUpdated":"&lt;time&gt;",
+"tag":[{"system":"http://terminology.hl7.org/CodeSystem/v3-ObservationValue",
+"code":"SUBSETTED"}]}}</screen>
+  </section>
+
+  <section xml:id="user-search-post">
+    <title>Suchen per POST</title>
+    <para><indexterm significance="preferred"><primary>POST <literal>_search</literal></primary></indexterm><indexterm><primary>Suche</primary><secondary>per POST</secondary></indexterm>Dieselbe
+      Suche ist auch als <literal>POST</literal> an
+      <literal>_search</literal> unter dem Typ möglich, mit den Parametern
+      als Formular im Rumpf. Parameter im Query-String werden ebenfalls
+      angenommen, sie stehen hinter denen des Formulars.</para>
+    <programlisting language="sh">curl -s -d 'name=brown&amp;_sort=family&amp;_count=1' "$BASE/Patient/_search"
+curl -s -d 'gender=male' "$BASE/Patient/_search?name=brown&amp;_sort=family"
+curl -s --data-urlencode 'code-value-quantity=8867-4$gt80' "$BASE/Observation/_search"</programlisting>
+    <para>Hier stehen von der ersten Antwort die Links, die Gesamtzahl und
+      die Adresse ihres Eintrags, von den anderen die Gesamtzahl und die
+      Adressen:</para>
+    <screen>POST Patient/_search name=brown&amp;_sort=family&amp;_count=1
+{"relation":"self","url":"http://localhost:&lt;port&gt;/fire/Patient?name=brown\u0026_sort=family\u0026_count=1"}
+{"relation":"next","url":"http://localhost:&lt;port&gt;/fire/Patient?name=brown\u0026_sort=family\u0026_count=1\u0026_offset=1"}
+"total":3
+"fullUrl":"http://localhost:&lt;port&gt;/fire/Patient/p1"
+POST Patient/_search?name=brown&amp;_sort=family gender=male
+"total":2
+"fullUrl":"http://localhost:&lt;port&gt;/fire/Patient/p2"
+"fullUrl":"http://localhost:&lt;port&gt;/fire/Patient/p3"
+POST Observation/_search code-value-quantity=8867-4$gt80
+"total":1
+"fullUrl":"http://localhost:&lt;port&gt;/fire/Observation/o2"</screen>
+    <para>Die Links einer solchen Antwort sind die derselben Suche per
+      <literal>GET</literal>: Sie enthalten, was im Formular stand, und
+      dahinter, was im Query-String stand. Ein <literal>GET</literal> auf den
+      Link <literal>next</literal> von oben liefert die zweite Seite. Ein
+      Parameter, der mehrmals angegeben wurde, im Formular oder in beiden,
+      steht ebenso oft im Link, seine Werte hintereinander. Was als
+      Formular gesendet wurde, um es aus einer Adresse herauszuhalten, findet
+      sich also in den Adressen der Antwort wieder. Darf es dort nicht
+      stehen, so sendet der Client stattdessen das Formular noch einmal, mit
+      einem <literal>_offset</literal>.</para>
+  </section>
+
+  <section xml:id="user-search-databases">
+    <title>Was von der Datenbank abhängt</title>
+    <para><indexterm><primary>PostgreSQL</primary><secondary>was bei einer Suche anders ist</secondary></indexterm><indexterm><primary>SQLite</primary><secondary>lange Listen von Alternativen</secondary></indexterm>Die
+      Beispiele dieses Kapitels laufen mit SQLite. Ein Server mit PostgreSQL
+      18 beantwortet deren Skript bis auf zwei Zeilen gleich. Diese Zeilen
+      zeigen zwei der fünf Punkte, in denen eine Suche von der Datenbank
+      abhängt:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Buchstaben außerhalb von ASCII. Bei PostgreSQL wird eine
+          Zeichenkette ohne Unterscheidung von Groß- und Kleinschreibung
+          gefunden, soweit die Locale der Datenbank Groß- und
+          Kleinbuchstaben kennt: Mit <literal>en_US.utf8</literal> findet
+          <literal>özdemir</literal> Özdemir und
+          <literal>ștefan</literal> Ștefan. Bei SQLite wird ein Buchstabe
+          außerhalb von ASCII nur so gefunden, wie er geschrieben ist;
+          <literal>name:not=özdemir</literal> findet deshalb auch einen
+          Patienten mit dem Namen Özdemir
+          (<xref linkend="user-search-string"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Die Reihenfolge von Zeichenketten beim Sortieren. SQLite
+          vergleicht die Bytes der Werte in Kleinbuchstaben, und damit steht
+          Özdemir hinter Taylor. PostgreSQL sortiert nach der Sortierfolge
+          seiner Datenbank; mit <literal>en_US.utf8</literal> steht Özdemir
+          zwischen Brownlow und Taylor.</para>
+      </listitem>
+      <listitem>
+        <para>Der Wert, der entscheidet, wenn eine Ressource für einen
+          Sortierschlüssel mehrere hat. Werden Observations nach
+          <literal>patient:Patient.family</literal> sortiert, so nimmt SQLite
+          bei dem Patienten mit zwei Familiennamen den Geburtsnamen und
+          PostgreSQL den anderen.</para>
+      </listitem>
+      <listitem>
+        <para>Sehr lange Zahlen. SQLite vergleicht eine Quantity oder eine
+          Zahl mit etwa 15 signifikanten Ziffern, PostgreSQL mit jeder
+          Ziffer (<xref linkend="user-not-here-search"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Wie viele Alternativen eine Bedingung haben darf. Sie werden
+          mit Kommas geschrieben oder stammen aus einer Kette oder einer
+          umgekehrten Kette, die viele Ressourcen erfüllen. Beide Datenbanken
+          beantworten eine Suche mit zehntausend Alternativen für einen
+          Parameter, und mehr liefert eine Kette oder eine umgekehrte Kette
+          nicht. Viel längere Listen
+          stoßen an eine Grenze der Datenbank, und die Antwort ist Status 503
+          (<computeroutput>The data store is currently
+          unavailable. Please retry later.</computeroutput>, der
+          Datenspeicher sei zurzeit nicht verfügbar, man möge es später noch
+          einmal versuchen): In den Läufen für dieses Buch beantwortete
+          SQLite siebzehntausend und scheiterte an zweiunddreißigtausend,
+          PostgreSQL beantwortete vierzigtausend und scheiterte an
+          siebzigtausend. Der Server lief danach jedes Mal weiter. Lange
+          Listen brauchen auch ihre Zeit: In diesen Läufen wurden mit SQLite
+          tausend Alternativen in etwa einer Zehntelsekunde oder weniger
+          beantwortet, zehntausend in einer bis zehn Sekunden und eine Kette,
+          die zehntausend Ressourcen erfüllen, in etwa zehn.</para>
+      </listitem>
+    </itemizedlist>
+    <screen>Patient?_sort=family =&gt; 4: Patient/p1 Patient/p2 Patient/p3 Patient/p4</screen>
+    <para>ist die Reihenfolge, in die SQLite die vier Familiennamen
+      bringt.</para>
+  </section>
+
+  <section xml:id="user-search-refused">
+    <title>Was abgelehnt und was übergangen wird</title>
+    <para><indexterm><primary>Suche</primary><secondary>was abgelehnt wird</secondary></indexterm><indexterm><primary><literal>Prefer</literal></primary></indexterm>Mit
+      Status 400 und einem OperationOutcome werden abgelehnt:</para>
+    <itemizedlist>
+      <listitem>
+        <para>ein Parameter, den der Typ nicht hat, auch mit
+          <literal>Prefer: handling=lenient</literal>, das der Server nicht
+          liest. Ein Name wird nur so angenommen, wie er geschrieben ist.
+          Ein Parameter, den der Typ nicht hat, wird in diesen Fällen nicht
+          abgelehnt und ist keine Bedingung: wenn er keinen Wert hat, wenn
+          er den Modifikator
+          <literal>:missing</literal> oder <literal>:not</literal> hat oder
+          wenn sein Name der eines der vier zusammengesetzten Parameter ist
+          und sein Wert kein Dollarzeichen enthält;</para>
+      </listitem>
+      <listitem>
+        <para>die Parameter für alle Ressourcen, die der Server nicht hat:
+          <literal>_text</literal>, <literal>_content</literal>,
+          <literal>_filter</literal>, <literal>_tag</literal>,
+          <literal>_profile</literal>, <literal>_security</literal>,
+          <literal>_source</literal>, <literal>_list</literal>,
+          <literal>_type</literal> sowie ein <literal>_has</literal>, hinter
+          dem nichts steht;</para>
+      </listitem>
+      <listitem>
+        <para>die beiden Parameter vom Typ special,
+          <literal>near</literal> bei Location und
+          <literal>section-text</literal> bei Composition, und jeder
+          zusammengesetzte Parameter außer den vieren aus
+          <xref linkend="user-search-composite"/> und dem einen von Device,
+          der dort genannt ist;</para>
+      </listitem>
+      <listitem>
+        <para>ein Wert einer Quantity oder einer Zahl, der sich nicht lesen
+          lässt oder ein Präfix hat, das dieser Parameter nicht annimmt; ein
+          Wert von <literal>_lastUpdated</literal> oder von einem der sechs
+          Datumsparameter, die der Server als Spalte führt
+          (<xref linkend="user-search-id"/>), wenn er kein Datum ist;</para>
+      </listitem>
+      <listitem>
+        <para>ein boolescher Wert, der weder <literal>true</literal> noch
+          <literal>false</literal> ist
+          (<xref linkend="user-search-token"/>);</para>
+      </listitem>
+      <listitem>
+        <para>wenn die Seite einen Treffer hat, ein
+          <literal>_revinclude</literal> mit einem Parameter, den sein Typ
+          nicht hat (<xref linkend="user-search-include"/>);</para>
+      </listitem>
+      <listitem>
+        <para>ein Sortierschlüssel, nach dem sich der Typ nicht sortieren
+          lässt (<xref linkend="user-search-sort"/>).</para>
+      </listitem>
+    </itemizedlist>
+    <screen>Patient?nonsense=1 =&gt; 400 Unknown search parameter: nonsense
+Patient?nonsense= =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?nonsense:missing=true =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?nonsense:not=x =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?code-value-quantity=x =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1
+Patient?Name=brown =&gt; 400 Unknown search parameter: Name
+Patient?_text=brown =&gt; 400 Unknown search parameter: _text
+Patient?_content=brown =&gt; 400 Unknown search parameter: _content
+Patient?_filter=x =&gt; 400 Unknown search parameter: _filter
+Patient?_tag=x =&gt; 400 Unknown search parameter: _tag
+Location?near=52.5|13.4 =&gt; 400 Unknown search parameter: near
+Composition?section-text=x =&gt; 400 Unknown search parameter: section-text</screen>
+
+    <para>Was der Server sonst nicht beherrscht, übergeht er, mit Status 200
+      und einer Antwort, die größer oder kleiner ist als das Verlangte oder
+      etwas anderes enthält. Diese Fälle stehen jeweils dort, wo sie
+      hingehören, und hier noch einmal zusammen, weil sie keiner Antwort
+      anzusehen sind:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Ein unbekannter Modifikator wird weggelassen, und
+          <literal>:not</literal> ist außer bei einem String oder einem Token
+          keine Bedingung (<xref linkend="user-search-modifiers"/>). Auch ein
+          Token, das nur aus einem senkrechten Strich besteht, ist keine
+          (<xref linkend="user-search-token"/>), und ein System ohne Code
+          wird bei einer Quantity nicht beachtet
+          (<xref linkend="user-search-quantity"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Ein Datum mit <literal>ap</literal> oder eines, das sich nicht
+          lesen lässt, ist keine Bedingung
+          (<xref linkend="user-search-date"/>).</para>
+      </listitem>
+
+      <listitem>
+        <para>Eine Kette über etwas, das keine Referenz ist, findet nichts
+          (<xref linkend="user-search-chains"/>). Eine umgekehrte Kette über
+          einen Typ oder eine Referenz, die es nicht gibt, und eine Kette in
+          einer umgekehrten Kette sind keine Bedingung, ein zusammengesetzter
+          Parameter hinter dem Punkt einer Kette wird nicht beachtet, und ein
+          <literal>_id</literal> neben einer umgekehrten Kette wird
+          weggelassen (<xref linkend="user-search-has"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Ein zusammengesetzter Wert ohne sein Dollarzeichen ist keine
+          Bedingung (<xref linkend="user-search-composite"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Ein <literal>_include</literal>, das zu nichts passt, fügt
+          nichts hinzu (<xref linkend="user-search-include"/>).</para>
+      </listitem>
+      <listitem>
+        <para>Ketten, umgekehrte Ketten, zusammengesetzte Parameter und
+          <literal>_revinclude</literal> beachten höchstens zehntausend
+          Ressourcen.</para>
+      </listitem>
+    </itemizedlist>
+    <para><indexterm><primary>bedingte Interaktionen</primary><secondary>strenger als eine Suche</secondary></indexterm>All
+      das gilt für eine Suche. Bedingtes Anlegen, Aktualisieren und Löschen,
+      deren Kriterien wie eine Suche geschrieben werden, übergehen nichts:
+      Ein Kriterium, das hier keine Bedingung wäre, wird dort mit Status 400
+      abgelehnt (<xref linkend="user-rest-criteria"/>).</para>
+    <para>In <xref linkend="user-not-here"/> steht dies zusammen mit allem
+      anderen, was der Server nicht tut.</para>
+  </section>
+</chapter>

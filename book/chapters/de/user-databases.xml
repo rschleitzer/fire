@@ -1,0 +1,923 @@
+<chapter xml:id="user-databases">
+  <title>Die Datenbank: was sie enthält und wie sie gepflegt wird</title>
+  <para>Alles, was der Server weiß, steht in seiner Datenbank; eigene
+    Dateien schreibt er nicht. Dieses Kapitel ist für alle, die einen
+    Server betreiben und diese Datenbank pflegen: welche Tabellen es gibt
+    und was das Anlegen, das Aktualisieren und das Löschen darin
+    hinterlassen, wie Sie in die Tabellen hineinsehen, worin sich
+    PostgreSQL, SQLite und SQL Server unterscheiden, was es bedeutet, dass
+    der C#-Server mit derselben Datenbank weiterarbeiten kann, was der
+    Server für die Pflege anbietet und was zu einer Sicherung gehört. Wie
+    Sie eine Datenbank bereitstellen und dem Server nennen, steht in
+    <xref linkend="install-databases"/>; wie Daten hineinkommen, steht in
+    <xref linkend="user-loading"/>.</para>
+  <para>Was hier gezeigt wird, wurde mit SQLite und mit PostgreSQL 18
+    ausgeführt. Was dieses Kapitel über SQL Server sagt, ist aus dem
+    Quelltext und aus dem Schema gelesen, das der Generator dafür
+    schreibt, und wurde nicht ausgeführt.</para>
+
+  <section xml:id="user-databases-holds">
+    <title>Die Tabellen eines Ressourcentyps</title>
+    <para><indexterm significance="preferred"><primary>Tabellen</primary></indexterm><indexterm><primary>Schema</primary></indexterm>Beim
+      ersten Start mit einer leeren Datenbank legt der Server die Tabellen
+      aller Ressourcentypen des Modells an, ob sie benutzt werden oder
+      nicht. Mit dem unveränderten Modell sind das 146 Typen und bei SQLite
+      1826 Tabellen. Jeder Typ hat drei Arten von Tabellen. Bei
+      <literal>Patient</literal> heißen sie in PostgreSQL so:</para>
+    <variablelist>
+      <varlistentry>
+        <term><literal>"Patient"</literal></term>
+        <listitem>
+          <para><indexterm><primary>Ressourcentabelle</primary></indexterm>Die
+            Ressourcentabelle mit einer Zeile für jeden Patienten, den es
+            jetzt gibt: <literal>id</literal>,
+            <literal>version_id</literal>,
+            <literal>last_updated</literal>, <literal>content</literal>
+            und eine Spalte für jeden Suchparameter, dessen Wert ein
+            einzelner einfacher Member auf der obersten Ebene der
+            Ressource ist – bei einem Patienten
+            <literal>active</literal> und <literal>gender</literal>, bei
+            einer Observation <literal>status</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>"Patient".resource_history</literal></term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary>Historientabelle</primary></indexterm><indexterm><primary><literal>resource_history</literal></primary></indexterm>Die
+            Versionen, die ersetzt oder gelöscht wurden, je eine Zeile,
+            mit den Spalten der Ressourcentabelle und zwei weiteren:
+            <literal>history_operation</literal> und
+            <literal>history_timestamp</literal>. Der Schlüssel dieser
+            Tabelle ist <literal>id</literal> zusammen mit
+            <literal>version_id</literal>. Das Modell kann festlegen, dass
+            ein Typ keine Historie führt; ein solcher Typ hat keine
+            Historientabelle. Im unveränderten Modell hat jeder Typ
+            eine.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>"Patient".search_name</literal>,
+          <literal>"Patient".search_birthdate</literal>, …</term>
+        <listitem>
+          <para><indexterm><primary>Suchtabelle</primary><secondary>was sie enthält</secondary></indexterm>Je
+            eine Suchtabelle für jeden anderen Suchparameter des Typs, mit
+            einer Zeile für jeden Wert, den eine Ressource dafür hat. Sie
+            heißt wie der Parameter, in Kleinbuchstaben und mit einem
+            Unterstrich statt eines Bindestrichs: Zu
+            <literal>address-city</literal> gehört
+            <literal>search_address_city</literal>. Ein Patient hat
+            zwanzig Suchtabellen, alle Typen zusammen haben 1533.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Eine Suchtabelle beginnt mit <literal>id</literal>, der Nummer
+      des Werts innerhalb seiner Ressource, von 0 an gezählt, und mit
+      <literal>resource_id</literal>, der Ressource; beide zusammen sind
+      der Schlüssel. Die übrigen Spalten hängen vom Typ des Suchparameters
+      ab:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="1*"/>
+        <colspec colwidth="3*"/>
+        <thead>
+          <row>
+            <entry>Parameter</entry>
+            <entry>Spalten</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>string, uri</entry>
+            <entry><literal>value</literal></entry>
+          </row>
+          <row>
+            <entry>token</entry>
+            <entry><literal>system</literal>, <literal>value</literal>,
+              <literal>display</literal> (in <literal>display</literal>
+              schreibt der Server nichts)</entry>
+          </row>
+          <row>
+            <entry>date</entry>
+            <entry><literal>value_low</literal>,
+              <literal>value_high</literal>: der erste und der letzte
+              Zeitpunkt, den der Wert umfasst, in Weltzeit</entry>
+          </row>
+          <row>
+            <entry>reference</entry>
+            <entry><literal>target_type</literal>,
+              <literal>target_id</literal>,
+              <literal>target_version</literal></entry>
+          </row>
+          <row>
+            <entry>number</entry>
+            <entry><literal>value</literal></entry>
+          </row>
+          <row>
+            <entry>quantity</entry>
+            <entry><literal>value</literal>, <literal>system</literal>,
+              <literal>code</literal>, <literal>unit</literal></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Die Zeilen einer Suchtabelle verweisen auf die Ressourcentabelle
+      und verschwinden mit ihrer Ressource (<literal>ON DELETE
+      CASCADE</literal>). Eine Suche wird aus diesen Tabellen und aus den
+      Spalten der Ressourcentabelle beantwortet
+      (<xref linkend="user-search"/>).</para>
+    <para><indexterm significance="preferred"><primary><literal>dbinfo</literal></primary></indexterm><indexterm><primary>Version einer Datenbank</primary></indexterm>Zwei
+      weitere Tabellen fallen unter keine dieser Arten.
+      <literal>fire_meta.dbinfo</literal> hat eine einzige Zeile, die
+      Version des Schemas: zuerst die Version des Modells, mit dem der
+      Server das Schema angelegt hat, danach die des letzten
+      Upgrade-Schritts, der ausgeführt wurde. Ein Server startet nicht mit
+      einer Datenbank, deren Version neuer ist als die seines Modells
+      (<xref linkend="install-updating"/>). Und nur bei PostgreSQL gibt es
+      <literal>"Binary".resource_data</literal> mit den Bytes eines
+      Binarys (<xref linkend="user-databases-three"/>).</para>
+    <para>Das SQL, das all dies anlegt, wird geschrieben, wenn der Server
+      erzeugt wird (<filename>tools/generate.sh</filename>), für jede der
+      drei Datenbanken, und zwar in das Verzeichnis
+      <filename role="made">server/fire/sql/</filename>
+      (<filename role="made">postgresql.schema.sql</filename>,
+      <filename role="made">sqlite.schema.sql</filename>,
+      <filename role="made">sqlserver.schema.sql</filename>).
+      <filename>tools/schema.sh</filename> bringt es in das Programm: Der
+      Server trägt sein Schema in sich und liest dafür keine Datei. Wenn
+      Sie ohne eine Datenbank sehen wollen, woraus eine Tabelle besteht,
+      lesen Sie diese Dateien.</para>
+  </section>
+
+  <section xml:id="user-databases-rows">
+    <title>Was beim Anlegen, Aktualisieren und Löschen geschrieben wird</title>
+    <para><indexterm><primary>Anlegen</primary><secondary>geschriebene Zeilen</secondary></indexterm><indexterm><primary>SQLite</primary><secondary>in die Datei hineinsehen</secondary></indexterm><indexterm><primary><command>sqlite3</command></primary></indexterm>Eine
+      SQLite-Datenbank ist eine einzige Datei, und
+      <command>sqlite3</command> liest sie, auch während der Server läuft.
+      SQLite kennt keine Schemas: Dort ist der Name des Typs der vordere
+      Teil des Tabellennamens. So finden Sie die Tabellen von
+      <literal>Patient</literal> und die Version des Schemas in der Datei
+      <filename role="made">fire.db</filename> eines Servers, der eben
+      gestartet wurde:</para>
+    <programlisting language="sh">sqlite3 fire.db "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'Patient%' ORDER BY name"
+sqlite3 fire.db "SELECT name, value FROM fire_meta_dbinfo"</programlisting>
+    <screen>Patient
+Patient_resource_history
+Patient_search_address
+Patient_search_address_city
+...
+Patient_search_phonetic
+Patient_search_telecom
+version|5.0.0</screen>
+    <para>Ein Patient in einer Datei
+      <filename role="made">patient.json</filename></para>
+    <programlisting language="json">{"resourceType":"Patient","id":"p1",
+ "identifier":[{"system":"urn:example:mrn","value":"4711"}],
+ "active":true,
+ "name":[{"family":"Chalmers","given":["Peter","James"]}],
+ "gender":"male","birthDate":"1974-12-25"}</programlisting>
+    <para>wird unter der ID <literal>p1</literal> angelegt:</para>
+    <programlisting language="sh">curl -s -o /dev/null -w '%{http_code}\n' -X PUT \
+  -H 'Content-Type: application/fhir+json' \
+  -d @patient.json http://localhost:5080/fire/Patient/p1
+sqlite3 -header fire.db "SELECT id, version_id, typeof(content), length(content), active, gender FROM Patient"
+sqlite3 fire.db "SELECT CAST(content AS TEXT) FROM Patient WHERE id = 'p1'"</programlisting>
+    <screen>201
+id|version_id|typeof(content)|length(content)|active|gender
+p1|1|blob|283|1|male
+{"resourceType":"Patient","id":"p1","identifier":[{"system":"urn:example:mrn","value":"4711"}],"active":true,"name":[{"family":"Chalmers","given":["Peter","James"]}],"gender":"male","birthDate":"1974-12-25","meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}}</screen>
+    <para><indexterm significance="preferred"><primary><literal>content</literal> (Spalte)</primary></indexterm><indexterm><primary>JSON</primary></indexterm>Die
+      Ressource wird vollständig gespeichert, in der Spalte
+      <literal>content</literal>, als die Bytes ihres JSON in UTF-8. Das
+      ist nicht der gesendete Text, denn dessen Zeilenumbrüche und
+      Leerzeichen sind weg, sondern der Text, mit dem der Server das Lesen
+      in JSON beantwortet, einschließlich der ID und des Members
+      <literal>meta</literal> mit Version und Zeit
+      (<literal>&lt;time&gt;</literal> steht für einen Zeitpunkt wie
+      <literal>2026-12-29T12:17:33.788\u002B00:00</literal>; das
+      Pluszeichen wird als diese Escape-Sequenz gespeichert). Die Spalte
+      ist binär – <literal>BLOB</literal> in SQLite,
+      <literal>bytea</literal> in PostgreSQL,
+      <literal>VARBINARY(MAX)</literal> in SQL Server. Eine Abfrage, die
+      sie lesen will, wandelt sie deshalb um, wie es oben
+      <literal>CAST</literal> tut. <literal>version_id</literal> und
+      <literal>last_updated</literal> sagen dasselbe wie
+      <literal>meta</literal>, damit die Datenbank danach sortieren und
+      auswählen kann.</para>
+    <para>Dieselbe Anfrage hat die Zeilen der Suchtabellen geschrieben.
+      Der Name ergibt drei Zeilen in <literal>search_name</literal>, das
+      Geburtsdatum einen ganzen Tag, vom ersten bis zum letzten
+      Zeitpunkt:</para>
+    <programlisting language="sh">sqlite3 -header fire.db "SELECT * FROM Patient_search_name"
+sqlite3 -header fire.db "SELECT * FROM Patient_search_identifier"
+sqlite3 -header fire.db "SELECT * FROM Patient_search_birthdate"</programlisting>
+    <screen>id|resource_id|value
+0|p1|Chalmers
+1|p1|Peter
+2|p1|James
+id|resource_id|system|value|display
+0|p1|urn:example:mrn|4711|
+id|resource_id|value_low|value_high
+0|p1|1974-12-25 00:00:00|1974-12-25 23:59:59.999</screen>
+    <para><indexterm><primary>Aktualisieren einer Ressource</primary><secondary>geschriebene Zeilen</secondary></indexterm><indexterm significance="preferred"><primary><literal>history_operation</literal></primary></indexterm>Eine
+      Aktualisierung – hier derselbe Patient ohne seinen zweiten
+      Vornamen – kopiert zuerst die vorhandene Zeile in die Historie,
+      überschreibt sie dann mit der neuen Version und schreibt die
+      Suchzeilen neu:</para>
+    <programlisting language="sh">sed 's/,"James"//' patient.json > update.json
+curl -s -o /dev/null -w '%{http_code}\n' -X PUT \
+  -H 'Content-Type: application/fhir+json' \
+  -d @update.json http://localhost:5080/fire/Patient/p1
+sqlite3 -header fire.db "SELECT id, version_id, length(content) FROM Patient"
+sqlite3 -header fire.db "SELECT id, version_id, length(content), history_operation FROM Patient_resource_history ORDER BY version_id"
+sqlite3 -header fire.db "SELECT * FROM Patient_search_name"</programlisting>
+    <screen>200
+id|version_id|length(content)
+p1|2|275
+id|version_id|length(content)|history_operation
+p1|1|283|UPDATE
+id|resource_id|value
+0|p1|Chalmers
+1|p1|Peter</screen>
+    <para><literal>history_operation</literal> gibt an, wodurch eine
+      Version in die Historie gekommen ist, nicht, wodurch sie entstanden
+      ist: Version 1 entstand beim Anlegen und steht dort als
+      <literal>UPDATE</literal>, weil eine Aktualisierung sie ersetzt hat.
+      <literal>history_timestamp</literal> ist der Zeitpunkt, zu dem sie
+      dorthin kam; <literal>last_updated</literal> bleibt die Zeit, zu der
+      die Version geschrieben wurde. Das Anlegen schreibt keine Zeile in
+      die Historie.</para>
+    <para><indexterm><primary>Löschen</primary><secondary>geschriebene Zeilen</secondary></indexterm>Das
+      Löschen kopiert die aktuelle Zeile als <literal>DELETE</literal> in
+      die Historie und entfernt sie aus der Ressourcentabelle; die
+      Suchzeilen verschwinden mit ihr:</para>
+    <programlisting language="sh">curl -s -o /dev/null -w '%{http_code}\n' -X DELETE \
+  http://localhost:5080/fire/Patient/p1
+sqlite3 fire.db "SELECT count(*) FROM Patient"
+sqlite3 -header fire.db "SELECT id, version_id, length(content), history_operation FROM Patient_resource_history ORDER BY version_id"
+sqlite3 fire.db "SELECT count(*) FROM Patient_search_name"</programlisting>
+    <screen>204
+0
+id|version_id|length(content)|history_operation
+p1|1|283|UPDATE
+p1|2|275|DELETE
+0</screen>
+    <para>Eine gelöschte Ressource ist also eine, die in der Historie eine
+      Zeile mit <literal>DELETE</literal> hat und in der Ressourcentabelle
+      keine Zeile. Mehr weiß der Server von einer Löschung nicht: Das
+      Lesen der Ressource beantwortet er mit 410, ihre Versionen lassen
+      sich weiterhin lesen, und wenn unter der ID wieder geschrieben wird,
+      geht es mit der nächsten Versionsnummer weiter
+      (<xref linkend="user-rest"/>). Jede der drei Anfragen war eine
+      Transaktion der Datenbank: Die Zeile der Ressource, die Kopie in der
+      Historie und die Suchzeilen werden zusammen geschrieben oder gar
+      nicht.</para>
+    <para>Die Befehle dieses Abschnitts sind das Beispiel
+      <filename>book/examples/user-databases/rows.sh</filename>.</para>
+  </section>
+
+  <section xml:id="user-databases-looking">
+    <title>In eine PostgreSQL-Datenbank hineinsehen</title>
+    <para><indexterm><primary>PostgreSQL</primary><secondary>in die Datenbank hineinsehen</secondary></indexterm><indexterm><primary><command>psql</command></primary></indexterm>Bei
+      PostgreSQL liegen die Ressourcentabellen im Schema
+      <literal>public</literal>, und jeder Typ hat für seine Historie und
+      seine Suchtabellen ein Schema, das so heißt wie er selbst. Die Namen
+      beginnen mit einem Großbuchstaben und müssen in Anführungszeichen
+      stehen. Das folgende Beispiel wurde mit <command>psql</command> in
+      der Datenbank des Servers ausgeführt, nachdem der Patient
+      <literal>p1</literal> aus dem vorigen Abschnitt dort angelegt und
+      aktualisiert worden war:</para>
+    <programlisting language="sql">\dt "Patient".*
+SELECT id, version_id, last_updated, octet_length(content) AS bytes, active, gender
+  FROM "Patient" WHERE id = 'p1';
+SELECT id, version_id, history_operation, history_timestamp
+  FROM "Patient".resource_history WHERE id = 'p1';
+SELECT * FROM "Patient".search_birthdate WHERE resource_id = 'p1';
+SELECT * FROM fire_meta.dbinfo;</programlisting>
+    <screen>                    List of relations
+ Schema  |            Name             | Type  |  Owner
+---------+-----------------------------+-------+----------
+ Patient | resource_history            | table | postgres
+ Patient | search_address              | table | postgres
+...
+ Patient | search_telecom              | table | postgres
+(21 rows)
+
+ id | version_id |         last_updated          | bytes | active | gender
+----+------------+-------------------------------+-------+--------+--------
+ p1 |          2 | 2026-12-29 12:52:47.771804+00 |   275 | t      | male
+(1 row)
+
+ id | version_id | history_operation |      history_timestamp
+----+------------+-------------------+------------------------------
+ p1 |          1 | UPDATE            | 2026-12-29 12:52:47.76717+00
+(1 row)
+
+ id | resource_id |       value_low        |         value_high
+----+-------------+------------------------+----------------------------
+  0 | p1          | 1974-12-25 00:00:00+00 | 1974-12-25 23:59:59.999+00
+(1 row)
+
+  name   | value
+---------+-------
+ version | 5.0.0
+(1 row)</screen>
+    <para>Als Text lesen Sie den Inhalt mit
+      <literal>convert_from</literal>:</para>
+    <programlisting language="sql">SELECT convert_from(content, 'UTF8') FROM "Patient" WHERE id = 'p1';</programlisting>
+    <para><indexterm><primary>Datenbank</primary><secondary>von Hand geändert</secondary></indexterm>Lesen
+      können Sie gefahrlos, während der Server läuft. Bei SQLite wartet
+      ein Schreibvorgang des Servers allerdings, bis ein laufender
+      Lesevorgang beendet ist; halten Sie Abfragen dort also kurz. Zum
+      Schreiben von Hand sind die Tabellen nicht gemacht: Eine
+      Ressource besteht aus ihrer Zeile, ihrer Historie und ihren
+      Suchzeilen zusammen, und nur der Server schreibt alle drei
+      gemeinsam. Wenn
+      Sie einen Inhalt mit einem eigenen <literal>UPDATE</literal> ändern,
+      antwortet der Server beim nächsten Lesen mit dem geänderten Inhalt.
+      Suchen dagegen finden die Ressource weiterhin nach dem, was vorher
+      darin stand, denn die Suchtabellen haben von der Änderung nichts
+      erfahren. Wer es trotzdem versucht, sollte vorher zweierlei
+      wissen:</para>
+    <itemizedlist>
+      <listitem>
+        <para><indexterm><primary>Fremdschlüssel</primary></indexterm><command>sqlite3</command>
+          achtet nicht auf Fremdschlüssel, wenn man es nicht verlangt. Ein
+          dort eingegebenes <literal>DELETE FROM Patient</literal> lässt
+          die Suchzeilen der Patienten zurück. Nach
+          <literal>PRAGMA foreign_keys = ON</literal> in derselben Sitzung
+          verschwinden sie mit ihrer Ressource, wie sie es auch beim
+          Server tun, der die Fremdschlüssel in jeder seiner Verbindungen
+          einschaltet.</para>
+      </listitem>
+      <listitem>
+        <para>Eine Zeile der Ressourcentabelle, die von Hand entfernt
+          wurde, ist für den Server keine Löschung: Das Lesen dieser ID
+          beantwortet er mit 404 wie bei einer Ressource, die es nie
+          gab – oder mit 410, wenn in der Historie noch eine frühere
+          Löschung dieser Ressource steht –, und die Versionen, die sie
+          hatte, bleiben in der Historie.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Was der Server anbietet, um eine Datenbank an der
+      FHIR-Schnittstelle vorbei zu ändern, steht in
+      <xref linkend="user-databases-upkeep"/>.</para>
+  </section>
+
+  <section xml:id="user-databases-three">
+    <title>Worin sich die drei Datenbanken unterscheiden</title>
+    <para><indexterm><primary>Datenbank</primary><secondary>worin sich die drei unterscheiden</secondary></indexterm>Bis
+      auf einige Suchen (<xref linkend="user-search-databases"/>) und die
+      Daten eines Binarys antwortet der Server mit allen drei Datenbanken
+      gleich, und die Tabellen enthalten dasselbe. Wer in die Datenbank
+      selbst hineinsieht, findet diese Unterschiede:</para>
+    <informaltable>
+      <tgroup cols="4">
+        <colspec colwidth="3*"/>
+        <colspec colwidth="4*"/>
+        <colspec colwidth="4*"/>
+        <colspec colwidth="4*"/>
+        <thead>
+          <row>
+            <entry/>
+            <entry>PostgreSQL</entry>
+            <entry>SQLite</entry>
+            <entry>SQL Server (laut Quelltext)</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>Ressourcentabelle</entry>
+            <entry><literal>"Patient"</literal></entry>
+            <entry><literal>"Patient"</literal></entry>
+            <entry><literal>[Patient]</literal></entry>
+          </row>
+          <row>
+            <entry>Historie</entry>
+            <entry><literal>"Patient".resource_history</literal></entry>
+            <entry><literal>Patient_resource_history</literal></entry>
+            <entry><literal>[Patient].resource_history</literal></entry>
+          </row>
+          <row>
+            <entry>Suchtabelle</entry>
+            <entry><literal>"Patient".search_name</literal></entry>
+            <entry><literal>Patient_search_name</literal></entry>
+            <entry><literal>[Patient].search_name</literal></entry>
+          </row>
+          <row>
+            <entry>Version</entry>
+            <entry><literal>fire_meta.dbinfo</literal></entry>
+            <entry><literal>fire_meta_dbinfo</literal></entry>
+            <entry><literal>[fire_meta].dbinfo</literal></entry>
+          </row>
+          <row>
+            <entry><literal>content</literal></entry>
+            <entry><literal>bytea</literal></entry>
+            <entry><literal>BLOB</literal></entry>
+            <entry><literal>VARBINARY(MAX)</literal></entry>
+          </row>
+          <row>
+            <entry>eine Zeitangabe</entry>
+            <entry><literal>timestamp with time zone</literal></entry>
+            <entry>Text, <literal>2026-12-29 12:17:33.788771</literal>,
+              Weltzeit</entry>
+            <entry><literal>DATETIME2</literal></entry>
+          </row>
+          <row>
+            <entry><literal>active</literal></entry>
+            <entry><literal>boolean</literal></entry>
+            <entry><literal>INTEGER</literal>, 1 oder 0</entry>
+            <entry><literal>BIT</literal></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <variablelist>
+      <varlistentry>
+        <term>Die Bytes eines Binarys</term>
+        <listitem>
+          <para><indexterm><primary><literal>Binary</literal></primary><secondary>wie es gespeichert wird</secondary></indexterm><indexterm significance="preferred"><primary><literal>resource_data</literal></primary></indexterm>Bei
+            PostgreSQL nimmt der Server den Member
+            <literal>data</literal> eines Binarys aus dem Inhalt heraus,
+            dekodiert ihn und bewahrt die Bytes in
+            <literal>"Binary".resource_data</literal> auf, mit einer Zeile
+            für jede Version; im gespeicherten Inhalt steht
+            <literal>"data":null</literal>, und beim Lesen setzt der
+            Server die Daten wieder ein. Bei SQLite und SQL Server gibt es
+            keine solche Tabelle: Die Daten bleiben im Inhalt, in base64,
+            wie sie gesendet wurden. Ein Binary mit dem Text
+            <quote>Hello, fire!</quote>, in PostgreSQL gespeichert:</para>
+          <programlisting language="sql">SELECT convert_from(content, 'UTF8') FROM "Binary";
+SELECT resource_id, version_id, convert_from(data, 'UTF8') FROM "Binary".resource_data;</programlisting>
+          <screen>{"resourceType":"Binary","id":"b1","contentType":"text/plain","data":null,"meta":{"versionId":"1","lastUpdated":"2026-12-29T12:28:59.788\u002B00:00"}}
+b1|1|Hello, fire!</screen>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Schreibvorgänge</term>
+        <listitem>
+          <para><indexterm><primary>SQLite</primary><secondary>immer nur ein Schreibvorgang</secondary></indexterm>SQLite
+            lässt immer nur eine Transaktion schreiben. Der Server nimmt
+            die Sperre, wenn ein Schreibvorgang beginnt. Zwei schreibende
+            Anfragen warten deshalb aufeinander, statt zu scheitern;
+            anders als bei den beiden anderen Datenbanken werden sie nicht
+            nebeneinander ausgeführt.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>Buchstaben außerhalb von ASCII</term>
+        <listitem>
+          <para><indexterm><primary>SQLite</primary><secondary>Groß- und Kleinschreibung</secondary></indexterm>Eine
+            Suche nach einer Zeichenkette vergleicht ohne Unterscheidung
+            von Groß- und Kleinschreibung. SQLite kennt Groß- und
+            Kleinbuchstaben nur bei den Buchstaben von ASCII: Ein Patient,
+            der mit dem Familiennamen <literal>Ärger</literal> gespeichert
+            ist, wird bei PostgreSQL mit
+            <literal>family=ärger</literal>,
+            <literal>family=Ärger</literal> und
+            <literal>family=ÄRGER</literal> gefunden, bei SQLite nur
+            mit den letzten beiden: Ein Buchstabe außerhalb von ASCII wird
+            dort verglichen, wie er geschrieben ist; ohne Unterscheidung
+            von Groß- und Kleinschreibung werden nur die Buchstaben von
+            ASCII verglichen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>history_timestamp</literal></term>
+        <listitem>
+          <para>Diese Zeit schreibt die Datenbank nach ihrer eigenen Uhr:
+            PostgreSQL auf die Mikrosekunde genau, SQLite auf die
+            Sekunde.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="user-databases-either">
+    <title>Beide Server auf derselben Datenbank</title>
+    <para><indexterm significance="preferred"><primary>C#-Server</primary></indexterm><indexterm><primary>Datenbank</primary><secondary>vom anderen Server geschrieben</secondary></indexterm>Der
+      Scaly-Server ist dafür gemacht, an die Stelle des C#-Servers zu
+      treten, den <filename>upstream/</filename> aus demselben Modell
+      erzeugt. Wie weit das geht, sagt <filename>README.md</filename>: Der
+      Scaly-Server <quote>beantwortet dieselben Anfragen mit denselben
+      Bytes und führt dieselben Tabellen mit demselben Inhalt, in
+      PostgreSQL, SQLite und SQL Server, sodass jeder der beiden Server
+      mit einer Datenbank weiterarbeiten kann, die der andere geschrieben
+      hat</quote>.</para>
+    <para>Wer eine solche Datenbank hat, für den bedeutet das:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Umgewandelt wird nichts, in keiner der beiden Richtungen. Der
+          eine Server wird beendet und der andere mit demselben
+          <envar>DatabaseType</envar> und demselben
+          <envar>ConnectionString</envar> gestartet – die Einstellungen
+          heißen so, wie der C#-Server sie liest. Die Tabellen, die dieses
+          Kapitel beschreibt, mit ihren Namen, ihren Spalten und ihrem
+          Inhalt, sind nach dem Satz des README auch die des
+          C#-Servers.</para>
+      </listitem>
+      <listitem>
+        <para>Der Scaly-Server liest bei seinem Start die Version in
+          <literal>dbinfo</literal>, gleich, wer sie geschrieben hat. Eine
+          Datenbank, deren Version neuer ist als das Modell dieses Servers,
+          wird abgelehnt. Was ein Start mit einer älteren tut und was der
+          Scaly-Server dabei nicht kann, steht in
+          <xref linkend="install-updating"/>.</para>
+      </listitem>
+      <listitem>
+        <para>Einer nach dem anderen: In dem Test, der unten genannt wird,
+          wechseln sich die Server ab. Ob beide eine Datenbank gleichzeitig
+          bedienen können, steht nirgends im Quellbaum, und kein Test darin
+          prüft es.</para>
+      </listitem>
+    </itemizedlist>
+    <para><indexterm><primary><filename>tools/measure.sh</filename></primary></indexterm>Die
+      Aussage sichert ein Test, keine Absicht:
+      <command>tools/measure.sh turns</command> baut beide Server und lässt
+      sie sich an einer Datenbank abwechseln, wobei jeder mit dem
+      weiterarbeitet, was der andere geschrieben hat. Ihre Antworten müssen
+      gleich sein, und ebenso die Zeilen, die sie für die Ressourcen des
+      Tests schreiben. Der Test braucht dotnet und, außer bei SQLite,
+      Docker. Zwei Läufe für dieses Buch, einer mit SQLite und einer mit
+      PostgreSQL, sind gelungen: Ein Patient ging durch vier Züge, die 223
+      Zeilen der Suchtabellen waren gleich, mehr als 460 Suchen, Historien
+      und Bundles beantworteten beide Server gleich, und ebenso 319
+      schreibende Schritte. Mit SQL Server wurde der Test nicht ausgeführt.
+      Beschrieben ist der Test in <xref linkend="dev-testing"/>, das Messen
+      insgesamt in <xref linkend="user-measuring"/>. Manches tut der
+      Scaly-Server nur deshalb, weil der C#-Server es tut; was Benutzer
+      davon bemerken, steht in <xref linkend="user-not-here"/>.</para>
+  </section>
+
+  <section xml:id="user-databases-upkeep">
+    <title>Eine Datenbank pflegen</title>
+    <para><indexterm significance="preferred"><primary>Wartung</primary></indexterm><indexterm significance="preferred"><primary>Wartungsrouten</primary></indexterm>Der
+      Server kennt einige Anfragen für die Pflege seiner Datenbank. Zwei
+      davon sind Anfragen an eine Ressource und liegen unter
+      <uri>/fire</uri>; die anderen liegen außerhalb davon, unter
+      <uri>/admin</uri> und <uri>/purgeschema</uri>, und der Server
+      beantwortet sie, wenn die Arbeit getan ist, mit einem
+      OperationOutcome vom Schweregrad
+      <literal>information</literal>.</para>
+    <warning>
+      <para><indexterm><primary>Authentifizierung</primary></indexterm>Keine
+        dieser Anfragen ist geschützt, außer dem Neuladen der Anfangsdaten
+        mit seinem Geheimnis. Wer den Port des Servers erreicht, kann die
+        Indizes der Datenbank entfernen, ihre gelöschten Daten endgültig
+        löschen oder eine Version zurücknehmen, das meiste davon mit einem
+        einfachen GET, das ein Browser oder ein Crawler ebenso leicht
+        sendet wie ein Mensch. Der Server ist dafür gedacht, hinter etwas
+        zu stehen, das entscheidet, wer anfragen darf
+        (<xref linkend="install-configuring"/>). Sorgen Sie dafür, dass
+        das, was davor steht, <uri>/admin</uri> und
+        <uri>/purgeschema</uri> denen vorbehält, die die Datenbank
+        pflegen.</para>
+    </warning>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="5*"/>
+        <colspec colwidth="4*"/>
+        <thead>
+          <row>
+            <entry>Anfrage</entry>
+            <entry>was sie tut</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>POST /fire/{type}/{id}/_rollback/{version}</literal></entry>
+            <entry>nimmt die aktuelle Version zurück</entry>
+          </row>
+          <row>
+            <entry><literal>POST /fire/{type}/{id}/$undelete</literal></entry>
+            <entry>stellt eine gelöschte Ressource wieder her</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/undelete/{type}</literal></entry>
+            <entry>stellt alle gelöschten Ressourcen eines Typs wieder
+              her</entry>
+          </row>
+          <row>
+            <entry><literal>GET</literal> oder <literal>POST /purgeschema/{type}</literal></entry>
+            <entry>löscht die gelöschten Ressourcen eines Typs
+              endgültig</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/indexes/drop</literal>,
+              <literal>GET /admin/indexes/create</literal></entry>
+            <entry>entfernt die Indizes für die Suche, legt sie neu
+              an</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/dropsearch/{type}/{parameter}</literal>,
+              <literal>GET /admin/createsearch/{type}/{parameter}</literal></entry>
+            <entry>entfernt eine Suchtabelle, legt sie an und füllt
+              sie</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/seed</literal>,
+              <literal>GET /admin/{secret}/reseed/{type}</literal></entry>
+            <entry>lädt die Anfangsdaten: <xref linkend="user-loading"/></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Die Beispiele dieses Abschnitts beginnen mit drei Patienten,
+      <literal>p1</literal> in seiner zweiten Version. Die Zeilen zeigen,
+      was in der Ressourcentabelle (<literal>current</literal>) und in der
+      Historie steht, mit ID, Version und Operation. Alle
+      Befehle zusammen stehen in
+      <filename>book/examples/user-databases/upkeep.sh</filename>.</para>
+    <screen>history|p1|1|UPDATE
+current|p1|2|
+current|p2|1|
+current|p3|1|</screen>
+
+    <section xml:id="user-databases-rollback">
+      <title>Eine Version zurücknehmen</title>
+      <para><indexterm significance="preferred"><primary>Rollback</primary></indexterm>Ein
+        Rollback macht den letzten Schreibvorgang einer Ressource
+        rückgängig, als hätte es ihn nie gegeben. Die genannte Version
+        muss die aktuelle sein:</para>
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/fire/Patient/p1/_rollback/2</programlisting>
+      <screen>{"resourceType":"Patient","id":"p1","name":[{"family":"Chalmers","given":["Peter"]}],"meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}}
+current|p1|1|
+current|p2|1|
+current|p3|1|</screen>
+      <para>Die Antwort ist die Ressource, wie sie jetzt ist. Version 2 ist
+        aus der Ressourcentabelle verschwunden, und Version 1 ist aus der
+        Historie dorthin zurückgekehrt, mit der Zeit, zu der sie
+        ursprünglich geschrieben wurde; die Suchzeilen sind wieder die von
+        Version 1. Nirgends ist festgehalten, dass es eine Version 2
+        gab – die nächste Aktualisierung legt eine neue Version 2 an. Jede
+        andere als die aktuelle Version wird mit 404 abgelehnt:</para>
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/fire/Patient/p1/_rollback/7</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/p1 rollback failed"}]}</screen>
+      <para>Die einzige Version einer Ressource wird nicht zurückgenommen,
+        denn danach bliebe nichts, was besagt, dass es die Ressource gab.
+        Die Antwort ist 409, und die Ressource bleibt, wie sie ist:</para>
+      <programlisting language="sh">curl -s -X POST http://localhost:5080/fire/Patient/p1/_rollback/1</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"Patient/p1 has no earlier version to roll back to"}]}
+current|p1|1|
+current|p2|1|
+current|p3|1|</screen>
+      <para>Um eine solche Ressource zu entfernen, löschen Sie sie. Zwei
+        weitere Dinge sollten Sie wissen, bevor Sie die Anfrage
+        senden:</para>
+      <itemizedlist>
+        <listitem>
+          <para>War die Version davor eine Löschung – die Ressource wurde
+            gelöscht und unter ihrer ID wieder geschrieben –, so ist die
+            Ressource, wenn die neue Version zurückgenommen ist, wieder
+            gelöscht, wie sie es vorher war.</para>
+        </listitem>
+        <listitem>
+          <para><indexterm><primary>Provenance</primary></indexterm>Eine
+            Provenance, die als Ziel die Ressource genau in der Form
+            <literal>{type}/{id}</literal> nennt und nicht früher
+            geschrieben wurde als die zurückgenommene Version, wird
+            zusammen mit dieser entfernt, einschließlich ihrer eigenen
+            Historie.</para>
+        </listitem>
+      </itemizedlist>
+      <para>Die Anfrage ist ein POST; ein GET auf diese Adresse wird mit
+        405 beantwortet.</para>
+    </section>
+
+    <section xml:id="user-databases-undelete">
+      <title>Gelöschte Ressourcen wiederherstellen</title>
+      <para><indexterm significance="preferred"><primary>Wiederherstellung gelöschter Ressourcen</primary></indexterm>Eine
+        gelöschte Ressource wird als neue Version wiederhergestellt, mit
+        dem Inhalt, den sie beim Löschen hatte. Hier sind
+        <literal>p2</literal> und <literal>p3</literal> gelöscht:</para>
+      <programlisting language="sh">curl -s -X POST 'http://localhost:5080/fire/Patient/p2/$undelete'</programlisting>
+      <screen>{"resourceType":"Patient","id":"p2","name":[{"family":"Windsor","given":["Mary"]}],"meta":{"versionId":"2","lastUpdated":"&lt;time&gt;"}}
+current|p1|1|
+history|p2|1|DELETE
+current|p2|2|
+history|p3|1|DELETE</screen>
+      <para>Die Löschung bleibt in der Historie: Die Historie von
+        <literal>p2</literal> führt seine erste Version, die Löschung und
+        die neue Version auf. Eine Ressource, die da ist, und eine, die es
+        nie gab, werden mit 404 und <computeroutput>Patient/p2 not found or
+        not deleted</computeroutput> (nicht gefunden oder nicht gelöscht)
+        beantwortet.</para>
+      <para>Alle gelöschten Ressourcen eines Typs auf einmal:</para>
+      <programlisting language="sh">curl -s http://localhost:5080/admin/undelete/Patient</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"1 Patient resource(s) restored"}]}
+current|p1|1|
+history|p2|1|DELETE
+current|p2|2|
+history|p3|1|DELETE
+current|p3|2|</screen>
+      <para>Diese Anfrage stellt jede ID wieder her, die in der Historie
+        Zeilen hat und in der Ressourcentabelle keine, gleich, wann die
+        Ressource gelöscht wurde. Eine Auswahl unter ihnen ist nicht
+        möglich, und eine von Hand entfernte Zeile zählt hier als
+        gelöscht. Ein Typ, den der Server nicht speichert, wird mit 400
+        und <computeroutput>Unknown resource type
+        Nonsense</computeroutput> (unbekannter Ressourcentyp)
+        abgelehnt.</para>
+    </section>
+
+    <section xml:id="user-databases-purge">
+      <title>Gelöschte Ressourcen endgültig löschen</title>
+      <para><indexterm significance="preferred"><primary>endgültiges Löschen (Purge)</primary></indexterm><indexterm><primary><uri>/purgeschema</uri></primary></indexterm>Beim
+        Löschen bleibt jede Version in der Historie, eine Datenbank wird
+        durch Löschen also nie kleiner. Das endgültige Löschen entfernt für
+        einen Typ aus der Historie alle Zeilen der Ressourcen, die zurzeit
+        gelöscht sind – und bei PostgreSQL auch die Bytes der gelöschten
+        Binarys.
+        Hier ist <literal>p3</literal> wieder gelöscht:</para>
+      <programlisting language="sh">curl -s http://localhost:5080/purgeschema/Patient</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Purge completed for Patient: 1 resource(s) removed"}]}
+current|p1|1|
+history|p2|1|DELETE
+current|p2|2|</screen>
+      <para>Danach ist es, als hätte es <literal>p3</literal> nie gegeben:
+        Das Lesen wird mit 404 beantwortet, und wiederherstellen lässt
+        sich die Ressource nicht. Die Historie einer Ressource, die da ist,
+        bleibt unangetastet, auch die früheren Löschungen darin
+        (<literal>p2</literal>).</para>
+      <para><indexterm><primary><literal>before</literal> (Parameter des endgültigen Löschens)</primary></indexterm>Der
+        Parameter <literal>before</literal> verschont, was erst vor kurzem
+        gelöscht wurde: Endgültig gelöscht werden nur Ressourcen, deren
+        letzte Löschung vor dem angegebenen Zeitpunkt liegt. Ein Datum
+        allein steht für seinen ersten Zeitpunkt, eine Zeitangabe ohne
+        Zeitzone gilt als Weltzeit; was kein Zeitpunkt ist, wird mit 400
+        abgelehnt. In einer Datenbank, in der alles nach zwölf Uhr mittags
+        dieses Tages gelöscht wurde:</para>
+      <programlisting language="sh">curl -s 'http://localhost:5080/purgeschema/Patient?before=2026-12-29T12:00:00Z'</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Purge completed for Patient: 0 resource(s) deleted before 2026-12-29T12:00:00.0000000Z removed"}]}</screen>
+      <para>Ein Typ, den der Server nicht speichert, wird mit 404 und ohne
+        Rumpf beantwortet.</para>
+    </section>
+
+    <section xml:id="user-databases-indexes">
+      <title>Die Indizes entfernen und neu anlegen</title>
+      <para><indexterm significance="preferred"><primary>Indizes</primary><secondary>entfernt und neu angelegt</secondary></indexterm>Das
+        Schema hat Indizes für das, wonach eine Suche fragt: für die
+        Wertspalten jeder Suchtabelle, für die Suchspalten und die Zeit
+        einer Ressourcentabelle und für die Historie. Sie kosten bei jedem
+        Schreibvorgang Zeit. Die beiden Anfragen entfernen sie alle auf
+        einmal und legen sie neu an; gezählt werden hier in der
+        SQLite-Datei die Indizes, die das Schema mit einer eigenen
+        Anweisung angelegt hat:</para>
+      <programlisting language="sh">sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
+curl -s http://localhost:5080/admin/indexes/drop
+sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"
+curl -s http://localhost:5080/admin/indexes/create
+sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL"</programlisting>
+      <screen>2552
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Indexes dropped"}]}
+17
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Indexes created"}]}
+2552</screen>
+      <para>Die Schlüssel der Tabellen bleiben, und ebenso siebzehn
+        Indizes: Die der Suchtabellen für Zahlen- und Quantity-Parameter
+        stehen in keinem der beiden Skripte. Ohne die Indizes antwortet der
+        Server wie zuvor, doch eine Suche liest dann ganze Tabellen.
+        Gedacht ist das deshalb für das Laden in eine Datenbank, in der
+        währenddessen niemand sucht; was es in einem kleinen Versuch
+        gespart hat, steht in <xref linkend="user-loading"/>. Beide
+        Anfragen nehmen die Namen der Indizes aus dem Schema, das der
+        Server in sich trägt: Einen von Hand angelegten Index lassen sie
+        unangetastet.</para>
+    </section>
+
+    <section xml:id="user-databases-searchtables">
+      <title>Eine Suchtabelle entfernen und neu anlegen</title>
+      <para><indexterm><primary>Suchtabelle</primary><secondary>entfernt und neu angelegt</secondary></indexterm><indexterm><primary><uri>/admin/createsearch</uri></primary></indexterm><indexterm><primary><uri>/admin/dropsearch</uri></primary></indexterm><literal>createsearch</literal>
+        legt die Tabelle eines Suchparameters mit ihren Indizes an und
+        füllt sie aus allen gespeicherten Ressourcen des Typs;
+        <literal>dropsearch</literal> entfernt sie. Der Parameter wird so
+        genannt, wie eine Suche ihn nennt
+        (<literal>address-city</literal>). Nützlich ist das bei einer
+        Tabelle, die fehlt oder deren Zeilen zweifelhaft sind: Entfernen
+        Sie sie, und legen Sie sie neu an.</para>
+      <programlisting language="sh">curl -s http://localhost:5080/admin/dropsearch/Patient/family
+curl -s http://localhost:5080/admin/createsearch/Patient/family
+sqlite3 fire.db "SELECT * FROM Patient_search_family"</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Search table \u0027family\u0027 dropped for Patient"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Search table \u0027family\u0027 created for Patient"}]}
+0|p1|Chalmers
+0|p2|Windsor</screen>
+      <para>Zwischen den beiden Anfragen ist der Server unvollständig, und
+        er verbirgt es nicht. Solange die Tabelle fehlt,</para>
+      <itemizedlist>
+        <listitem>
+          <para>antwortet der Server auf eine Suche mit diesem Parameter mit
+            503 und der Meldung <computeroutput>The data store is
+            currently unavailable. Please retry
+            later.</computeroutput> (der Datenspeicher ist zurzeit
+            nicht verfügbar, bitte später noch einmal versuchen);</para>
+        </listitem>
+        <listitem>
+          <para>gilt dasselbe für jede Aktualisierung einer Ressource des
+            Typs und für jedes Anlegen einer Ressource, die einen Wert für
+            den Parameter hat; von einer solchen Anfrage wird nichts
+            gespeichert;</para>
+        </listitem>
+        <listitem>
+          <para>funktionieren das Lesen, das Löschen und die Suchen mit
+            anderen Parametern weiterhin.</para>
+        </listitem>
+      </itemizedlist>
+      <para>Und so werden die beiden Anfragen selbst beantwortet:</para>
+      <itemizedlist>
+        <listitem>
+          <para><literal>createsearch</literal> wird für eine Tabelle, die
+            da ist und Zeilen hat, mit 409 und <computeroutput>Search table
+            'family' exists already for Patient</computeroutput> (die
+            Suchtabelle gibt es schon) beantwortet und lässt die Tabelle,
+            wie sie ist. Entfernen Sie sie zuerst. Eine Tabelle ohne
+            Zeilen wird gefüllt.</para>
+        </listitem>
+        <listitem>
+          <para>Bei einem Parameter, für den die Ressourcentabelle eine
+            Spalte hat (<literal>gender</literal>), füllt
+            <literal>createsearch</literal> die Spalte neu aus den
+            Inhalten und meldet <quote>created</quote> (angelegt);
+            <literal>dropsearch</literal> wird mit 400 und
+            <computeroutput>Search parameter 'gender' has no search
+            table</computeroutput> (der Suchparameter hat keine
+            Suchtabelle) beantwortet.</para>
+        </listitem>
+        <listitem>
+          <para>Ein Parameter, den der Typ nicht hat, wird mit 400
+            und <computeroutput>Unknown search parameter:
+            nonsense</computeroutput> (unbekannter Suchparameter)
+            beantwortet, ein Typ, den der Server nicht speichert, mit 404
+            ohne Rumpf.</para>
+        </listitem>
+      </itemizedlist>
+      <para>Die Tabelle wird Ressource für Ressource gefüllt, jede Zeile
+        mit einer eigenen Anweisung, und vorher wird der ganze Typ in den
+        Speicher gelesen; bei einem großen Typ dauert das seine
+        Zeit.</para>
+    </section>
+  </section>
+
+  <section xml:id="user-databases-backup">
+    <title>Eine Sicherung</title>
+    <para><indexterm significance="preferred"><primary>Sicherung</primary></indexterm>Eine
+      Sicherung des Servers ist eine Sicherung seiner Datenbank:
+      Ressourcen, Versionen, Löschungen und Suchzeilen sind alle darin, und
+      sonst bewahrt der Server nichts auf. Was zu einer Installation gehört
+      und nicht in der Datenbank liegt, sind das Programm, das
+      Web-Verzeichnis, das Verzeichnis der Anfangsdaten, falls es eines
+      gibt, und die Umgebung, mit der der Server gestartet wird.</para>
+    <variablelist>
+      <varlistentry>
+        <term>SQLite</term>
+        <listitem>
+          <para><indexterm><primary>SQLite</primary><secondary>Sicherung</secondary></indexterm>Die
+            Datenbank ist die eine Datei, die die Verbindungszeichenfolge
+            nennt; während eines Schreibvorgangs hat SQLite daneben eine
+            zweite Datei, deren Name auf
+            <filename role="made">-journal</filename> endet. Eine Kopie der
+            Datei, die bei beendetem Server entsteht, ist eine vollständige
+            Sicherung. Solange der Server läuft, überlassen Sie das
+            Kopieren SQLite – hier entstand die Kopie, während Daten
+            geladen wurden:</para>
+          <programlisting language="sh">sqlite3 fire.db ".backup 'backup.db'"
+sqlite3 backup.db "PRAGMA integrity_check"</programlisting>
+          <screen>ok</screen>
+          <para>Ein Server, der mit einer solchen Kopie als Datenbank
+            gestartet wird, arbeitet mit ihr weiter.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>PostgreSQL</term>
+        <listitem>
+          <para><indexterm><primary>PostgreSQL</primary><secondary>Sicherung</secondary></indexterm><indexterm><primary><command>pg_dump</command></primary></indexterm>Alles
+            liegt in der einen Datenbank der Verbindungszeichenfolge: im
+            Schema <literal>public</literal>, in je einem Schema für jeden
+            Typ und in <literal>fire_meta</literal>. Ein Dump der ganzen
+            Datenbank enthält alles, ein Dump einzelner Schemas nicht. Hier
+            mit den Werkzeugen von PostgreSQL 18 und ihren Vorgaben
+            ausprobiert:</para>
+          <programlisting language="sh">pg_dump -U postgres -d Fire > fire.sql
+createdb -U postgres Restored
+psql -U postgres -d Restored -q -v ON_ERROR_STOP=1 &lt; fire.sql</programlisting>
+          <para>Ein Server, der mit <literal>Restored</literal> gestartet
+            wurde, fand das Schema und dessen Version vor, legte nichts an,
+            las und durchsuchte, was der erste Server gespeichert hatte, und
+            schrieb darin weiter. Der Dump einer Datenbank mit kaum
+            einer Ressource darin war 2,5 MB groß: Das ist das Schema mit
+            mehr als achtzehnhundert Tabellen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SQL Server</term>
+        <listitem>
+          <para>Nicht ausprobiert. Wie bei PostgreSQL liegt alles in der
+            einen Datenbank, die die Verbindungszeichenfolge nennt.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Eine Sicherung, die bei laufendem Server entsteht, zeigt die
+      Datenbank, wie sie in einem einzigen Augenblick war, und jeder
+      Schreibvorgang des Servers ist eine einzige Transaktion: Eine Ressource ist mit ihrer Historie und
+      ihren Suchzeilen darin oder gar nicht.</para>
+  </section>
+</chapter>

@@ -1,0 +1,26 @@
+== a database type the server does not know
+Unsupported database type: Oracle (DatabaseType is PostgreSql, Sqlite or SqlServer)
+status 2
+== the names of the three are case-sensitive
+Unsupported database type: sqlite (DatabaseType is PostgreSql, Sqlite or SqlServer)
+status 2
+== SQLite, and no file named
+DatabaseType is Sqlite, and ConnectionString is not set: set it, as in ConnectionString="Data Source=fire.db" (the built-in one is for PostgreSql).
+status 2
+== a keyword that asks for what the server does not have
+The connection string asks for SSL Mode=Require, and this server cannot encrypt its session with PostgreSQL. SSL Mode=Disable takes a session that is not encrypted (Prefer and Allow do, too).
+status 2
+== an address without a port
+Kestrel__Endpoints__MyHttpEndpoint__Url must name a host and a port, as http://localhost:<port> does: it is http://localhost
+status 2
+== an address that asks for TLS
+Kestrel__Endpoints__MyHttpEndpoint__Url asks for https, and this server speaks http alone: put what ends TLS in front of it and name an http address here.
+status 2
+== a database that cannot be opened
+Cannot open the SQLite database nowhere/fire.db: unable to open database file (is its directory there, and may the server write in it?)
+status 3
+== a port somebody listens on
+Cannot listen on port <port>
+status 4
+== the address in the answers is the one the request named
+"url":"http://fhir.example.org/fire/Patient?_count=1"

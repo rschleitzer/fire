@@ -117,3 +117,15 @@ GET ../admin/createsearch/Practitioner/family
 GET Practitioner?family=ohne&_sort=_id
 GET ../admin/variant-secret/reseed/Practitioner
 GET Practitioner?_sort=_id
+
+# without versions there is none to ask for, and no deletion remembered; a
+# patch leaves the type what it is, a conditional create names its match
+PUT Practitioner/np7 practitioner.json | If-Match: W/"3"
+PATCH Practitioner/np7 patch-type.json
+PATCH Practitioner/np7 patch.json
+GET Practitioner/np7
+POST Practitioner practitioner.json | If-None-Exist: _id=np7
+DELETE Practitioner/np7
+GET Practitioner/np7
+GET ../admin/undelete/Practitioner
+GET ../admin/undelete/Nonsense

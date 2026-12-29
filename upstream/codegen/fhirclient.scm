@@ -315,8 +315,8 @@ public class FhirClient
         var authUri = new Uri(baseUri, \"../auth/login\");
         if (_jwtHandler != null)
         {
-            // The handler keeps the credentials and re-logins when the token expires,
-            // so long-running workers don't go dark after Jwt.ExpirationHours.
+            // The handler keeps the credentials and logs in again when the token expires,
+            // so a long-running client stays logged in.
             await _jwtHandler.LoginAsync(authUri, username, password);
             return;
         }
@@ -609,11 +609,19 @@ namespace " (project-name) ".Client;
 /// DelegatingHandler that retries transient failures (connection refused,
 /// timeouts, HTTP 408/429/502/503/504) with capped exponential backoff.
 /// Opt-in via the FhirClient(baseUrl, retryOnTransient: true) constructor —
-/// intended for unattended clients (e.g. the processing worker) that must ride
+/// intended for unattended clients that must ride
 /// out a briefly unavailable server instead of failing the operation. The
 /// per-attempt timeout is enforced here, so the owning HttpClient runs with an
 /// infinite Timeout. Interactive services should NOT enable this; they should
 /// surface 503 immediately.
+///
+/// GET, HEAD, PUT and DELETE are repeated on all of these: a second time leaves
+/// the server as one does (RFC 9110, 9.2.2). Any other request, a create first
+/// of all, is repeated only where it cannot have been carried out: no connection
+/// was made, or the server answered that it did not take it (408, 429, 503).
+/// Sent and without an answer, or with one of a gateway that has none (502,
+/// 504), it is not sent again, or a create would create twice: the caller gets
+/// the answer, or an HttpRequestException that says so.
 /// </""summary>
 public sealed class TransientRetryHandler : DelegatingHandler
 {
@@ -643,6 +651,28 @@ public sealed class TransientRetryHandler : DelegatingHandler
         || status == HttpStatusCode.ServiceUnavailable
         || status == HttpStatusCode.GatewayTimeout;
 
+    // The answer of a gateway that got none: the request may have been carried out.
+    private static bool LeavesOpen(HttpStatusCode status) =>
+        status == HttpStatusCode.BadGateway
+        || status == HttpStatusCode.GatewayTimeout;
+
+    // Does a second request of this method leave the server as one does?
+    private static bool IsRepeatable(HttpMethod method) =>
+        method == HttpMethod.Get
+        || method == HttpMethod.Head
+        || method == HttpMethod.Put
+        || method == HttpMethod.Delete;
+
+    // Did the request fail before anything of it was sent?
+    private static bool WasNotSent(Exception ex) =>
+        ex is HttpRequestException
+        {
+            HttpRequestError: HttpRequestError.ConnectionError
+                or HttpRequestError.NameResolutionError
+                or HttpRequestError.SecureConnectionError
+                or HttpRequestError.ProxyTunnelError
+        };
+
     protected override async Task<""HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         // Buffer the body once so the request can be replayed on each attempt
@@ -663,6 +693,17 @@ public sealed class TransientRetryHandler : DelegatingHandler
                 response = await base.SendAsync(clone, attemptCts.Token);
                 if (!IsTransient(response.StatusCode) || attempt >= _maxRetries)
                     return response;
+                if (LeavesOpen(response.StatusCode) && !IsRepeatable(request.Method))
+                    return response;
+            }
+            catch (Exception ex) when (
+                !cancellationToken.IsCancellationRequested
+                && !IsRepeatable(request.Method)
+                && !WasNotSent(ex)
+                && (ex is HttpRequestException || ex is TimeoutException || ex is OperationCanceledException))
+            {
+                throw new HttpRequestException(
+                    $\"{request.Method} {request.RequestUri} was sent and has no answer; the server may have carried it out\", ex);
             }
             catch (Exception ex) when (
                 _maxRetries > attempt

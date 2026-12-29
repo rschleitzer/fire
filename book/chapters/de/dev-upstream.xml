@@ -1,0 +1,810 @@
+<chapter xml:id="dev-upstream">
+  <title>Upstream: die C#-Seite</title>
+  <para><indexterm significance="preferred"><primary>upstream</primary></indexterm><indexterm><primary>C#-Server</primary><secondary>im Repository</secondary></indexterm>fire
+    wird an einem C#-Server gemessen, und der Generator, der diesen Server
+    schreibt, liegt im Repository: <filename>upstream/</filename> ist die
+    C#-Seite, vollständig und für sich. Alles, was C# ist oder C# erzeugt,
+    liegt dort und nirgends sonst. Auf den Generator darin geht der
+    Scaly-Generator zurück. Das README sagt über ihn, dass er beim Commit
+    <literal>ced8f5ce</literal> aus dem Repository übernommen wurde, in
+    dem er entwickelt wurde, dass die beiden Generatoren für das
+    TypeScript einer Administrationsoberfläche nicht dazugehören und dass
+    das Serverprodukt, für das er entwickelt wurde, dessen Konfiguration
+    und jegliche Daten nicht in diesem Repository liegen. Die Lizenz des
+    Generators ist MIT, mit einem eigenen Text:
+    <filename>upstream/LICENSE</filename>.</para>
+  <para>Wer fire entwickelt, begegnet upstream auf dreierlei Weise.
+    Upstream ist der Maßstab: Der C#-Server wird erzeugt und gebaut, und
+    er bekommt dieselben Anfragen wie der Scaly-Server
+    (<xref linkend="dev-testing"/>). Upstream ist ein Teil des
+    Scaly-Generators: Dreizehn der Dateien von dort liest
+    <filename>codegen/scaly.dsl</filename>, sodass eine Änderung daran beide
+    Server ändert. Und upstream ist die Stelle, an der ein Mangel, den
+    beide Server haben, zuerst behoben wird. Dieses
+    Kapitel geht das Verzeichnis Datei für Datei durch und sagt, was beide
+    Seiten gemeinsam haben, wie der C#-Server erzeugt und gebaut wird und
+    welche Regel für das gilt, was der C#-Server falsch macht.</para>
+
+  <section xml:id="dev-upstream-files">
+    <title>Das Verzeichnis, Datei für Datei</title>
+    <variablelist>
+      <varlistentry>
+        <term><filename>upstream/fire.sh</filename></term>
+        <listitem>
+          <para><indexterm significance="preferred"><primary><filename>upstream/fire.sh</filename></primary></indexterm>Das
+            gesamte Erzeugen in einem Skript, von den Definitionen von HL7
+            bis zu den Quellen des C#-Servers
+            (<xref linkend="dev-upstream-generation"/>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/fire.dtd</filename>,
+          <filename>upstream/xml.dcl</filename>,
+          <filename>upstream/catalog</filename></term>
+        <listitem>
+          <para>Der Dokumenttyp des Modells, die SGML-Deklaration für XML
+            und der Katalog, der die Deklaration nennt. Dieselben drei
+            Dateien liegen Byte für Byte gleich in
+            <filename>model/</filename>; maßgeblich sind die Dateien hier
+            (<xref linkend="dev-model"/>). Sie liegen auf der obersten
+            Ebene von <filename>upstream/</filename>, weil dorthin das
+            Modell geschrieben wird, das der C#-Generator liest,
+            <filename role="made">upstream/fhir.xml</filename>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/codegen/</filename></term>
+        <listitem>
+          <para>Der C#-Generator: zwei DSSSL-Stylesheets,
+            <filename>upstream/codegen/map.dsl</filename> für den Server
+            und <filename>upstream/codegen/documentation.dsl</filename>
+            für die Seiten der Dokumentation, die Scheme-Dateien, aus
+            denen sie bestehen, und die Stilvorlagen und Bilder des
+            Web-Verzeichnisses in
+            <filename>upstream/codegen/css/</filename> und
+            <filename>upstream/codegen/img/</filename>
+            (<xref linkend="dev-upstream-generator"/>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/tools/fetch-definitions.sh</filename></term>
+        <listitem>
+          <para>Holt die FHIR-R5-Definitionen von HL7 nach
+            <filename role="made">upstream/fhir-r5</filename>, und zwar
+            nur einmal.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/tools/fhir-to-xml/</filename></term>
+        <listitem>
+          <para>Der Konverter in C#:
+            <filename>upstream/tools/fhir-to-xml/Program.cs</filename>
+            und seine Projektdatei
+            <filename>upstream/tools/fhir-to-xml/FhirToXml.csproj</filename>,
+            ein Konsolenprogramm für .NET 10 ohne fremde Pakete. Es
+            macht aus den Definitionen
+            <filename role="made">upstream/fhir.xml</filename>. Der
+            Konverter der Scaly-Seite ist seine Portierung
+            (<xref linkend="dev-model"/>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/documentation/</filename></term>
+        <listitem>
+          <para>Die Dokumentation des C#-Servers in DocBook,
+            <filename>upstream/documentation/fire.xml</filename>, mit dem
+            Dokumenttyp, mit dem sie gelesen wird
+            (<filename>upstream/documentation/docbook.dtd</filename>),
+            einer Deklaration und einem Katalog. Die Dokumentation des
+            Scaly-Servers, <filename>documentation/fire.xml</filename>,
+            ist ein eigener Text, der mit denselben Dateien gelesen wird;
+            seine Dokumenttypdeklaration und sein Katalog verweisen
+            hierher.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/test/</filename></term>
+        <listitem>
+          <para>Ein Testprojekt in C#
+            (<xref linkend="dev-upstream-tests"/>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/fire.sln</filename></term>
+        <listitem>
+          <para><indexterm><primary><filename>upstream/fire.sln</filename></primary></indexterm>Die
+            Projektmappe, die <command>dotnet build</command> übergeben
+            wird. Sie nennt zwei Projekte: den Konverter, der im
+            Repository liegt, und
+            <filename role="made">upstream/server/Fire.csproj</filename>,
+            das der Generator schreibt. Solange der Generator nicht
+            gelaufen ist, nennt die Projektmappe ein Projekt, das es nicht
+            gibt.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/Dockerfile</filename>,
+          <filename>upstream/docker_build</filename></term>
+        <listitem>
+          <para><indexterm><primary><filename>upstream/Dockerfile</filename></primary></indexterm><indexterm><primary><filename>upstream/docker_build</filename></primary></indexterm>Diese
+            beiden erzeugen ein Container-Image des C#-Servers auf dem
+            Rechner, auf dem sie ausgeführt werden:
+            <filename>upstream/docker_build</filename> veröffentlicht den
+            erzeugten Server mit <command>dotnet publish</command> und
+            baut das Image, und <filename>upstream/Dockerfile</filename>
+            legt die veröffentlichten Dateien über die
+            ASP.NET-Laufzeitumgebung von .NET 10 und startet
+            <literal>Fire.dll</literal>. Die Variable
+            <envar>IMAGE</envar> nennt das Image und sein Tag, ohne
+            Angabe <literal>fire:latest</literal>. Nichts wird irgendwohin
+            hochgeladen, und nichts auf der Scaly-Seite verwendet eine der
+            beiden Dateien.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/.gitignore</filename></term>
+        <listitem>
+          <para>Hält aus dem Repository heraus, was der Konverter und der
+            Generator schreiben –
+            <filename role="made">upstream/server/</filename>,
+            <filename role="made">upstream/model/</filename>,
+            <filename role="made">upstream/client/</filename>,
+            <filename role="made">upstream/fhir.xml</filename> –, dazu die
+            Definitionen und was ein Build hinterlässt.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/LICENSE</filename></term>
+        <listitem>
+          <para>Die Lizenz für alles in diesem Verzeichnis
+            (<xref linkend="dev-upstream-licences"/>).</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="dev-upstream-generation">
+    <title>Das gesamte Erzeugen: <filename>upstream/fire.sh</filename></title>
+    <para><indexterm><primary>C#-Server</primary><secondary>Erzeugen</secondary></indexterm>Das
+      Skript wechselt nach <filename>upstream/</filename> und tut dort
+      Folgendes, in dieser Reihenfolge:</para>
+    <orderedlist>
+      <listitem>
+        <para><filename>upstream/tools/fetch-definitions.sh</filename>:
+          Die Definitionen werden geholt, wenn sie nicht da sind.</para>
+      </listitem>
+      <listitem>
+        <para><command>dotnet run --project tools/fhir-to-xml</command>:
+          Der Konverter schreibt
+          <filename role="made">upstream/fhir.xml</filename>.</para>
+      </listitem>
+      <listitem>
+        <para><command>dazzle -t sgml -d codegen/map.dsl fhir.xml</command>:
+          Der Generator schreibt drei Verzeichnisse mit Quellen:
+          <filename role="made">upstream/server/</filename>, den Server;
+          <filename role="made">upstream/model/</filename>, die Klassen
+          der Ressourcen und Datentypen als eigenes Projekt;
+          <filename role="made">upstream/client/</filename>, eine
+          Client-Bibliothek.</para>
+      </listitem>
+      <listitem>
+        <para><command>dazzle -t sgml -d codegen/documentation.dsl documentation/fire.xml</command>:
+          Die Seiten der Dokumentation werden nach
+          <filename role="made">upstream/server/wwwroot</filename>
+          geschrieben.</para>
+      </listitem>
+      <listitem>
+        <para>Die Stilvorlagen werden nach
+          <filename role="made">upstream/server/wwwroot/css</filename>
+          kopiert, die Bilder in das Web-Verzeichnis selbst.</para>
+      </listitem>
+    </orderedlist>
+    <para>Verwendet wird das dazzle im <envar>PATH</envar> oder das in
+      <envar>DAZZLE</envar> genannte. Das Skript legt nur das
+      Verzeichnis für die Stilvorlagen an: Der Generator legt seine
+      Verzeichnisse selbst an, mit dem Flow-Objekt
+      <literal>directory</literal>. Nichts von dem, was geschrieben wird,
+      liegt im Repository. Danach baut
+      <command>dotnet build fire.sln</command> das Geschriebene; dafür
+      ist .NET 10 nötig, und der erste Build holt die Pakete, die die
+      Projektdatei des Servers nennt, darunter die drei
+      Datenbanktreiber.</para>
+    <para><indexterm><primary><filename role="made">upstream/model/</filename></primary></indexterm>Zwei
+      Verzeichnisse mit dem Namen <literal>model</literal> dürfen nicht
+      verwechselt werden. <filename>model/</filename> an der Wurzel ist das
+      XML-Modell, das beide Generatoren lesen.
+      <filename role="made">upstream/model/</filename> ist erzeugtes C#:
+      eine Klasse für jede Ressource und jeden Datentyp.</para>
+    <para>Das Skript braucht für seinen ersten Schritt das Netz und für den
+      zweiten dotnet. Der dritte und der vierte brauchen beides nicht, und
+      das Modell im Repository ist die Datei, die der zweite Schritt
+      schreibt (<xref linkend="dev-model"/>). Die C#-Quellen lassen sich
+      also ohne die ersten beiden Schritte aus dem festgehaltenen Modell
+      erzeugen, wie es die Tests mit einem geänderten Modell tun
+      (<xref linkend="dev-upstream-building"/>):</para>
+    <programlisting language="sh">cp model/fhir.xml upstream/fhir.xml
+cd upstream
+export SP_ENCODING=utf-8
+dazzle -t sgml -d codegen/map.dsl fhir.xml
+dazzle -t sgml -d codegen/documentation.dsl documentation/fire.xml</programlisting>
+    <para>Für das festgehaltene Modell, in dem jeder Ressourcentyp aktiv
+      ist, schreibt der Generator rund fünfzehnhundert Dateien: für jeden
+      der 146 Typen einen Handler, ein Repository mit seiner
+      Schnittstelle, eine Suchklasse, einen Validator, eine Seite und ein
+      Skript, dazu die Klassen des Modells, eine Suchklasse des Clients
+      für jeden Typ und die Dateien, die für jedes Modell gleich
+      sind.</para>
+  </section>
+
+  <section xml:id="dev-upstream-generator">
+    <title>Der C#-Generator</title>
+    <para><indexterm significance="preferred"><primary>C#-Generator</primary></indexterm><indexterm significance="preferred"><primary><filename>upstream/codegen/map.dsl</filename></primary></indexterm><filename>upstream/codegen/map.dsl</filename>
+      ist ein DSSSL-Stylesheet ohne eigenen Code: Es deklariert
+      dreiundzwanzig Dateien als Entitäten und bindet sie nacheinander ein.
+      Jede Datei ist Scheme: Prozeduren, die eine Zeichenkette oder ein
+      Flow-Objekt liefern. Eine Quelldatei entsteht, wo eine Prozedur
+      <function>file</function> mit einem Namen und einem Text aufruft
+      (<filename>upstream/codegen/utilities.scm</filename>), und ein
+      Verzeichnis, wo eine Regel das Flow-Objekt
+      <literal>directory</literal> darum herum erzeugt. Wie ein Stylesheet
+      überhaupt Dateien schreibt, steht für den Scaly-Generator, der
+      ebenso arbeitet, in <xref linkend="dev-generator"/>.</para>
+    <para>Die Dateien, in Gruppen:</para>
+    <variablelist>
+      <varlistentry>
+        <term><filename>upstream/codegen/config.scm</filename></term>
+        <listitem>
+          <para>Zehn Schalter, einer für jede Art von Dingen, die der
+            Generator schreibt (alle eingeschaltet), und die Namen, nach
+            denen alles andere fragt: der Name des Projekts, der Name der
+            Datenbank und der erste Teil der Routen, alle aus dem Namen
+            des Modells gebildet; das Verzeichnis der Modellklassen; die
+            Liste der drei Datenbanken.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/codegen/utilities.scm</filename></term>
+        <listitem>
+          <para><indexterm><primary><filename>upstream/codegen/utilities.scm</filename></primary></indexterm>Der
+            Wortschatz des Generators: die Flow-Objekt-Klassen, die er
+            verwendet, mit der Buchstabentabelle, nach der ein Name in
+            Groß- oder Kleinbuchstaben umgewandelt wird; Zeichenketten
+            (<function>string-replace</function>,
+            <function>first-letter-upcase</function>); das Durchlaufen des
+            Modells (<function>select-children</function>,
+            <function>for</function>, <function>ref</function>); und die
+            Fragen an das Modell: <function>active?</function>,
+            <function>model?</function>, <function>history?</function>,
+            <function>fhir-name</function>,
+            <function>is-variant?</function>,
+            <function>search-property</function> und
+            dergleichen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/codegen/general.scm</filename></term>
+        <listitem>
+          <para>Worin sich die drei Datenbanken unterscheiden, an einer
+            einzigen Stelle: der Typ einer Spalte für einen Typ von FHIR,
+            wie ein Name eingefasst wird, wie eine Tabelle angelegt wird.
+            Ein Repository wird ein einziges Mal geschrieben, für eine
+            Datenbank namens <literal>Any</literal>:
+            Wo die Datenbanken innerhalb einer Anweisung verschiedenen
+            Text verlangen, schreibt <function>any3</function> alle drei
+            Texte zwischen Marken in die Zeichenkette, und wenn der Server
+            den Datenbankbefehl erzeugt, nimmt er den Text der Datenbank,
+            auf der er läuft.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/codegen/boilerplate.scm</filename>,
+          <filename>upstream/codegen/result.scm</filename>,
+          <filename>upstream/codegen/routing.scm</filename></term>
+        <listitem>
+          <para>Die Dateien des Servers, die von keinem Ressourcentyp
+            abhängen, jede von einer Prozedur geschrieben: die
+            Projektdatei und die Einstellungen,
+            <literal>Program.cs</literal>, <literal>Database.cs</literal>,
+            das Schreiben von XML, JSON Patch, das Gerüst des Validators,
+            das Laden der Anfangsdaten, die Hilfsroutinen der Suche und
+            die Handler für ein Bundle, für das CapabilityStatement, für
+            die Suchparameter und für die Gesamthistorie.
+            <filename>upstream/codegen/result.scm</filename> schreibt
+            <literal>FhirResult.cs</literal>: Diese Datei wählt das Format
+            einer Antwort und enthält die Kopfzeilen und den Inhaltstyp
+            einer Antwort, die einem Browser übergibt, was ein Client
+            gespeichert hat (<function>Sandbox</function>,
+            <function>RawContentType</function>).
+            <filename>upstream/codegen/routing.scm</filename> schreibt die
+            Klasse, die dafür sorgt, dass bei den Namen der Ressourcentypen
+            in einer Route Groß- und Kleinschreibung unterschieden wird.
+            Keine dieser beiden Dateien enthält Code für die Autorisierung.
+            <filename>upstream/codegen/boilerplate.scm</filename> enthält
+            außerdem den Kopf und den Fuß jeder HTML-Seite
+            (<function>html-header</function>,
+            <function>html-footer</function>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/codegen/migration.scm</filename>,
+          <filename>upstream/codegen/dbupgrade.scm</filename>,
+          <filename>upstream/codegen/dbprovider.scm</filename>,
+          <filename>upstream/codegen/appmigrations.scm</filename>,
+          <filename>upstream/codegen/datamigration.scm</filename></term>
+        <listitem>
+          <para><indexterm><primary><filename>upstream/codegen/migration.scm</filename></primary></indexterm>Die
+            Datenbank.
+            <filename>upstream/codegen/migration.scm</filename> liefert
+            das SQL des Schemas für eine Datenbank
+            (<function>schema-sql</function>,
+            <function>create-indexes-sql</function>,
+            <function>drop-indexes-sql</function>) und entscheidet, wo ein
+            Suchparameter gespeichert wird
+            (<function>search-is-inline?</function>,
+            <function>search-table-name</function>,
+            <function>search-is-served?</function>).
+            <filename>upstream/codegen/dbupgrade.scm</filename> liefert
+            das SQL eines Upgrade-Schritts
+            (<function>upgrade-step-sql</function>) und den Code, der die
+            Schritte ausführt, die einer Datenbank noch fehlen.
+            <filename>upstream/codegen/dbprovider.scm</filename> schreibt
+            die Schnittstelle <literal>IDatabaseProvider</literal> und für
+            jede Datenbank eine Implementierung davon, die diese Skripte
+            als Text enthält.
+            <filename>upstream/codegen/appmigrations.scm</filename> ist
+            ein leerer Erweiterungspunkt: Die Datei definiert zwei
+            Prozeduren, die
+            <filename>upstream/codegen/dbprovider.scm</filename> in der
+            Schnittstelle und in jeder ihrer Implementierungen aufruft,
+            und beide liefern den leeren Text.
+            <filename>upstream/codegen/datamigration.scm</filename>
+            schreibt <literal>DataMigration.cs</literal>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/codegen/models.scm</filename>,
+          <filename>upstream/codegen/repositories.scm</filename>,
+          <filename>upstream/codegen/orderby.scm</filename>,
+          <filename>upstream/codegen/existsfilter.scm</filename>,
+          <filename>upstream/codegen/handlers.scm</filename></term>
+        <listitem>
+          <para>Der Code eines Ressourcentyps.
+            <filename>upstream/codegen/models.scm</filename> schreibt für
+            jeden Typ die Klasse, die die Werte seiner Suchparameter aus
+            einer Ressource liest, und enthält die Prädikate, die sagen,
+            wie ein Pfad gelesen wird.
+            <filename>upstream/codegen/repositories.scm</filename>, die
+            größte Datei, schreibt die Repositorys: für jeden Typ eine
+            Schnittstelle und eine Klasse, aufbauend auf zwei
+            Basisklassen, einer für Typen mit Historie und einer für Typen
+            ohne, und daneben den Builder für die Suchabfragen und die
+            Klasse, die mit der Datenbank spricht.
+            <filename>upstream/codegen/orderby.scm</filename> liefert die
+            Fälle von <literal>_sort</literal>.
+            <filename>upstream/codegen/existsfilter.scm</filename> ist ein
+            weiterer leerer Erweiterungspunkt: eine einzige Prozedur, die
+            <filename>upstream/codegen/repositories.scm</filename> bei den
+            Fällen einer Suche aufruft und die den leeren Text liefert.
+            <filename>upstream/codegen/handlers.scm</filename> schreibt
+            die Handler der REST-Schnittstelle: zwei generische Klassen,
+            wieder mit und ohne Historie, und eine Klasse für jeden
+            Typ.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/codegen/fhirmodel.scm</filename>,
+          <filename>upstream/codegen/fhirvalidator.scm</filename>,
+          <filename>upstream/codegen/fhirclient.scm</filename></term>
+        <listitem>
+          <para>Der typisierte Teil.
+            <filename>upstream/codegen/fhirmodel.scm</filename> schreibt
+            eine Klasse für jede Ressource und jeden Datentyp des Modells,
+            mit den Backbone-Elementen als darin geschachtelten Klassen,
+            und bildet die Namen dieser Klassen
+            (<function>fhir-model-type-name</function>,
+            <function>fhir-model-explicit-name</function>).
+            <filename>upstream/codegen/fhirvalidator.scm</filename>
+            schreibt für jede von ihnen einen Validator und dazu die
+            Klasse, die den Validator eines Typs findet.
+            <filename>upstream/codegen/fhirclient.scm</filename> schreibt
+            die Client-Bibliothek: ihre Anfragen und für jeden Typ eine
+            Klasse mit seinen Suchparametern.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/codegen/bundlejs.scm</filename>,
+          <filename>upstream/codegen/js.scm</filename>,
+          <filename>upstream/codegen/html.scm</filename></term>
+        <listitem>
+          <para>Das Web-Verzeichnis: die Skripte, die jede Seite lädt
+            (<literal>Bundle.js</literal>,
+            <literal>OperationOutcome.js</literal>,
+            <literal>CapabilityStatement.js</literal>,
+            <literal>Elements.js</literal>), ein Skript und eine
+            Referenzseite für jeden aktiven Typ und die Liste der
+            Typen.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>upstream/codegen/rules.scm</filename></term>
+        <listitem>
+          <para>Die Konstruktionsregeln; sie sind der Plan, was wohin
+            geschrieben wird. Die Regel für <tag>resources</tag> schreibt
+            das Modellprojekt, die Dateien des Servers, die es nur einmal
+            gibt, die Validatoren und den Client, verarbeitet dann die
+            Kindelemente und schreibt die generischen Handler und die beiden
+            Dateien des Web-Verzeichnisses, die etwas auflisten. Die Regel
+            für <tag>resource</tag> schreibt für eine aktive Ressource
+            deren Suchklasse, Repository, Handler, Skript und Seite. Die
+            Regel für das Element <tag>elements</tag> des Modells schreibt
+            die Klassen und Validatoren der Datentypen.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para><indexterm><primary><filename>upstream/codegen/documentation.dsl</filename></primary></indexterm>Das
+      zweite Stylesheet,
+      <filename>upstream/codegen/documentation.dsl</filename>, bindet
+      <filename>upstream/codegen/utilities.scm</filename> und
+      <filename>upstream/codegen/boilerplate.scm</filename> ein und dazu
+      drei eigene Dateien:
+      <filename>upstream/codegen/docbook.scm</filename> mit den Regeln, die
+      aus einem Teil, einem Kapitel und einem Abschnitt eines DocBook-Buchs
+      eine HTML-Seite machen,
+      <filename>upstream/codegen/index.scm</filename> für die erste Seite
+      und <filename>upstream/codegen/toc.scm</filename> für das
+      Inhaltsverzeichnis. Es schreibt
+      <filename role="made">index.html</filename>,
+      <filename role="made">documentation.html</filename> und für jeden
+      Teil, jedes Kapitel und jeden Abschnitt eine nach dessen ID benannte
+      Seite, und zwar nach
+      <filename role="made">server/wwwroot</filename> unterhalb des
+      Verzeichnisses, in dem es ausgeführt wird.</para>
+  </section>
+
+  <section xml:id="dev-upstream-shared">
+    <title>Was beide Seiten gemeinsam haben</title>
+    <para><indexterm significance="preferred"><primary>gemeinsame Dateien</primary></indexterm>Die
+      Scaly-Seite kopiert nichts aus upstream; sie liest die Dateien von
+      upstream dort, wo sie liegen. Gemeinsam sind vier Dinge.</para>
+    <para><emphasis>Das Modell und sein Dokumenttyp.</emphasis> Beide
+      Generatoren lesen dasselbe Modell mit derselben DTD
+      (<xref linkend="dev-model"/>).</para>
+    <para><emphasis>Dreizehn Dateien des Generators.</emphasis>
+      <filename>codegen/scaly.dsl</filename> deklariert sie als Entitäten
+      mit Pfaden nach <filename>upstream/codegen/</filename> und bindet sie
+      vor den drei eigenen Dateien ein. Was das Stylesheet aus jeder
+      nimmt:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="1*"/>
+        <colspec colwidth="3*"/>
+        <thead>
+          <row><entry>Datei</entry><entry>was der Scaly-Generator daraus nimmt</entry></row>
+        </thead>
+        <tbody>
+          <row><entry><filename>upstream/codegen/config.scm</filename></entry><entry>die Namen, nach denen die anderen Dateien fragen (der erste Teil der Routen)</entry></row>
+          <row><entry><filename>upstream/codegen/utilities.scm</filename></entry><entry>den ganzen Wortschatz: <function>file</function>, die Durchläufe, die Fragen an das Modell</entry></row>
+          <row><entry><filename>upstream/codegen/general.scm</filename></entry><entry>die Unterschiede der drei Datenbanken, für das SQL des Schemas</entry></row>
+          <row><entry><filename>upstream/codegen/fhirmodel.scm</filename></entry><entry>die Namen der Typen: Eine Ablehnung nennt einen Member so, wie es der C#-Server tut</entry></row>
+          <row><entry><filename>upstream/codegen/fhirvalidator.scm</filename></entry><entry>den Namen des Validators eines Typs (<function>fhir-validator-name</function>); er ist der Schlüssel des Eintrags für den Typ</entry></row>
+          <row><entry><filename>upstream/codegen/migration.scm</filename></entry><entry>das SQL des Schemas und der Indizes, und wo ein Suchparameter gespeichert wird</entry></row>
+          <row><entry><filename>upstream/codegen/dbupgrade.scm</filename></entry><entry>das SQL eines Upgrade-Schritts</entry></row>
+          <row><entry><filename>upstream/codegen/models.scm</filename></entry><entry>die Prädikate, die sagen, wie ein Suchparameter eine Ressource liest</entry></row>
+          <row><entry><filename>upstream/codegen/boilerplate.scm</filename></entry><entry>den Kopf und den Fuß der Seiten</entry></row>
+          <row><entry><filename>upstream/codegen/bundlejs.scm</filename>, <filename>upstream/codegen/js.scm</filename>, <filename>upstream/codegen/html.scm</filename></entry><entry>die Skripte und Seiten des Web-Verzeichnisses, unverändert</entry></row>
+          <row><entry><filename>upstream/codegen/fhirclient.scm</filename></entry><entry>welche Klasse ein Suchparameter eines Typs im Client hat (<function>search-param-class</function>)</entry></row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Dass der Scaly-Server das Schema und das Web-Verzeichnis von
+      upstream hat, liegt also nicht daran, dass er sie nachahmt, sondern
+      daran, dass dieselben Prozeduren sie schreiben:
+      <function>scaly-script-files</function> in
+      <filename>codegen/model.scm</filename> ruft
+      <function>schema-sql</function> für jede der drei Datenbanken auf und
+      schreibt das Ergebnis in ein Skript, aus dem
+      <filename>tools/schema.sh</filename> dann Datensätze von
+      <filename role="made">server/fire/Schema.scaly</filename> macht; und
+      die Regeln von <filename>codegen/scaly.dsl</filename> für das
+      Web-Verzeichnis rufen <function>js-resource-file</function> und
+      <function>html-documentation-file</function> auf, wie es die Regeln
+      von upstream tun. Eine gemeinsame Datei fragt nie, für welchen Server
+      sie schreibt: Einen Schalter dafür gibt es in keiner von ihnen. Eine
+      eingebundene Datei bringt alle ihre Prozeduren mit, auch die, die C#
+      schreiben; der Scaly-Generator ruft diese nicht auf.</para>
+    <para><emphasis>Das Stylesheet und der Dokumenttyp der
+      Dokumentation.</emphasis> <filename>tools/generate.sh</filename>
+      wendet <filename>upstream/codegen/documentation.dsl</filename> auf
+      <filename>documentation/fire.xml</filename> an, das mit
+      <filename>upstream/documentation/docbook.dtd</filename> gelesen
+      wird.</para>
+    <para><emphasis>Die Stilvorlagen und Bilder.</emphasis>
+      <filename>tools/generate.sh</filename> kopiert
+      <filename>upstream/codegen/css/</filename> und
+      <filename>upstream/codegen/img/</filename> in das Web-Verzeichnis des
+      Scaly-Servers, wie es <filename>upstream/fire.sh</filename> für das
+      des C#-Servers tut.</para>
+    <para>Die übrigen zehn Dateien in
+      <filename>upstream/codegen/</filename> liest nur
+      <filename>upstream/codegen/map.dsl</filename>:
+      <filename>upstream/codegen/result.scm</filename>,
+      <filename>upstream/codegen/routing.scm</filename>,
+      <filename>upstream/codegen/dbprovider.scm</filename>,
+      <filename>upstream/codegen/appmigrations.scm</filename>,
+      <filename>upstream/codegen/repositories.scm</filename>,
+      <filename>upstream/codegen/orderby.scm</filename>,
+      <filename>upstream/codegen/existsfilter.scm</filename>,
+      <filename>upstream/codegen/handlers.scm</filename>,
+      <filename>upstream/codegen/datamigration.scm</filename> und
+      <filename>upstream/codegen/rules.scm</filename>. Was sie für jeden
+      Typ als C# schreiben, hat die Scaly-Seite ein einziges Mal, von Hand
+      geschrieben, im Laufzeitsystem.</para>
+  </section>
+
+  <section xml:id="dev-upstream-building">
+    <title>Den C#-Server für einen Vergleich bauen</title>
+    <para><indexterm><primary>C#-Server</primary><secondary>Bauen</secondary></indexterm><indexterm><primary>dotnet</primary></indexterm>Die
+      Werkzeuge der Scaly-Seite kommen auf zwei Wegen zu ihrem
+      C#-Server.</para>
+    <para><filename>tools/measure.sh</filename> und
+      <filename>tools/throughput.sh</filename> bauen, was in
+      <filename role="made">upstream/server</filename> liegt. Sie erzeugen
+      es nicht: Ist
+      <filename role="made">upstream/server/Fire.csproj</filename> nicht
+      da, enden sie mit der Meldung, dass zuerst
+      <filename>upstream/fire.sh</filename> auszuführen ist.
+      <filename>tools/measure.sh</filename> baut mit
+      <command>dotnet build upstream/server/Fire.csproj</command> und
+      startet den Server in diesem Verzeichnis als
+      <command>dotnet bin/Debug/net10.0/Fire.dll</command>, mit denselben
+      Einstellungen in der Umgebung, die es dem Scaly-Server gibt.
+      <filename>tools/throughput.sh</filename> baut mit
+      <option>-c Release</option> und startet
+      <literal>bin/Release/net10.0/Fire.dll</literal>.</para>
+    <para><filename>tools/variant-test.sh</filename> und
+      <filename>tools/upgrade-test.sh</filename> erzeugen einen eigenen
+      C#-Server, denn sie arbeiten mit einem anderen Modell: Sie kopieren
+      <filename>upstream/</filename> ohne alles Erzeugte in ihr temporäres
+      Verzeichnis, legen das geänderte Modell als
+      <filename role="made">fhir.xml</filename> hinein, wenden dazzle mit
+      <filename>upstream/codegen/map.dsl</filename> darauf an, bauen mit
+      <command>dotnet build</command> im erzeugten Verzeichnis
+      <filename role="made">server</filename> und starten den Server dort,
+      wie es <filename>tools/measure.sh</filename> tut. Weder ein Konverter
+      noch die Definitionen sind dafür nötig.</para>
+    <para>Sie alle brauchen dotnet 10: In den Projektdateien, die der
+      Generator schreibt, steht <literal>net10.0</literal>.</para>
+  </section>
+
+  <section xml:id="dev-upstream-tests">
+    <title>Das Testprojekt</title>
+    <para><indexterm><primary><filename>upstream/test/</filename></primary></indexterm><filename>upstream/test/</filename>
+      ist ein xunit-Projekt,
+      <filename>upstream/test/Fire.Test.csproj</filename>, das einen
+      laufenden Server über HTTP befragt. Es verweist auf die erzeugte
+      Client-Bibliothek
+      (<filename role="made">upstream/client/Fire.Client.csproj</filename>),
+      lässt sich also erst bauen, wenn der Generator gelaufen ist, und es
+      verwendet die typisierten Klassen des Clients ebenso wie einfache
+      Anfragen. <filename>upstream/test/TestBase.cs</filename> ist die
+      Basisklasse aller Tests: Sie entnimmt die Adresse des Servers der
+      Umgebungsvariablen <envar>FHIR_BASE_URL</envar>, erzeugt den Client
+      und merkt sich, was ein Test angelegt hat.
+      <filename>upstream/test/Gen.cs</filename> erzeugt Ressourcen mit
+      eindeutigen Werten. Die vierzehn Dateien mit Tests, je Datei eine
+      Klasse, sind nach Themen geordnet: Anlegen, Lesen, Aktualisieren und
+      Löschen eines Patienten und einer Observation, bedingtes Anlegen,
+      die Historie, Bundles, Fehler, die Suche nach Patienten und
+      Practitionern, Ketten, zusammengesetzte Parameter, Includes, die
+      Genauigkeit von Datumsangaben und das Blättern.</para>
+    <para>Das Projekt ist in <filename>upstream/fire.sln</filename> nicht
+      genannt, und kein Skript in <filename>tools/</filename> führt es aus:
+      Der Vergleich der beiden Server hat eigene Mittel
+      (<xref linkend="dev-testing"/>). Die Adresse, die die Tests befragen,
+      wenn die Variable nicht gesetzt ist, endet auf
+      <literal>/fhir</literal>; ein Server, der aus dem festgehaltenen
+      Modell erzeugt ist, antwortet unterhalb von
+      <literal>/fire</literal>, und deshalb wird die Variable für ihn
+      gesetzt.</para>
+  </section>
+
+  <section xml:id="dev-upstream-flaws">
+    <title>Was der C#-Server falsch macht</title>
+    <para><indexterm significance="preferred"><primary>upstream, Mängel</primary></indexterm>Der
+      Scaly-Server ist ein direkter Ersatz für den C#-Server: dieselben
+      Bytes für dieselbe Anfrage, dieselben Zeilen in denselben Tabellen.
+      Das README zieht die Folgerung in einem Satz: Wo der C#-Server etwas
+      tut, was er nicht soll, tut der Scaly-Server dasselbe, solange sonst
+      eine Antwort oder eine gespeicherte Zeile anders wäre. Die
+      Dokumentation, die der Server ausliefert, führt unter den Grenzen
+      auf, was ein Benutzer davon sehen kann.</para>
+    <para>Für Entwickler ist das eine Regel mit zwei Seiten.</para>
+    <para><emphasis>Ein Mangel wird nicht im Scaly-Server allein
+      behoben.</emphasis> Eine Anfrage, die der C#-Server falsch und der
+      Scaly-Server richtig beantwortet, ist für den Vergleich ein
+      Unterschied wie jeder andere, und eine Datenbank, an der sich die
+      beiden abwechseln, enthielte zwei Arten von Zeilen. Deshalb ist das
+      Laufzeitsystem so geschrieben, dass es tut, was upstream tut, und es
+      sagt das dort, wo es seltsam aussieht: Seine Kommentare nennen die
+      Routine von upstream, der es folgt.</para>
+    <para><emphasis>Ein Mangel wird auf beiden Seiten behoben, in einer
+      einzigen Änderung.</emphasis> Die Behebung beginnt in
+      <filename>upstream/codegen/</filename>, wo das Verhalten des
+      C#-Servers geschrieben steht, und derselbe Commit ändert das
+      Laufzeitsystem – und auch die Anfragen des Vergleichs und die
+      Prüfungen in <filename>tools/checks/</filename>
+      (<xref linkend="dev-testing"/>), sodass das berichtigte Verhalten von
+      da an gesichert ist. Liegt der Mangel in einer gemeinsamen Datei,
+      behebt ihn eine einzige Änderung in beiden Servern zugleich, und
+      beide werden neu erzeugt.</para>
+    <para>Den Ausschlag gibt die Bedingung in jenem Satz. Wo weder eine
+      Antwort noch eine gespeicherte Zeile davon abhängt – wie der Server
+      innen gebaut ist, was ihn eine Anfrage kostet –, ist der Scaly-Server
+      upstream nichts schuldig, und dort ist er das andere Programm, das
+      das README misst.</para>
+  </section>
+
+  <section xml:id="dev-upstream-licences">
+    <title>Die Lizenzen</title>
+    <para><indexterm><primary>Lizenzen</primary></indexterm><indexterm><primary><filename>upstream/LICENSE</filename></primary></indexterm>Das
+      Repository hat zwei Lizenztexte, beide MIT:
+      <filename>LICENSE</filename> an der Wurzel und
+      <filename>upstream/LICENSE</filename>, das seinen eigenen
+      Rechteinhaber nennt. Das README sagt, welcher wo gilt:</para>
+    <itemizedlist>
+      <listitem>
+        <para>Alles in <filename>upstream/</filename> steht unter
+          <filename>upstream/LICENSE</filename>.</para>
+      </listitem>
+      <listitem>
+        <para><filename>tools/fhir-to-xml/</filename> ist eine Portierung
+          des Konverters von upstream: Was sie daraus übernimmt, bleibt
+          unter <filename>upstream/LICENSE</filename>.</para>
+      </listitem>
+      <listitem>
+        <para><filename>model/fhir.xml</filename> ist das, was diese
+          Portierung aus den Definitionen von HL7 schreibt; die DTD daneben
+          ist die von upstream.</para>
+      </listitem>
+      <listitem>
+        <para><filename>documentation/fire.xml</filename> folgt der
+          Gliederung der Dokumentation von upstream und übernimmt daraus
+          die Passagen über das Ansehen und das Bearbeiten: Auch diese
+          bleiben unter
+          <filename>upstream/LICENSE</filename>.</para>
+      </listitem>
+      <listitem>
+        <para>Der Rest steht unter <filename>LICENSE</filename>.</para>
+      </listitem>
+    </itemizedlist>
+    <para>Der erzeugte Scaly-Server enthält Text, den Dateien von upstream
+      geschrieben haben: das SQL seines Schemas, die Skripte und Seiten
+      seines Web-Verzeichnisses. Beide Lizenztexte sind MIT, und jeder
+      verlangt, dass sein Vermerk bei dem bleibt, was von dem Werk kopiert
+      wird.</para>
+  </section>
+
+  <section xml:id="dev-upstream-must">
+    <title>Was gelten muss</title>
+
+    <section xml:id="dev-upstream-must-alone">
+      <title>Alles, was C# ist oder C# erzeugt, liegt in <filename>upstream/</filename>, und upstream steht für sich allein</title>
+      <para>Keine Datei außerhalb von <filename>upstream/</filename> ist C#
+        oder schreibt C#, und keine Datei darin liest eine außerhalb:
+        <filename>upstream/fire.sh</filename> wechselt in sein eigenes
+        Verzeichnis und nennt nur Pfade darunter. Die Scaly-Seite liest
+        upstream; upstream liest die Scaly-Seite nicht. Dadurch können die
+        Tests <filename>upstream/</filename> allein in ein temporäres
+        Verzeichnis kopieren und dort einen C#-Server erzeugen, und dadurch
+        bleiben die beiden Lizenzen getrennt. Ein Helfer für den
+        C#-Server, der in <filename>tools/</filename> landet, oder ein Pfad
+        in einer Datei von upstream, der aus dem Verzeichnis hinausführt,
+        macht beides zunichte. Das sichert kein Test;
+        <filename>tools/variant-test.sh</filename> scheitert aber, wenn
+        upstream eine Datei braucht, die das Skript nicht kopiert
+        hat.</para>
+    </section>
+
+    <section xml:id="dev-upstream-must-shared">
+      <title>Eine Änderung an einer gemeinsamen Datei ist eine Änderung an beiden Servern</title>
+      <para><indexterm><primary>gemeinsame Dateien</primary></indexterm>Die
+        dreizehn Dateien, die <filename>codegen/scaly.dsl</filename>
+        einbindet, <filename>upstream/codegen/documentation.dsl</filename>
+        mit seinen drei Dateien, die Stilvorlagen und die Bilder werden von
+        beiden Seiten gelesen. Wer eine davon ändert, hat zwei Generatoren
+        geändert: Beide Server werden neu erzeugt, neu gebaut und
+        verglichen (<xref linkend="dev-testing"/>), auch wenn die Änderung
+        nur für einen gedacht war. Wird eine Prozedur in
+        <filename>upstream/codegen/migration.scm</filename> dem C#-Server
+        zuliebe geändert, ändert sich das Schema, das der Scaly-Server
+        anlegt; eine geänderte Prozedur in
+        <filename>upstream/codegen/utilities.scm</filename> kann alles
+        Mögliche ändern. Und die eigenen Dateien des Scaly-Generators
+        stützen sich namentlich auf Prozeduren von upstream: Wird eine
+        davon in upstream umbenannt oder bekommt sie einen anderen
+        Parameter, scheitert das Erzeugen in
+        <filename>codegen/model.scm</filename> oder
+        <filename>codegen/search.scm</filename>, und
+        <filename>tools/generate.sh</filename> meldet das, denn es richtet
+        sich nach den Meldungen von dazzle und nach dessen Status.</para>
+    </section>
+
+    <section xml:id="dev-upstream-must-included">
+      <title>Die Dateien von upstream werden eingebunden, nie kopiert, und haben keinen Schalter</title>
+      <para>Was beide Generatoren brauchen, steht in einer einzigen Datei,
+        der von upstream, und <filename>codegen/scaly.dsl</filename> greift
+        über eine Entität darauf zu. Braucht der Scaly-Generator eine
+        Prozedur ein wenig anders, wird sie nicht nach
+        <filename>codegen/</filename> kopiert und dort geändert, und die
+        von upstream bekommt keinen Zweig, der fragt, welcher Server gerade
+        geschrieben wird. Mit einer Kopie laufen die beiden Seiten
+        auseinander: Die nächste Behebung in upstream erreicht den einen
+        Server und den anderen nicht, und die beiden antworten verschieden,
+        ohne dass sich im Laufzeitsystem eine Zeile geändert hätte.
+        Braucht die Scaly-Seite dieselben Angaben in einer anderen Form,
+        fragt ihre eigene Datei die Prädikate von upstream und schreibt
+        ihren eigenen Text: So wählt
+        <filename>codegen/search.scm</filename> mit den Prädikaten von
+        <filename>upstream/codegen/models.scm</filename>, wie eine
+        Suchtabelle gefüllt wird. Das sichert kein Test; der Vergleich der
+        beiden Server findet eine Abweichung nur, wenn eine seiner Anfragen
+        auf den Unterschied trifft.</para>
+    </section>
+
+    <section xml:id="dev-upstream-must-flaws">
+      <title>Ein Mangel des C#-Servers wird auf beiden Seiten behoben oder auf keiner</title>
+      <para>Der Scaly-Server antwortet und speichert wie der C#-Server, auch
+        das Falsche, solange sonst eine Antwort oder eine gespeicherte Zeile
+        anders wäre (<xref linkend="dev-upstream-flaws"/>). Eine Behebung
+        ist ein einziger Commit, der den Generator von upstream und das
+        Laufzeitsystem ändert und die Anfragen des Vergleichs um das
+        ergänzt, was das berichtigte Verhalten zeigt. Der Vergleich sichert
+        das, wenn eine seiner Anfragen auf den Mangel trifft: Ist er nur auf
+        einer Seite behoben, wird diese Anfrage verschieden
+        beantwortet.</para>
+    </section>
+
+    <section xml:id="dev-upstream-must-regenerated">
+      <title>Gemessen wird der C#-Server, der zuletzt erzeugt wurde</title>
+      <para><filename>tools/measure.sh</filename> und
+        <filename>tools/throughput.sh</filename> erzeugen den Scaly-Server
+        jedes Mal – sie führen <filename>tools/generate.sh</filename> aus –,
+        den C#-Server aber bauen sie nur, aus den Quellen, die in
+        <filename role="made">upstream/server</filename> liegen. Nach einer
+        Änderung am Modell oder an einer Datei in
+        <filename>upstream/codegen/</filename> werden die C#-Quellen neu
+        erzeugt, bevor irgendetwas gemessen wird. Sonst wird ein neuer
+        Scaly-Server mit einem alten C#-Server verglichen: Es zeigen sich
+        Unterschiede, die keine sind, und eine Änderung, die den C#-Server
+        beschädigt hat, kommt durch. Nichts sichert das. Das erneute
+        Erzeugen kostet wenig; die Schritte stehen in
+        <xref linkend="dev-upstream-generation"/>.</para>
+    </section>
+
+    <section xml:id="dev-upstream-must-ignored">
+      <title>Nichts, was upstream erzeugt, liegt im Repository</title>
+      <para>Der Server, die Modellklassen, der Client, das konvertierte
+        Modell und die Definitionen werden nach
+        <filename>upstream/</filename> geschrieben, und
+        <filename>upstream/.gitignore</filename> hält sie aus dem Repository
+        heraus. Schreibt der Generator oder ein Skript etwas Neues dorthin,
+        bekommt es seine Zeile in dieser Datei. Die Scaly-Seite hält für
+        das, was <filename>tools/generate.sh</filename> schreibt, dieselbe
+        Regel ein. Erzeugte Quellen im Repository wären eine zweite Stelle,
+        an der der Server geschrieben steht, und zwar die, die niemand
+        ändert.</para>
+    </section>
+
+    <section xml:id="dev-upstream-must-licence">
+      <title>Was aus upstream übernommen ist, bleibt unter der Lizenz von upstream</title>
+      <para>Eine Datei in <filename>upstream/</filename>, die geändert wird,
+        bleibt unter <filename>upstream/LICENSE</filename>. Auch ein Text,
+        der aus upstream auf die Scaly-Seite übernommen wird – eine
+        portierte Routine, eine Passage der Dokumentation –, bleibt unter
+        dieser Lizenz, und der Abschnitt des README über die Lizenzen sagt
+        das Datei für Datei: Eine neue Datei dieser Art bekommt dort in
+        derselben Änderung ihren Satz. Der Text von
+        <filename>upstream/LICENSE</filename> wird nicht bearbeitet.</para>
+    </section>
+  </section>
+</chapter>

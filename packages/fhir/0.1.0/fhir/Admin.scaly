@@ -86,29 +86,37 @@ procedure purge(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, 
     send_information(req, res, message.as_slice())
 }
 
+procedure unknown_type(req: ref[Request], mutable res: ref[Response], type: Slice[u8])
+{
+    var message Array[u8]()
+    put_bytes(&message, "Unknown resource type ")
+    put_bytes(&message, type)
+    send_error(req, res, "not-supported", message.as_slice(), 400)
+}
+
 ; GET /admin/undelete/{type}: every deleted resource of the type back. A
-; type the server does not store has none.
+; type the server does not store is refused.
 procedure undelete_all(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
     let type req.param("type")
+    if known_type(type) = false
+        return unknown_type(req, res, type)
     var restored: i64 0
-    if known_type(type)
+    var ids Array[u8]()
+    ; (a type without history remembers no deletion)
+    if resource_deleted_ids(type, &ids) <> STORED
+        return send_unavailable(req, res)
+    var at: size_t 0
+    while at < ids.length
     {
-        var ids Array[u8]()
-        if resource_deleted_ids(type, &ids) <> STORED
+        let id line_from(ids.as_slice(), at)
+        at := at + id.length + 1
+        var content Array[u8]()
+        let back undelete(type, id, &content)
+        if back.status = FAILED
             return send_unavailable(req, res)
-        var at: size_t 0
-        while at < ids.length
-        {
-            let id line_from(ids.as_slice(), at)
-            at := at + id.length + 1
-            var content Array[u8]()
-            let back undelete(type, id, &content)
-            if back.status = FAILED
-                return send_unavailable(req, res)
-            if back.status = STORED
-                restored := restored + 1
-        }
+        if back.status = STORED
+            restored := restored + 1
     }
     var message Array[u8]()
     put_decimal(&message, restored)
@@ -143,13 +151,30 @@ procedure search_table_route(req: ref[Request], mutable res: ref[Response], crea
     if known_type(type) = false
         return send_nothing(res)
     let status search_table(0, type, parameter, create)
-    ; a parameter the type has none of: upstream throws and answers nothing
-    ; of its own
+    var message Array[u8]()
     if status = REFUSED
-        return send_error(req, res, "exception", "An unexpected internal error occurred.", 500)
+    {
+        put_bytes(&message, "Unknown search parameter: ")
+        put_bytes(&message, parameter)
+        return send_error(req, res, "invalid", message.as_slice(), 400)
+    }
+    if status = NOT_FOUND
+    {
+        put_bytes(&message, "Search parameter '")
+        put_bytes(&message, parameter)
+        put_bytes(&message, "' has no search table")
+        return send_error(req, res, "invalid", message.as_slice(), 400)
+    }
+    if status = CONFLICT
+    {
+        put_bytes(&message, "Search table '")
+        put_bytes(&message, parameter)
+        put_bytes(&message, "' exists already for ")
+        put_bytes(&message, type)
+        return send_error(req, res, "conflict", message.as_slice(), 409)
+    }
     if status <> STORED
         return send_unavailable(req, res)
-    var message Array[u8]()
     put_bytes(&message, "Search table '")
     put_bytes(&message, parameter)
     if create
@@ -170,7 +195,8 @@ procedure drop_search(req: ref[Request], mutable res: ref[Response]) mutable pg_
 procedure seed(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
     var totals Array[i64]()
-    seed_load(0, "", &totals)
+    if seed_load(0, "", &totals) = false
+        return send_information(req, res, "No seed data loaded: there is no seed directory")
     send_information(req, res, "Seed data loaded")
 }
 
@@ -184,12 +210,7 @@ procedure reseed(req: ref[Request], mutable res: ref[Response]) mutable pg_pool,
         return send_nothing(res)
     let type req.param("type")
     if known_type(type) = false
-    {
-        var refusal Array[u8]()
-        put_bytes(&refusal, "Unknown resource type ")
-        put_bytes(&refusal, type)
-        return send_error(req, res, "not-supported", refusal.as_slice(), 400)
-    }
+        return unknown_type(req, res, type)
     if resource_truncate(type) = false
         return send_unavailable(req, res)
     var totals Array[i64]()

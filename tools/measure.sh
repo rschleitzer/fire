@@ -1,7 +1,8 @@
 #!/bin/bash
-# tools/measure.sh [scaly|csharp|both|turns|client] -- the yardstick: build a server,
-# start it on a throwaway PostgreSQL in Docker, run pyrtest against it and
-# print passed / total per test file; then remove the server and the container.
+# tools/measure.sh [scaly|csharp|both|turns|client|checks] -- the yardstick: build
+# a server, start it on a throwaway PostgreSQL in Docker, run pyrtest against
+# it and print passed / total per test file; then remove the server and the
+# container. It ends with status 1 when a test failed, in every mode.
 #
 #   scaly    the Scaly server under server/ (the default)
 #   csharp   the generated C# server under upstream/server
@@ -15,14 +16,19 @@
 #   client   the client packages (packages/fhirclient and the generated
 #            search parameters): tools/client-test against each server on
 #            a database of its own; and each server's orderly end on SIGTERM
+#   checks   what the Scaly server alone must hold: tools/checks/run.sh, all
+#            of them or the ones named behind the mode. On SQLite unless
+#            FIRE_DATABASE says postgresql (there are none for sqlserver)
 #
 # The database is a container of this script's own on a port of its own;
-# nothing else is touched. The Python environment for pyrtest is made on the
-# first run, outside the repository.
+# nothing else is touched. The modes that run pyrtest (scaly, csharp, both)
+# need its checkout and make the Python environment for it on the first run,
+# outside the repository.
 #
 #   PYRTEST         the pyrtest checkout          (~/repos/pyrtest)
 #   FIRE_DATABASE   postgresql (the default), sqlite or sqlserver
 #   FIRE_PG_PORT    the throwaway PostgreSQL      (55432)
+#   FIRE_MSSQL_PORT the throwaway SQL Server      (51433)
 #   FIRE_HTTP_PORT  the server under measurement  (5580)
 #   FIRE_MEASURE    environment and results       (~/.cache/fire-measure)
 #   FIRE_SCALY_HOME a Scaly checkout to build the Scaly server with, its own
@@ -41,6 +47,7 @@ BASE="http://localhost:$HTTP_PORT"
 # the database under both servers: postgresql (a throwaway container), or
 # sqlite (a file below $WORK)
 DATABASE="${FIRE_DATABASE:-postgresql}"
+[ "$WHAT" != checks ] || DATABASE="${FIRE_DATABASE:-sqlite}"
 SQLITE_FILE="$WORK/sqlite/fire.db"
 MSSQL_IMAGE=mcr.microsoft.com/mssql/server:2022-latest MSSQL_PORT="${FIRE_MSSQL_PORT:-51433}" MSSQL_PASSWORD='Throwaway!1'
 # a query on the throwaway SQL Server, a row a line, | between the columns
@@ -50,14 +57,20 @@ case "$WHAT" in
   scaly) TARGETS="scaly" ;;
   csharp) TARGETS="csharp" ;;
   both|turns|client) TARGETS="scaly csharp" ;;
-  *) echo "usage: tools/measure.sh [scaly|csharp|both|turns|client]" >&2; exit 2 ;;
+  checks) TARGETS="scaly" ;;
+  *) echo "usage: tools/measure.sh [scaly|csharp|both|turns|client|checks]" >&2; exit 2 ;;
 esac
 
 die() { echo "measure: $*" >&2; exit 1; }
 
 [ "$PG_PORT" != 5432 ] || die "5432 is not a throwaway port"
-[ -f "$PYRTEST/requirements.txt" ] || die "no pyrtest at $PYRTEST"
-[ "${FIRE_DATABASE:-postgresql}" = sqlite ] || command -v docker > /dev/null || die "docker is not on the PATH"
+case "$DATABASE" in
+  postgresql) DATABASE_SAID="PostgreSQL on port $PG_PORT" ;;
+  sqlserver) DATABASE_SAID="SQL Server on port $MSSQL_PORT" ;;
+  sqlite) DATABASE_SAID="SQLite in $SQLITE_FILE" ;;
+  *) die "no database $DATABASE (FIRE_DATABASE: postgresql, sqlite or sqlserver)" ;;
+esac
+[ "$DATABASE" = sqlite ] || command -v docker > /dev/null || die "docker is not on the PATH"
 
 listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN > /dev/null 2>&1; }
 
@@ -73,17 +86,19 @@ stop_database() { [ "$DATABASE" = sqlite ] || docker rm -f -v "$PG_NAME" > /dev/
 trap 'stop_server; stop_database' EXIT
 trap 'exit 130' INT TERM
 
-# the Python environment, renewed when pyrtest's requirements change
 mkdir -p "$WORK"
 VENV="$WORK/venv"
-if ! cmp -s "$PYRTEST/requirements.txt" "$VENV/requirements.txt"; then
+# the Python environment, renewed when pyrtest's requirements change
+python_environment() {
+  [ -f "$PYRTEST/requirements.txt" ] || die "no pyrtest at $PYRTEST"
+  ! cmp -s "$PYRTEST/requirements.txt" "$VENV/requirements.txt" || return 0
   echo "measure: making the Python environment in $VENV"
   rm -rf "$VENV"
   python3 -m venv "$VENV" > "$WORK/venv.log" 2>&1 \
     && "$VENV/bin/pip" install -q -r "$PYRTEST/requirements.txt" >> "$WORK/venv.log" 2>&1 \
     && cp "$PYRTEST/requirements.txt" "$VENV/requirements.txt" \
     || die "the Python environment failed, see $WORK/venv.log"
-fi
+}
 
 build_scaly() {
   "$ROOT/tools/generate.sh" || die "the generated sources are not made"
@@ -115,7 +130,7 @@ start_database() {
   fi
   if [ "$DATABASE" = sqlserver ]; then
     # (Microsoft's image is for x86-64; on arm64 Docker runs it emulated)
-    listening "$MSSQL_PORT" && die "port $MSSQL_PORT is taken"
+    listening "$MSSQL_PORT" && die "port $MSSQL_PORT is taken (FIRE_MSSQL_PORT names another)"
     docker run -d --rm --platform linux/amd64 --name "$PG_NAME" -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$MSSQL_PASSWORD" \
       -p "127.0.0.1:$MSSQL_PORT:1433" "$MSSQL_IMAGE" > /dev/null || die "the SQL Server container does not start"
     local j=0
@@ -126,7 +141,7 @@ start_database() {
     return
   fi
   listening "$PG_PORT" && die "port $PG_PORT is taken (FIRE_PG_PORT names another)"
-  docker run -d --rm --name "$PG_NAME" -e POSTGRES_PASSWORD="$PG_PASSWORD" -e POSTGRES_DB=Fire \
+  docker run -d --rm --shm-size=1g --name "$PG_NAME" -e POSTGRES_PASSWORD="$PG_PASSWORD" -e POSTGRES_DB=Fire \
     -p "127.0.0.1:$PG_PORT:5432" "$PG_IMAGE" > /dev/null || die "the PostgreSQL container does not start"
   # the image starts a server to initialize, stops it and starts the real
   # one: ready is the one that listens on TCP
@@ -187,10 +202,12 @@ for name in sorted(total):
 EOF
 }
 
+TESTS_FAILED=
 measure() {
+  local status
   echo "measure: $1 -- build"
   "build_$1"
-  echo "measure: $1 -- PostgreSQL on port $PG_PORT, the server on port $HTTP_PORT"
+  echo "measure: $1 -- $DATABASE_SAID, the server on port $HTTP_PORT"
   start_database
   start_server "$1"
   echo "measure: $1 -- pyrtest"
@@ -198,11 +215,13 @@ measure() {
   (cd "$PYRTEST" && FHIR_BASE_URL="$BASE/fire" PYTHONDONTWRITEBYTECODE=1 \
     "$VENV/bin/python" -m pytest -q -p no:cacheprovider -o addopts= --tb=no --disable-warnings \
       --junitxml="$WORK/$1.xml") > "$WORK/$1.pytest.log" 2>&1
+  status=$?
   stop_server
   stop_database
   [ -s "$WORK/$1.xml" ] || { tail -20 "$WORK/$1.pytest.log" >&2; die "pyrtest wrote no report for $1"; }
   tally "$WORK/$1.xml" > "$WORK/$1.tally" || die "the report of $1 cannot be read"
-  # pytest's own summary line, the oracle
+  # pytest's own status and its summary line, the oracle
+  [ $status -eq 0 ] || TESTS_FAILED=1
   echo "measure: $1 -- $(tail -1 "$WORK/$1.pytest.log" | sed 's/^=* *//; s/ *=*$//')"
 }
 
@@ -514,7 +533,7 @@ turns() {
   echo "measure: turns -- build"
   build_scaly
   build_csharp
-  echo "measure: turns -- PostgreSQL on port $PG_PORT, the servers on port $HTTP_PORT"
+  echo "measure: turns -- $DATABASE_SAID, the servers on port $HTTP_PORT"
   start_database
   local a b
 
@@ -567,7 +586,7 @@ turns() {
   steps c
   stop_server
 
-  echo "turns: 5 scaly   -- answers the $(grep -vc '^#' "$ROOT/tools/turns/queries.txt") requests of tools/turns/queries.txt"
+  echo "turns: 5 scaly   -- answers the $(grep -vc '^#\|^$' "$ROOT/tools/turns/queries.txt") requests of tools/turns/queries.txt"
   rm -f "$WORK"/turns.?.ask.*
   start_server scaly
   asks s "$a" "$b"
@@ -709,9 +728,29 @@ client() {
   exit 0
 }
 
+# What the Scaly server alone must hold: every check starts servers of its
+# own, on files of its own or on databases of its own in the container.
+#   checks [<name> ...]
+checks() {
+  [ "$DATABASE" != sqlserver ] || die "the checks run on sqlite and postgresql"
+  echo "measure: checks -- build"
+  build_scaly
+  # (the server just built is the one they take where none is named)
+  unset FIRE_SERVER FIRE_CHECK_PG
+  export FIRE_CHECK_PORT="$HTTP_PORT"
+  if [ "$DATABASE" = postgresql ]; then
+    start_database
+    export FIRE_CHECK_PG="Host=127.0.0.1;Port=$PG_PORT;Username=postgres;Password=$PG_PASSWORD"
+  fi
+  "$ROOT/tools/checks/run.sh" "$@" || exit 1
+  exit 0
+}
+
 [ "$WHAT" != turns ] || turns
 [ "$WHAT" != client ] || client
+[ "$WHAT" != checks ] || { shift; checks "$@"; }
 
+python_environment
 for t in $TARGETS; do measure "$t"; done
 
 echo
@@ -739,3 +778,6 @@ for f in files:
     print(line.rstrip())
 print((f'{"all":<{width}}' + ''.join(f'{sums[t][0]:>7} / {sums[t][1]:<3}' for t in targets)).rstrip())
 EOF
+
+# (a test that failed is said by the status too)
+[ -z "$TESTS_FAILED" ] || exit 1

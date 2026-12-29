@@ -1,0 +1,56 @@
+== the tables of Patient
+Patient
+Patient_resource_history
+Patient_search_address
+Patient_search_address_city
+Patient_search_address_country
+Patient_search_address_postalcode
+Patient_search_address_state
+Patient_search_address_use
+Patient_search_birthdate
+Patient_search_deceased
+Patient_search_email
+Patient_search_family
+Patient_search_general_practitioner
+Patient_search_given
+Patient_search_identifier
+Patient_search_language
+Patient_search_link
+Patient_search_name
+Patient_search_organization
+Patient_search_phone
+Patient_search_phonetic
+Patient_search_telecom
+== the version of the schema
+version|5.0.0
+== create
+201
+id|version_id|typeof(content)|length(content)|active|gender
+p1|1|blob|283|1|male
+== the content
+{"resourceType":"Patient","id":"p1","identifier":[{"system":"urn:example:mrn","value":"4711"}],"active":true,"name":[{"family":"Chalmers","given":["Peter","James"]}],"gender":"male","birthDate":"1974-12-25","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== its search rows
+id|resource_id|value
+0|p1|Chalmers
+1|p1|Peter
+2|p1|James
+id|resource_id|system|value|display
+0|p1|urn:example:mrn|4711|
+id|resource_id|value_low|value_high
+0|p1|1974-12-25 00:00:00|1974-12-25 23:59:59.999
+== update
+200
+id|version_id|length(content)
+p1|2|275
+id|version_id|length(content)|history_operation
+p1|1|283|UPDATE
+id|resource_id|value
+0|p1|Chalmers
+1|p1|Peter
+== delete
+204
+0
+id|version_id|length(content)|history_operation
+p1|1|283|UPDATE
+p1|2|275|DELETE
+0

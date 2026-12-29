@@ -175,7 +175,7 @@
 
 (define (fhir-name) (let ((fhir (name-of (tree-root (current-node)))))(if fhir fhir "Fhir")))
 (define (fhir-seed-path) (% "seed-path" (tree-root (current-node))))
-; What a project's own model may give its server for a start on a
+; What a model may give its server for a start on a
 ; developer's machine: the password of the local database and the secret of
 ; the reseed route. A model that names neither gets a connection string
 ; without a password and a reseed route that is not there.

@@ -1,0 +1,1668 @@
+<chapter xml:id="dev-interactions">
+  <title>Validierung, Bundles und die übrigen Interaktionen</title>
+  <para><indexterm><primary>Interaktionen über das Lesen hinaus</primary></indexterm>Beim
+    Lesen wird eine Zeile geholt und gesendet. Dieses Kapitel handelt von
+    den Anfragen, bei denen mehr geschieht: Eine Ressource wird geprüft,
+    bevor sie gespeichert wird, ein Bundle von Anfragen wird Eintrag für
+    Eintrag ausgeführt; dazu kommen der Patch, das Binary und seine Bytes,
+    die Historie des ganzen Servers, das CapabilityStatement, die
+    Wartungsrouten einer Datenbank und die Anfangsdaten. Jedes davon ist ein
+    Modul des Laufzeitsystems unter
+    <filename>packages/fhir/0.1.0/fhir/</filename>, und keines nennt einen
+    Ressourcentyp außer <literal>Binary</literal>: Was sie über einen Typ
+    wissen müssen, fragen sie das Modell, das das erzeugte Programm
+    übergibt. Wie eine Anfrage zu ihnen gelangt, behandelt
+    <xref linkend="dev-runtime"/>; was das Repository, das sie aufrufen, in
+    der Datenbank tut, <xref linkend="dev-storage"/>; die Suche, die einige
+    von ihnen brauchen, <xref linkend="dev-search"/>. Was ein Benutzer
+    des Servers davon sieht, steht in <xref linkend="user-rest"/> und
+    <xref linkend="user-bundles"/>.</para>
+  <para>Eine einzige Frage beherrscht diesen Code. Der Scaly-Server muss eine
+    Anfrage mit denselben Bytes beantworten wie der C#-Server und dieselben
+    Zeilen speichern. Eine Ablehnung hat also den Wortlaut des C#-Servers,
+    eine Liste hat seine Reihenfolge, und etwas geschieht oder unterbleibt,
+    wie es beim C#-Server geschieht oder unterbleibt. Die Kommentare der
+    Module sagen, wo das so ist (<quote>as upstream's
+    <classname>BundleHandler</classname> processes it</quote>: so, wie
+    der Handler von upstream es verarbeitet), und die Abschnitte unter
+    <xref linkend="dev-interactions-must"/> sagen, was daraus für eine
+    Änderung folgt.</para>
+
+  <section xml:id="dev-interactions-model">
+    <title>Was diese Module das Modell fragen</title>
+    <para><indexterm><primary>Datensätze des Modells</primary></indexterm><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Tables.scaly</filename></primary></indexterm>Die
+      erzeugte Datei <filename role="made">server/fire/Model.scaly</filename>
+      enthält das Modell als einen einzigen Text aus Datensätzen, von denen
+      jeder mit einer Zeile
+      <literal>@@</literal><replaceable>Art</replaceable><literal>:</literal><replaceable>Schlüssel</replaceable>
+      beginnt. <filename>packages/fhir/0.1.0/fhir/Tables.scaly</filename>
+      indiziert den Text einmal beim Start
+      (<function>model_install</function>) und liefert zu Art und Schlüssel
+      den Wert (<function>model_value</function>). Die Module dieses
+      Kapitels lesen die folgenden Datensätze, jeden über eine eigene
+      Prozedur:</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="3*"/>
+        <colspec colwidth="5*"/>
+        <colspec colwidth="8*"/>
+        <thead>
+          <row>
+            <entry>Datensatz</entry>
+            <entry>Abgefragt über</entry>
+            <entry>Was er enthält und wer danach fragt</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>=:types</literal></entry>
+            <entry><function>resource_types</function>,
+              <function>known_type</function></entry>
+            <entry>die Ressourcentypen, die der Server speichert, durch
+              Leerzeichen getrennt, in der Reihenfolge des Modells: die
+              Routen, ein Eintrag eines Bundles, die Historie des Servers,
+              die Wartungsrouten</entry>
+          </row>
+          <row>
+            <entry><literal>=:unversioned</literal></entry>
+            <entry><function>type_versioned</function></entry>
+            <entry>diejenigen davon, die keine Historie führen
+              (<xref linkend="dev-interactions-unversioned-types"/>)</entry>
+          </row>
+          <row>
+            <entry><literal>=:route</literal></entry>
+            <entry><function>model_route</function></entry>
+            <entry>der Pfad, mit dem jede Route beginnt,
+              <literal>/fire</literal>: wohin ein Bundle gesendet wird, und
+              die Adressen, die in der Antwort auf ein Bundle stehen</entry>
+          </row>
+          <row>
+            <entry><literal>=:capability</literal></entry>
+            <entry><function>model_capability</function></entry>
+            <entry>das ganze CapabilityStatement
+              (<xref linkend="dev-interactions-metadata"/>)</entry>
+          </row>
+          <row>
+            <entry><literal>T:</literal><replaceable>Typ</replaceable></entry>
+            <entry><function>model_type</function></entry>
+            <entry>die Member eines Ressourcentyps oder eines darin
+              geschachtelten Typs: danach richtet sich der Validator</entry>
+          </row>
+          <row>
+            <entry><literal>C:</literal><replaceable>Codeliste</replaceable></entry>
+            <entry><function>model_codes</function></entry>
+            <entry>die Werte einer Codeliste, je Zeile einer: der
+              Validator</entry>
+          </row>
+          <row>
+            <entry><literal>Q:</literal><replaceable>Typ</replaceable></entry>
+            <entry><function>model_required</function></entry>
+            <entry>die Member, die eine Ressource des Typs haben muss, durch
+              Leerzeichen getrennt: die Vorprüfung einer Transaktion</entry>
+          </row>
+          <row>
+            <entry><literal>P:</literal><replaceable>Typ</replaceable></entry>
+            <entry><function>model_search_parameters</function></entry>
+            <entry>die Suchparameter des Typs als ein ganzes Bundle: die
+              Route <literal>SearchParameter</literal></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para><indexterm significance="preferred"><primary>Typ-Datensatz des Modells</primary></indexterm>Ein
+      <literal>T</literal>-Datensatz besteht aus dem Namen der Variablen, mit
+      dem die Meldungen des C#-Servers den Typ bezeichnen
+      (<literal>patient</literal>), und danach einer Zeile für jeden Member,
+      deren Felder durch Leerzeichen getrennt sind. Was eine Zeile enthält,
+      sagt der Kopf von <filename>codegen/model.scm</filename>; dies sind die
+      Felder, wie <function>entry</function> sie zählt, von 0 an:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="1*"/>
+        <colspec colwidth="6*"/>
+        <thead>
+          <row>
+            <entry>Feld</entry>
+            <entry>Was es sagt</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>0</entry>
+            <entry><literal>s</literal> ein einzelner Member,
+              <literal>c</literal> eine Sammlung, <literal>g</literal> ein
+              Auswahlelement (die Zeile enthält nur die Anzahl der Member,
+              die folgen), <literal>a</literal> ein Member eines
+              Auswahlelements</entry>
+          </row>
+          <row>
+            <entry>1</entry>
+            <entry>der Name des Members in JSON
+              (<literal>birthDate</literal>)</entry>
+          </row>
+          <row>
+            <entry>2, 3</entry>
+            <entry>wie die Meldungen ihn nennen: mit der Variablen davor
+              (<literal>patient.birthDate</literal>) und mit dem Typ davor
+              (<literal>Patient.birthDate</literal>)</entry>
+          </row>
+          <row>
+            <entry>4, 5</entry>
+            <entry>wonach sich die Regeln richten: der FHIR-Typ
+              (<literal>date</literal>, <literal>code</literal>,
+              <literal>element</literal>, …) und dazu bei einem Element der
+              Schlüssel seines eigenen <literal>T</literal>-Datensatzes, bei
+              einem Code seine Codeliste, sonst ein Bindestrich</entry>
+          </row>
+          <row>
+            <entry>6, 7, 8</entry>
+            <entry>was die Modellklasse des C#-Servers dafür deklariert: die
+              Art (<literal>t</literal> eine Zeichenkette,
+              <literal>b</literal> ein boolescher Wert,
+              <literal>i</literal> ein int, <literal>l</literal> ein long,
+              <literal>d</literal> ein decimal, <literal>o</literal> ein Objekt), der Schlüssel des
+              Datensatzes dieses Objekts und seine Klasse, wie die
+              .NET-Laufzeitumgebung sie nennt
+              (<literal>Fire.Model.Patient+Contact</literal>)</entry>
+          </row>
+          <row>
+            <entry>9</entry>
+            <entry><literal>1</literal>, wenn der Member vorhanden sein muss
+              (nicht bei einem Member eines Auswahlelements)</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Der Datensatz eines Ressourcentyps hat keine Zeile für
+      <literal>id</literal>, <literal>meta</literal>,
+      <literal>implicitRules</literal>, <literal>language</literal>,
+      <literal>text</literal>, <literal>contained</literal>,
+      <literal>extension</literal> und <literal>modifierExtension</literal>:
+      Der Generator lässt sie weg
+      (<function>resource-property?</function> in
+      <filename>upstream/codegen/utilities.scm</filename>). Davon hängt ab,
+      was der Validator beachtet
+      (<xref linkend="dev-interactions-validator"/>).</para>
+
+    <section xml:id="dev-interactions-unversioned-types">
+      <title>Typen ohne Historie</title>
+      <para><indexterm significance="preferred"><primary>Typen ohne Historie</primary></indexterm><indexterm><primary><function>type_versioned</function></primary></indexterm>Eine
+        Ressource des Modells kann
+        <tag class="attribute">history</tag><literal>="false"</literal>
+        angeben (<filename>model/fire.dtd</filename>). Ein solcher Typ hat
+        keine Historientabelle, und der Generator führt ihn in
+        <literal>=:unversioned</literal> auf. Alle Module stellen
+        dieselbe Frage: <function>type_versioned</function> aus
+        <filename>packages/fhir/0.1.0/fhir/Resource.scaly</filename>. Für
+        einen Typ ohne Historie gilt:</para>
+      <itemizedlist>
+        <listitem><para>Es gibt keine Routen für die Historie einer Instanz
+          oder des Typs, für <literal>$undelete</literal> und für
+          <literal>_rollback</literal>
+          (<function>add_resource_routes</function>).</para></listitem>
+        <listitem><para>Eine Aktualisierung, eine bedingte Aktualisierung und
+          ein Patch verlangen keine Version: <literal>If-Match</literal> wird
+          nicht gelesen.</para></listitem>
+        <listitem><para>Ein <literal>PUT</literal> in einem Bundle wird mit
+          einer Adresse beantwortet, die mit der ID endet
+          (<function>put_plain_location</function>), ohne
+          <literal>/_history/</literal> und eine Version.</para></listitem>
+        <listitem><para>Die Historie des Servers übergeht den
+          Typ.</para></listitem>
+        <listitem><para>Eine Löschung lässt nichts übrig; beim Lesen danach
+          wird die Ressource deshalb nicht gefunden und nie als
+          <quote>gelöscht</quote> gemeldet
+          (<function>resource_is_deleted</function> liefert sofort
+          falsch).</para></listitem>
+      </itemizedlist>
+      <para><filename>model/fhir.xml</filename> hat keinen solchen Typ: In dem
+        Server, der daraus erzeugt wird, ist der Datensatz leer. Den Code
+        sichert ein Modell mit zwei solchen Typen, das
+        <filename>tools/variants/nohistory/model.py</filename> für
+        <filename>tools/variant-test.sh</filename> aus dem Modell erzeugt
+        (<xref linkend="dev-interactions-tests"/>).</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-interactions-validator">
+    <title>Der Validator</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Validator.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><function>acceptable</function></primary></indexterm><indexterm><primary>Validierung</primary></indexterm><filename>packages/fhir/0.1.0/fhir/Validator.scaly</filename>
+      hat für die anderen Module eine einzige Prozedur:</para>
+    <programlisting language="scaly">procedure acceptable(type: Slice[u8], root: JsonValue, mutable outcome: ref[Array[u8]]) returns bool</programlisting>
+    <para>Die Prozedur liefert wahr, wenn die Ressource gespeichert werden
+      darf; sonst hinterlässt sie in <varname>outcome</varname> das OperationOutcome, mit
+      dem die Anfrage beantwortet wird, Status 400. Aufgerufen wird sie vor
+      jedem Schreibvorgang, der eine ganze Ressource von einem Client
+      annimmt: in <function>resource_post</function>,
+      <function>resource_put</function> und
+      <function>resource_put_conditional</function> aus
+      <filename>packages/fhir/0.1.0/fhir/Handlers.scaly</filename> sowie in
+      <function>process_entry</function> und <function>put_entry</function>
+      des Bundles, durch die auch die Anfangsdaten gehen.
+      <emphasis>Nicht</emphasis> aufgerufen wird sie für das, was ein Patch
+      hinterlässt, für eine übernommene Version
+      (<function>resource_import</function>) und für die Provenance, die ein
+      Schreibvorgang in seiner Kopfzeile <literal>X-Provenance</literal>
+      mitbringt (<function>record_provenance</function>).</para>
+    <para>Die Prüfung hat zwei Teile, wie sie nach dem Kopf der Datei auch der
+      C#-Server hat: Erst muss die Ressource zur Klasse ihres Typs passen;
+      was nicht passt, wird dort schon beim Einlesen des JSON in diese Klasse
+      abgelehnt. Dann müssen die Regeln der Klasse gelten, oder die Verstöße werden
+      gemeldet. Der erste Teil kann nur einmal scheitern, der zweite führt
+      alles auf, was er findet.</para>
+
+    <section xml:id="dev-interactions-conforms">
+      <title>Passt sie zur Klasse?</title>
+      <para><indexterm significance="preferred"><primary><function>conforms</function></primary></indexterm><function>conforms</function>
+        durchläuft die Member der Ressource in der Reihenfolge des
+        <emphasis>Dokuments</emphasis>. Die Zeile
+        jedes Members erfragt sie bei <function>declared</function>. Ein
+        Member, für den der Typ keine Zeile hat, wird übergangen, gleich,
+        was er enthält. Fünf Member einer Ressource haben keine Zeile und sind
+        trotzdem deklariert: <literal>resourceType</literal>,
+        <literal>id</literal>, <literal>implicitRules</literal> und
+        <literal>language</literal> als Zeichenketten,
+        <literal>meta</literal> als Objekt vom Typ <literal>Meta</literal>.
+        Bei einem Member mit Zeile prüft
+        <function>conforms_kind</function> den Wert an der Art:</para>
+      <itemizedlist>
+        <listitem><para>Eine Zeichenkette muss eine JSON-Zeichenkette sein,
+          ein boolescher Wert ein boolescher Wert von JSON.</para></listitem>
+        <listitem><para>Ein int muss eine ganze Zahl von
+          -2&#160;147&#160;483&#160;648 bis 2&#160;147&#160;483&#160;647 sein,
+          ein long eine ganze Zahl, ein decimal eine Zahl.</para></listitem>
+        <listitem><para>Ein Objekt muss ein JSON-Objekt sein und wird
+          seinerseits mit dem Datensatz seines Typs durchlaufen; ein Objekt,
+          dessen Zeile keine Klasse nennt, nimmt jeden Wert
+          an.</para></listitem>
+        <listitem><para>Eine Sammlung muss ein Array sein, und jedes seiner
+          Elemente wird an der Art geprüft.</para></listitem>
+        <listitem><para><literal>null</literal> passt überall, als Member wie
+          als Element.</para></listitem>
+      </itemizedlist>
+      <para><indexterm><primary>OperationOutcome</primary><secondary>des Validators</secondary></indexterm>Der
+        erste Wert, der nicht passt, beendet den Durchlauf, und
+        <function>refuse</function> schreibt das einzige Issue der Antwort,
+        mit dem Code <literal>invalid</literal>. Hier eine Anfrage, in der
+        <literal>BASE</literal> für die Adresse des Servers und seinen Pfad
+        steht, und die Antwort darauf:</para>
+      <programlisting language="sh">curl -s -X POST -H 'Content-Type: application/fhir+json' \
+  -d '{"resourceType":"Patient","name":[{"family":"x","given":"y"}]}' \
+  $BASE/Patient</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"The JSON value could not be converted to System.Collections.Generic.List\u00601[System.String]. Path: $.name[0].given | LineNumber: 0 | BytePositionInLine: 59."}]}</screen>
+      <para>Jeder Teil dieses Satzes entsteht hier.
+        <function>put_clr</function> nennt den Typ: eine Zeichenkette als
+        <literal>System.String</literal>, ein Objekt nach Feld 8 seiner Zeile,
+        einen einzelnen booleschen Wert oder eine einzelne Zahl als
+        <literal>System.Nullable`1[...]</literal>, eine Sammlung als
+        <literal>System.Collections.Generic.List`1[...]</literal>. Der Pfad
+        wird in einem Array aufgebaut, während der Durchlauf in die Tiefe
+        geht. Und wegen der Byteposition arbeitet
+        <function>conforms</function> mit einem
+        <classname>JsonWriter</classname>: Während des Durchlaufs schreibt die
+        Prozedur das Dokument neu, in
+        dem Text, den <literal>System.Text.Json</literal> von .NET schreibt
+        (<methodname>JsonWriter.key_dotnet</methodname>,
+        <methodname>JsonWriter.value_dotnet</methodname>), und die Position
+        ist die Länge dieses Texts in dem Augenblick, in dem das erste Token
+        des unpassenden Werts geschrieben ist. Das geschriebene Dokument wird
+        verworfen.</para>
+    </section>
+
+    <section xml:id="dev-interactions-validate">
+      <title>Gelten die Regeln?</title>
+      <para><indexterm significance="preferred"><primary><function>validate</function></primary></indexterm><function>validate</function>
+        läuft nur für eine Ressource, die passt. Die Prozedur geht die Zeilen
+        des Typ-Datensatzes in der Reihenfolge des
+        <emphasis>Modells</emphasis> durch, fragt die Ressource nach jedem
+        Member mit seinem Namen und schreibt für jede Regel, die nicht gilt,
+        ein Issue, alle mit dem Code <literal>structure</literal>. Gibt es
+        auch nur eines, wird die Ressource abgelehnt.</para>
+      <variablelist>
+        <varlistentry>
+          <term>Ein Member, der vorhanden sein muss</term>
+          <listitem>
+            <para>Ein einzelner Member, dessen Zeile mit <literal>1</literal>
+              endet und der fehlt oder <literal>null</literal> ist:
+              <literal>observation.status must not be null.</literal> (darf
+              nicht null sein). Bei den Typen, die
+              <function>string_type</function> aufführt
+              (<literal>string</literal>, <literal>markdown</literal>,
+              <literal>uri</literal>, <literal>url</literal>,
+              <literal>canonical</literal>, <literal>oid</literal>,
+              <literal>uuid</literal>, <literal>base64Binary</literal>), gilt
+              auch ein Text aus bloßem Leerraum als fehlend, und der Satz
+              endet mit <literal>must not be null or
+              whitespace.</literal></para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>Ein Auswahlelement</term>
+          <listitem>
+            <para>Von den Membern eines Auswahlelements
+              (<literal>deceasedBoolean</literal>,
+              <literal>deceasedDateTime</literal>) dürfen keine zwei
+              zugleich vorhanden sein. Jedes Paar, das doch vorhanden ist,
+              wird zweimal gemeldet, einmal von jeder Seite aus.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>Die Form eines Werts</term>
+          <listitem>
+            <para>Dafür ist <function>validate_value</function> zuständig, für
+              einen vorhandenen Member und für jedes Element einer Sammlung,
+              das nicht <literal>null</literal> ist.
+              <function>well_formed</function> prüft eine
+              <literal>id</literal> (1 bis 64 Buchstaben, Ziffern, Bindestriche
+              und Punkte), ein <literal>date</literal>, ein
+              <literal>dateTime</literal>, einen <literal>instant</literal>
+              (mit Uhrzeit und Zeitzone) und eine <literal>time</literal> an
+              ihrer Form und danach an Kalender und Uhr
+              (<function>on_calendar</function>,
+              <function>on_clock</function>): 2020-13-45 hat die Form eines
+              Datums und ist keines. Ein <literal>positiveInt</literal> muss
+              mindestens 1 sein, ein <literal>unsignedInt</literal> mindestens
+              0. Ein <literal>code</literal>, dessen Zeile eine Codeliste
+              nennt, muss eine der Zeilen dieser Liste sein
+              (<function>in_codes</function>). Ein Zeilenvorschub ganz am Ende
+              eines Werts zählt bei der Prüfung der Form nicht mit.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>Ein geschachtelter Typ</term>
+          <listitem>
+            <para>Ein Member vom Typ <literal>element</literal>, dessen Zeile
+              einen Datensatz nennt und der ein Objekt ist, wird mit diesem
+              Datensatz validiert, in beliebiger Tiefe. Seine Issues nennen nur
+              den geschachtelten Typ (<literal>Period.start</literal>), nicht
+              den Weg dorthin.</para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <para>Eine einzige Anfrage zeigt die Reihenfolge und den
+        Wortlaut:</para>
+      <programlisting language="sh">curl -s -X POST -H 'Content-Type: application/fhir+json' -d '
+  {"resourceType":"Patient","gender":"x","birthDate":"2020-13-45",
+   "deceasedBoolean":true,"deceasedDateTime":"2020"}' $BASE/Patient</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"structure","diagnostics":"Invalid code \u0027x\u0027 for Patient.gender."},{"severity":"error","code":"structure","diagnostics":"Invalid date format at Patient.birthDate"},{"severity":"error","code":"structure","diagnostics":"patient.deceasedDateTime must be null if patient.deceasedBoolean is not null."},{"severity":"error","code":"structure","diagnostics":"patient.deceasedBoolean must be null if patient.deceasedDateTime is not null."}]}</screen>
+    </section>
+
+    <section xml:id="dev-interactions-unchecked">
+      <title>Was nicht geprüft wird</title>
+      <para><indexterm><primary>Validierung</primary></indexterm>Der Validator
+        besteht aus diesen beiden Teilen und aus nichts weiter. Wer einen
+        FHIR-Validator erwartet, sollte wissen, was der Code nicht
+        tut:</para>
+      <itemizedlist>
+        <listitem><para>Ein Member, für den der Typ-Datensatz keine Zeile hat,
+          wird weder abgelehnt noch beachtet und so gespeichert, wie er kam.
+          Bei einer Ressource gehören dazu <literal>text</literal>,
+          <literal>contained</literal>, <literal>extension</literal> und
+          <literal>modifierExtension</literal>, bei jedem Typ ein Name, den
+          das Modell nicht kennt.</para></listitem>
+        <listitem><para>Bei einer Sammlung wird nicht gefragt, ob sie ein
+          Element hat: <function>validate</function> sieht sich die Elemente
+          einer Sammlung an und nie Feld 9 ihrer Zeile.</para></listitem>
+        <listitem><para>Die ID einer Ressource wird hier nicht an der Form
+          einer ID geprüft. Bei einem <literal>PUT</literal> tut das der
+          Handler mit der ID der Adresse (<function>valid_id</function>),
+          ebenso der Handler für eine übernommene Version und
+          <function>put_entry</function> des Bundles; beim Anlegen bekommt die
+          Ressource eine neue.</para></listitem>
+        <listitem><para>Einer Referenz wird nicht gefolgt: Nichts prüft, ob ihr
+          Ziel existiert oder von einem Typ ist, den der Member
+          zulässt.</para></listitem>
+        <listitem><para>Nur ein <literal>code</literal> wird an einer Codeliste
+          geprüft. Ein <literal>Coding</literal> oder ein
+          <literal>CodeableConcept</literal> kann jeden Code
+          enthalten.</para></listitem>
+        <listitem><para>Geprüft wird kein Profil, keine Invariante der
+          FHIR-Definitionen und bei den primitiven Typen keine Form außer den
+          fünf oben genannten.</para></listitem>
+        <listitem><para>Steht ein Member in einem Dokument zweimal, so prüfen
+          die Regeln den ersten, und beide werden
+          gespeichert.</para></listitem>
+      </itemizedlist>
+    </section>
+  </section>
+
+  <section xml:id="dev-interactions-bundle">
+    <title>Batch, Transaktion und Searchset</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Bundle.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><function>bundle_post</function></primary></indexterm><indexterm><primary>Bundle</primary><secondary>an den Server gesandt</secondary></indexterm><indexterm><primary>Batch</primary></indexterm><indexterm><primary>Transaktion</primary></indexterm><function>bundle_post</function>
+      aus <filename>packages/fhir/0.1.0/fhir/Bundle.scaly</filename>
+      beantwortet <literal>POST /fire</literal>;
+      <function>serve_model</function> trägt den Handler unter der Route des
+      Modells ein. Der Rumpf muss ein JSON-Objekt sein (sonst
+      <literal>Invalid JSON</literal>, ungültiges JSON), dessen
+      <literal>resourceType</literal> <literal>Bundle</literal> ist (sonst
+      <literal>Expected Bundle resource</literal>, eine Bundle-Ressource wird
+      erwartet) und dessen <literal>type</literal> <literal>batch</literal>,
+      <literal>transaction</literal> oder <literal>searchset</literal> ist
+      (sonst <literal>Unsupported bundle type: </literal> und der Typ, nicht
+      unterstützter Bundle-Typ); jede der drei Ablehnungen hat Status 400. Dann
+      werden die Einträge <emphasis>in der Reihenfolge, in der sie
+      dastehen</emphasis>, nacheinander ausgeführt, wobei jeder in einen
+      eigenen <classname>JsonWriter</classname> schreibt, und die Antworten
+      werden zu einem
+      Bundle vom Typ <literal>batch-response</literal> zusammengesetzt, bei
+      einer Transaktion <literal>transaction-response</literal>. Ein Bundle
+      ohne Einträge wird mit einem Bundle ohne Einträge beantwortet.</para>
+    <para><indexterm significance="preferred"><primary><function>process_entry</function></primary></indexterm><function>process_entry</function>
+      führt einen Eintrag eines Batches oder einer Transaktion aus. Die
+      Prozedur nimmt Methode und Adresse aus dem <literal>request</literal>
+      des Eintrags und aus der Adresse den Typ vor dem ersten Schrägstrich,
+      die ID dahinter und den Query-String hinter einem Fragezeichen. Eine
+      Adresse, in der hinter der ID noch etwas steht, wird bei jeder Methode
+      abgelehnt (Status 400, <literal>Invalid request URL: </literal> und die
+      Adresse ohne ihren Query-String, ungültige Adresse der Anfrage): Bliebe
+      bei einem <literal>DELETE</literal> von
+      <literal>Patient/p1/_history/1</literal> das Ende unbeachtet, so würde
+      der Patient gelöscht. Danach tut die Prozedur, was der Handler
+      einer einzelnen Anfrage tut, mit denselben Aufrufen des Repositorys, und
+      schreibt die Antwort mit <function>answer_entry</function>: einen
+      Status und, wo es sie gibt, eine Adresse und die Ressource; bei
+      einer Löschung gibt es beides nicht.</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="2*"/>
+        <colspec colwidth="9*"/>
+        <thead>
+          <row>
+            <entry>Methode</entry>
+            <entry>Was der Eintrag tut</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>POST</literal></entry>
+            <entry>Der Eintrag muss die Ressource enthalten, und sie muss
+              ihren Typ nennen; dieser Typ muss mit dem der Adresse
+              übereinstimmen und zu denen gehören, die der Server speichert.
+              Sie wird von <function>acceptable</function> geprüft. Mit
+              <literal>ifNoneExist</literal> entscheidet eine Suche
+              (<function>conditional_matches</function>; ein Treffer: Status
+              200 und diese Ressource; mehrere: 412; Kriterien, die abgelehnt
+              werden, und ein <literal>ifNoneExist</literal>, das leer oder
+              keine Zeichenkette ist: 400); sonst wird die Ressource unter
+              einer neuen ID angelegt, Status 201</entry>
+          </row>
+          <row>
+            <entry><literal>GET</literal></entry>
+            <entry>mit einer ID die Ressource (410 für eine gelöschte, 404,
+              wenn es sie nie gab); ohne ID eine Suche mit dem Query-String
+              (<function>search_matches</function>: Ketten, umgekehrte Ketten
+              und zusammengesetzte Parameter wie in einer Suche), deren erste
+              zehn Treffer die Ressource des Eintrags bilden, ein Bundle vom
+              Typ <literal>searchset</literal></entry>
+          </row>
+          <row>
+            <entry><literal>PUT</literal></entry>
+            <entry><function>put_entry</function>: Die Adresse muss eine ID
+              haben, und diese muss die Form einer ID haben; die Ressource
+              muss den Typ der Adresse nennen und darf keine andere ID nennen
+              als die der Adresse. Sie wird geprüft und ersetzt dann die
+              Ressource mit dieser ID (200) oder wird unter ihr angelegt
+              (201). <literal>ifMatch</literal> nennt die erwartete Version;
+              eine falsche ergibt 409, und wenn es keine Ressource mit dieser
+              ID gibt, wird die Angabe nicht beachtet</entry>
+          </row>
+          <row>
+            <entry><literal>DELETE</literal></entry>
+            <entry>Die Adresse muss eine ID haben; 204, oder 404, wenn es keine
+              solche Ressource gibt</entry>
+          </row>
+          <row>
+            <entry>jede andere</entry>
+            <entry>400, <literal>Unsupported method: </literal> (nicht
+              unterstützte Methode) und die Methode. Einen Patch gibt es in
+              einem Bundle nicht</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Ein Eintrag, der scheitert, wird an seiner Stelle mit seinem
+      Status und einem OperationOutcome beantwortet
+      (<function>error_entry</function>), dessen Code bei jedem Status
+      <literal>invalid</literal> ist; nur eine Ressource, die der Validator
+      ablehnt, bringt dessen eigenes OperationOutcome mit. In einem Batch ist
+      das alles: Der nächste Eintrag wird ausgeführt.</para>
+    <para><indexterm significance="preferred"><primary><function>searchset_entry</function></primary></indexterm>Ein
+      Bundle vom Typ <literal>searchset</literal> wird so verstanden, dass
+      seine Ressourcen gespeichert werden sollen:
+      <function>searchset_entry</function> übergibt die Ressource jedes
+      Eintrags an <function>put_entry</function>, unter der ID, die die
+      Ressource selbst nennt, und ohne eine Version zu verlangen. So lässt
+      sich an einen Server senden, was ein anderer auf eine Suche geantwortet
+      hat. Die Antwort ist ein <literal>batch-response</literal>.</para>
+
+    <section xml:id="dev-interactions-transaction">
+      <title>Die Transaktion</title>
+      <para><indexterm><primary>Transaktion</primary></indexterm><indexterm><primary><function>transaction_begin</function></primary></indexterm>Bei
+        einer Transaktion ist dreierlei anders.</para>
+      <para>Erstens sieht sich
+        <function>transaction_entry_valid</function> jeden Eintrag an, bevor
+        irgendeiner ausgeführt wird: Er muss eine Anfrage mit Methode und
+        Adresse haben und bei <literal>POST</literal> und
+        <literal>PUT</literal> eine Ressource, die ihren Typ nennt, den Typ der
+        Adresse; ein Member <literal>active</literal> muss, falls vorhanden,
+        ein boolescher Wert sein; und kein Member, den der
+        <literal>Q</literal>-Datensatz des Typs nennt, darf fehlen
+        (<function>missing_member</function>). Der erste Eintrag, der daran
+        scheitert, führt zur Ablehnung des ganzen Bundles mit Status 400 und
+        einem einzigen OperationOutcome, und begonnen wurde noch nichts. Diese
+        Vorprüfung ist nicht der Validator; eine Ressource, die sie besteht,
+        wird von <function>acceptable</function> geprüft, wenn ihr Eintrag
+        ausgeführt wird.</para>
+      <para>Zweitens werden die Einträge in einer einzigen Transaktion der
+        Datenbank ausgeführt. <function>transaction_begin</function> aus
+        <filename>packages/fhir/0.1.0/fhir/Repository.scaly</filename> liefert
+        einen <varname>scope</varname>, eine Zahl, die für die Transaktion
+        steht, und jeder Aufruf des Repositorys durch einen Eintrag bekommt
+        sie übergeben; ein Batch übergibt 0, und damit ist jeder Aufruf eine
+        eigene Transaktion (<xref linkend="dev-storage"/>).</para>
+      <para>Drittens ist alles zu Ende, sobald ein Eintrag mit einem Status
+        beantwortet wird, der mit 4 oder 5 beginnt. Die Transaktion wird
+        zurückgerollt (<literal>transaction_end(scope, false)</literal>), und
+        die Anfrage wird mit Status 400 und einem OperationOutcome
+        beantwortet, dessen Diagnosetext aus <literal>Transaction processing
+        failed: </literal> (die Verarbeitung der Transaktion ist gescheitert)
+        und der Antwort des gescheiterten Eintrags besteht, als JSON im Text.
+        Die folgende Transaktion legt einen Patienten an und löscht dann einen,
+        den es nicht gibt:</para>
+      <programlisting language="sh">curl -s -X POST -H 'Content-Type: application/fhir+json' -d '
+  {"resourceType":"Bundle","type":"transaction","entry":[
+   {"request":{"method":"POST","url":"Patient"},
+    "resource":{"resourceType":"Patient","name":[{"family":"RolledBack"}]}},
+   {"request":{"method":"DELETE","url":"Patient/does-not-exist"}}]}' $BASE</programlisting>
+      <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Transaction processing failed: {\u0022response\u0022:{\u0022status\u0022:\u0022404\u0022},\u0022resource\u0022:{\u0022resourceType\u0022:\u0022OperationOutcome\u0022,\u0022issue\u0022:[{\u0022severity\u0022:\u0022error\u0022,\u0022code\u0022:\u0022invalid\u0022,\u0022diagnostics\u0022:\u0022Patient/does-not-exist not found\u0022}]}}"}]}</screen>
+      <para>Eine Suche nach dem Familiennamen findet danach niemanden. Sind
+        alle Einträge beantwortet, so wird die Transaktion festgeschrieben und
+        das Bundle gesendet; misslingt das Festschreiben, ergibt das Status
+        503.</para>
+    </section>
+
+    <section xml:id="dev-interactions-bundle-not">
+      <title>Was ein Bundle nicht tut</title>
+      <para><indexterm><primary>Bundle</primary><secondary>Referenzen zwischen Einträgen</secondary></indexterm>Maßgeblich
+        ist der Code, und in den folgenden Punkten bleibt er hinter dem
+        zurück, was FHIR für eine Transaktion beschreibt:</para>
+      <itemizedlist>
+        <listitem><para>Die Einträge werden nicht umgeordnet. Eine Löschung,
+          die als Letztes dasteht, wird als Letztes
+          ausgeführt.</para></listitem>
+        <listitem><para>Referenzen zwischen Einträgen werden nicht aufgelöst.
+          <literal>fullUrl</literal> wird nicht gelesen, und eine Referenz auf
+          die <literal>urn:uuid:</literal>-Adresse eines anderen Eintrags wird
+          so gespeichert, wie sie gesendet wurde.</para></listitem>
+        <listitem><para>Ein <literal>PUT</literal> oder ein
+          <literal>DELETE</literal> ohne ID, die bedingten Formen einer
+          einzelnen Anfrage, wird in einem Bundle abgelehnt. Von den
+          Bedingungen einer Anfrage werden nur <literal>ifNoneExist</literal>
+          und <literal>ifMatch</literal> gelesen.</para></listitem>
+        <listitem><para>Eine Suche in einem Eintrag liefert ihre ersten zehn
+          Treffer, gleich, was der Query-String über Anzahl oder Offset sagt, und
+          <literal>_include</literal> und <literal>_revinclude</literal> fügen
+          ihnen nichts hinzu.</para></listitem>
+      </itemizedlist>
+    </section>
+  </section>
+
+  <section xml:id="dev-interactions-patch">
+    <title>Patch</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Patch.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><function>resource_patch</function></primary></indexterm><indexterm significance="preferred"><primary>Patch</primary></indexterm><indexterm><primary>JSON Patch</primary></indexterm><function>resource_patch</function>
+      aus <filename>packages/fhir/0.1.0/fhir/Patch.scaly</filename> beantwortet
+      <literal>PATCH</literal> für eine Ressource. Es gibt nur eine Art von
+      Patch, den JSON Patch: Der Rumpf muss ein JSON-Array von Operationen
+      sein, und alles andere ergibt <literal>Invalid JSON Patch</literal>
+      (ungültiger JSON Patch), Status 400. Der Inhaltstyp der Anfrage wird
+      nicht gelesen. Den Patch von FHIR, der eine
+      <literal>Parameters</literal>-Ressource ist, und einen Patch in XML gibt
+      es hier nicht.</para>
+    <para>Der Handler liest die Ressource so, wie das Lesen sie liefern würde
+      (<function>resource_select</function>: bei einem Binary mit wieder
+      eingesetzten Daten), wendet die Operationen auf diesen Text an und
+      schreibt das Ergebnis mit <function>resource_update</function>, wobei er
+      die Version nennt, die er gelesen hat. Eine Ressource, die es nicht gibt
+      oder die gelöscht ist, wird nicht gefunden.</para>
+    <para><indexterm><primary><function>apply_patch</function></primary></indexterm><function>apply_patch</function>
+      geht die Operationen der Reihe nach durch. Das Dokument, an dem die
+      Prozedur arbeitet, liegt als <emphasis>Text</emphasis> in einem Array
+      von Bytes, und eine Operation wird ausgeführt, indem dieser Text neu
+      geschrieben wird: <function>change_document</function> parst ihn, und
+      <function>write_changed</function> schreibt jeden Wert, wie er dasteht,
+      und die Änderung an ihrer Stelle.
+      <function>pointer_segments</function> zerlegt den JSON Pointer
+      (<literal>~1</literal> ist ein Schrägstrich, <literal>~0</literal> eine
+      Tilde; ein Pointer muss mit einem Schrägstrich beginnen).</para>
+    <informaltable>
+      <tgroup cols="2">
+        <colspec colwidth="2*"/>
+        <colspec colwidth="9*"/>
+        <thead>
+          <row>
+            <entry>Operation</entry>
+            <entry>Wie sie ausgeführt wird</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>add</literal></entry>
+            <entry>In einem Objekt bekommt der Member den Wert, an seiner
+              Stelle, wenn er vorhanden ist, sonst als letzter; in einem Array
+              kommt der Wert vor das Element mit dem genannten Index und
+              hinter das letzte, wenn der Index die Länge des Arrays oder
+              <literal>-</literal> ist</entry>
+          </row>
+          <row>
+            <entry><literal>remove</literal>,
+              <literal>replace</literal></entry>
+            <entry>Der Member oder das Element muss vorhanden sein</entry>
+          </row>
+          <row>
+            <entry><literal>move</literal>, <literal>copy</literal></entry>
+            <entry>Der Wert, den <literal>from</literal> nennt, wird gelesen
+              (<function>pointed</function>), beim Verschieben entfernt und
+              dann am Pfad hinzugefügt</entry>
+          </row>
+          <row>
+            <entry><literal>test</literal></entry>
+            <entry>Der Wert, den der Pfad nennt, und der Wert der Operation
+              müssen, beide als JSON geschrieben, derselbe Text sein; ein
+              Member, den es nicht gibt, ist <literal>null</literal></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>Eine Ablehnung hat Status 400 und den Satz, der
+      <function>patch_problem</function> übergeben wurde:
+      <literal>Path not found: </literal>, <literal>Invalid array index:
+      </literal>, <literal>Array index out of bounds: </literal>,
+      <literal>Test failed at </literal>, <literal>Unknown patch operation:
+      </literal>, <literal>Missing 'value' in patch operation</literal> und
+      ähnliche, jeder dort, wo die Datei ihn hat. Die Operationen vor der
+      abgelehnten haben nur den Text im Speicher geändert: Geschrieben wird
+      nichts, solange nicht alle ausgeführt sind. Zwei Fälle werden nicht
+      abgelehnt, obwohl man es erwarten könnte. Eine Operation, deren Pfad
+      <emphasis>in</emphasis> einem Wert endet, der weder Objekt noch Array
+      ist, zum Beispiel <literal>/gender/x</literal>, ändert nichts und gilt
+      als ausgeführt; nur ein <literal>test</literal> und das
+      <literal>from</literal> eines Verschiebens oder Kopierens werden
+      dort abgelehnt. Und <function>index_of</function> nimmt einen Index so
+      an, wie <literal>int.TryParse</literal> von .NET eine Zahl annimmt;
+      <literal>+1</literal> ist also der Index 1. Ein Patch, der nichts ändert,
+      etwa eine einzelne Prüfung, die erfüllt ist, wird trotzdem als neue
+      Version geschrieben.</para>
+    <para><indexterm><primary>Patch</primary><secondary>wird nicht validiert</secondary></indexterm>Was
+      herauskommt, wird dem Validator <emphasis>nicht</emphasis> übergeben. Das
+      Ergebnis muss ein JSON-Objekt sein, das den Typ der Adresse nennt (ein
+      Patch, der <literal>resourceType</literal> entfernt oder ändert, wird mit
+      denselben Worten abgelehnt, mit denen das Anlegen einen solchen Rumpf
+      ablehnt), und das ist alles: Ein Patch kann einen Code eintragen, den
+      keine Codeliste hat, oder eine Zahl, wo ein Datum hingehört. Die ID und
+      die beiden Member von <literal>meta</literal>, die der Server führt,
+      werden überschrieben, gleich, was ein Patch aus ihnen gemacht hat
+      (<function>write_resource</function>). Auf dem Server eines
+      Beispiellaufs wurde ein Patch aus zwei Operationen, die
+      <literal>gender</literal> auf ein Wort und <literal>birthDate</literal>
+      auf die Zahl 5 änderten, mit Status 200 und der so geänderten Ressource
+      beantwortet.</para>
+    <para><indexterm><primary><function>patch_if_match</function></primary></indexterm><indexterm><primary><literal>If-Match</literal></primary></indexterm>Ein
+      Patch kann die Version nennen, die er erwartet.
+      <function>patch_if_match</function> liest sie aus der Kopfzeile
+      <literal>If-Match</literal>: Es sind die Ziffern des ersten
+      <literal>W/"</literal><replaceable>Ziffern</replaceable><literal>"</literal>
+      an beliebiger Stelle der Kopfzeile. Eine Kopfzeile ohne diese Form
+      verlangt keine Version. Eine Version, die nicht die aktuelle ist, ergibt
+      Status 409, <literal>Version conflict: current version is </literal>
+      (Versionskonflikt, die aktuelle Version ist) und die Nummer. Das ist ein
+      anderer Leser als <function>version_of</function>, den eine
+      Aktualisierung benutzt und der auch eine bloße Zahl annimmt
+      (<xref linkend="dev-interactions-patch-version"/>).</para>
+    <para>Nach dem Schreiben ist die Antwort dieselbe wie bei einer
+      Aktualisierung:
+      <function>version_fields</function> gibt <literal>ETag</literal> und
+      <literal>Last-Modified</literal> an, und
+      <function>send_stored</function> sendet den Rumpf so, wie
+      <literal>Prefer</literal> es verlangt, und speichert eine Provenance,
+      die die Anfrage mitgebracht hat
+      (<xref linkend="dev-runtime"/>).</para>
+  </section>
+
+  <section xml:id="dev-interactions-binary">
+    <title>Binary</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Binary.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><literal>Binary</literal></primary></indexterm><literal>Binary</literal>
+      ist der einzige Ressourcentyp, den das Laufzeitsystem beim Namen kennt,
+      und zwar für zwei Dinge.
+      <filename>packages/fhir/0.1.0/fhir/Binary.scaly</filename> hat für jedes
+      eine Prozedur.</para>
+    <variablelist>
+      <varlistentry>
+        <term><function>keeps_data_apart</function><indexterm significance="preferred"><primary><function>keeps_data_apart</function></primary></indexterm></term>
+        <listitem>
+          <para>Liefert wahr für den Typ <literal>Binary</literal> bei
+            PostgreSQL und sonst nirgends. Dort nimmt das Repository den
+            Member <literal>data</literal> aus der Ressource heraus, bevor es
+            sie speichert: Die Bytes, die der base64-Text kodiert, kommen in
+            eine eigene Tabelle, eine Zeile für jede Version, und der Inhalt
+            wird mit <literal>"data":null</literal> an der Stelle des Members
+            gespeichert (<function>take_data</function>,
+            <function>write_version</function>,
+            <function>insert_data</function> aus
+            <filename>packages/fhir/0.1.0/fhir/sql/ResourceRepository.scaly</filename>).
+            Was den Inhalt liest, setzt die Bytes wieder ein, neu kodiert
+            (<function>restore_data</function>). Die Antwort auf den
+            Schreibvorgang enthält die Daten deshalb so, wie sie gesendet
+            wurden, und beim Lesen danach kommen sie ohne den Leerraum, der
+            darin war. Ein Text, der kein base64 ist, kann nicht gespeichert
+            werden: Der Schreibvorgang endet mit
+            <constant>UNREADABLE</constant>, und jeder Handler beantwortet das
+            auf seine Weise (<xref linkend="dev-interactions-words"/>). Bei
+            SQLite und SQL Server bleiben die Daten im Inhalt, wie sie gesendet
+            wurden, und werden beim Schreiben nicht dekodiert. Die Tabelle und
+            die Anweisungen stehen in <xref linkend="dev-storage"/>.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><function>send_raw</function><indexterm significance="preferred"><primary><function>send_raw</function></primary></indexterm><indexterm><primary><literal>Binary</literal></primary><secondary>als seine Bytes beantwortet</secondary></indexterm></term>
+        <listitem>
+          <para>Wird von <function>resource_read</function> und
+            <function>resource_vread</function> aufgerufen, bevor sie die
+            Ressource senden. Bei einem Binary sendet die Prozedur, auf jeder
+            Datenbank, die Bytes selbst unter dem
+            <literal>contentType</literal> der Ressource, es sei denn, die
+            Anfrage verlangt FHIR: mit einem <literal>_format</literal>, das
+            <literal>json</literal> oder <literal>xml</literal> enthält, oder
+            mit einer Kopfzeile <literal>Accept</literal>, die
+            <literal>fhir</literal> enthält. Eine Ressource ohne
+            <literal>contentType</literal> oder <literal>data</literal> oder
+            eine, deren Daten kein base64 sind, wird als Ressource gesendet.
+            Eine Suche und eine Historie liefern immer die Ressource.</para>
+          <para><indexterm significance="preferred"><primary><function>sandbox_fields</function></primary></indexterm><indexterm significance="preferred"><primary><function>raw_media_type</function></primary></indexterm>Bytes
+            und Typ sind das, was ein Client gespeichert hat, und auch ein
+            Browser kann sie lesen. Deshalb gibt
+            <function>sandbox_fields</function> aus
+            <filename>packages/fhir/0.1.0/fhir/FhirResult.scaly</filename>
+            <literal>Content-Security-Policy: sandbox</literal> und
+            <literal>X-Content-Type-Options: nosniff</literal> an: Eine
+            gespeicherte Seite wird in einem eigenen Ursprung gezeigt, ihre
+            Skripte laufen nicht, und die Bytes gelten als das, was ihr
+            angegebener Typ sagt. Und <function>raw_media_type</function> lässt
+            einen gespeicherten Typ nur durch, wenn er aus druckbarem ASCII
+            besteht und nicht leer ist, denn mit einem Zeilenende darin
+            entstünden weitere Kopfzeilen; aus allem anderen wird
+            <literal>application/octet-stream</literal>. Auch eine Antwort in
+            XML hat die beiden Kopfzeilen, weil ein Narrativ dort Markup
+            ist.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>So wird ein Binary gelesen, dessen Daten als
+      <literal>aGVs bG8=</literal> gesendet wurden, wenn die Anfrage keine
+      Form verlangt, hier bei SQLite (<literal>&lt;time&gt;</literal> steht
+      für die beiden Zeitangaben):</para>
+    <programlisting language="sh">curl -s -D - $BASE/Binary/bi-1</programlisting>
+    <screen>HTTP/1.1 200 OK
+Date: &lt;time&gt;
+ETag: W/"1"
+Last-Modified: &lt;time&gt;
+Content-Security-Policy: sandbox
+X-Content-Type-Options: nosniff
+Content-Type: text/plain
+Content-Length: 5
+
+hello</screen>
+  </section>
+
+  <section xml:id="dev-interactions-history">
+    <title>Die Historie des Servers</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/SystemHistory.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><function>system_history</function></primary></indexterm><indexterm significance="preferred"><primary>Historie des Servers</primary></indexterm><function>system_history</function>
+      aus
+      <filename>packages/fhir/0.1.0/fhir/SystemHistory.scaly</filename>
+      beantwortet <literal>GET /fire/_history</literal>. Es gibt keine Tabelle
+      für alle Typen und keine Anweisung, die sie alle umfasst. Der Handler fragt
+      <emphasis>jeden</emphasis> Typ mit Historie, in der Reihenfolge von
+      <literal>=:types</literal>, nach seinen neuesten Zeilen:</para>
+    <programlisting language="scaly">let result resource_history_keyed(0, entry(resource_types(), 32, t), "", 10000, 0, &amp;found, &amp;rows, &amp;keys)</programlisting>
+    <para><indexterm><primary><function>resource_history_keyed</function></primary></indexterm>Das
+      ist der Aufruf, mit dem auch die Historie eines Typs beantwortet wird,
+      hier für höchstens zehntausend Zeilen und mit einem dritten Array: zu
+      jeder Zeile ihre Zeit in Mikrosekunden. Die Zeilen eines Typs sind seine
+      aktuellen Zeilen, die Zeilen seiner Historientabelle und für jede
+      Löschung eine weitere Zeile, die mit <literal>TOMBSTONE</literal>
+      (Löschmarke) gekennzeichnet ist und die Zeit der Version hat, die mit
+      der Löschung endete. Die Zeilen aller Typen liegen hintereinander in
+      <varname>found</varname> und <varname>rows</varname>, und
+      <varname>begins</varname> hält fest, wo die Zeilen jedes Typs
+      beginnen; daran wird der Typ einer Zeile wiedererkannt.</para>
+    <para><function>history_order</function> sortiert dann die Nummern der
+      Zeilen nach ihren Zeiten, die späteste zuerst, und aus dieser Reihenfolge
+      wird die Seite geschnitten: <literal>_count</literal> Zeilen (20, wenn
+      keine Anzahl genannt ist, höchstens 1000) ab
+      <literal>_offset</literal>. Ein Wert, der keine ganze Zahl ist, gilt als
+      nicht genannt, einer unter 0 als 0. <literal>_since</literal> und
+      <literal>_at</literal> werden nicht gelesen. <literal>total</literal> ist
+      die Anzahl der geholten Zeilen; ein Typ mit mehr als zehntausend zählt
+      also als zehntausend. Ein Eintrag besteht aus der Adresse der Ressource,
+      der Ressource, sofern die Zeile keine Löschmarke ist, einer Anfrage
+      (<literal>PUT</literal>, bei einer Löschmarke
+      <literal>DELETE</literal>) und einer Antwort (<literal>200</literal>
+      oder <literal>204</literal> und die Zeit der Zeile). Bei einer Version,
+      mit der eine Ressource angelegt wurde, steht wie bei jeder anderen
+      <literal>PUT</literal> und <literal>200</literal>.</para>
+    <para>Eines sieht in dieser Datei wie ein Fehler aus und bleibt mit Absicht:
+      Die Sortierung ist die Kopie einer Sortierung, die nicht stabil ist
+      (<xref linkend="dev-interactions-history-sort"/>). Und eines folgt
+      daraus, wie die Antwort zusammengesetzt wird: Jede Anfrage liest bis zu
+      zehntausend Zeilen jedes Typs samt ihrem Inhalt, um zwanzig zu
+      senden.</para>
+  </section>
+
+  <section xml:id="dev-interactions-metadata">
+    <title>Das CapabilityStatement und seine Nachbarn</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Metadata.scaly</filename></primary></indexterm><indexterm><primary>CapabilityStatement</primary></indexterm><indexterm><primary><function>metadata</function></primary></indexterm><filename>packages/fhir/0.1.0/fhir/Metadata.scaly</filename>
+      enthält vier kleine Handler, die die Datenbank gar nicht oder nur
+      wenig fragen.</para>
+    <variablelist>
+      <varlistentry>
+        <term><function>metadata</function>, <literal>GET /fire/metadata</literal></term>
+        <listitem>
+          <para>Sendet den Datensatz <literal>=:capability</literal>, wie er
+            dasteht. Das Laufzeitsystem setzt nichts zusammen: Das ganze
+            CapabilityStatement ist ein Text, den der Generator mit
+            <function>scaly-capability</function> und
+            <function>scaly-capability-resource</function> aus
+            <filename>codegen/model.scm</filename> geschrieben hat. Für
+            jeden Typ, den der Server speichert, nennt es die Interaktionen
+            (die beiden Historien nur bei einem Typ mit Historie;
+            <literal>vread</literal> bei jedem Typ, weil die Route dafür bei
+            einem Typ ohne Historie mit der aktuellen Version antwortet),
+            <literal>versioned</literal> oder
+            <literal>no-version</literal>, die drei bedingten Formen
+            (<literal>conditionalDelete</literal> ist
+            <literal>multiple</literal>: jeder Treffer wird gelöscht) sowie
+            Name und Typ jedes Suchparameters, den der Server beantwortet,
+            darunter <literal>_id</literal>; für den Server nennt es
+            <literal>transaction</literal>, <literal>batch</literal> und
+            <literal>history-system</literal>. Es nennt weder eine Software
+            noch ein Datum noch eine Operation. Weil es durch
+            <function>send_resource</function> geht, wird es auch als XML
+            oder als Seite gesendet. In einem Beispiellauf mit den
+            146 Typen des Modells ist das JSON 123&#160;917 Bytes lang.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><function>search_parameters</function>, <literal>GET /fire/SearchParameter?base=</literal><replaceable>Typ</replaceable><indexterm><primary><function>search_parameters</function></primary></indexterm></term>
+        <listitem>
+          <para>Sendet den <literal>P</literal>-Datensatz des Typs: ein
+            Bundle mit einem <literal>SearchParameter</literal> für jeden
+            seiner Suchparameter, der einen Ausdruck hat, jeweils mit Code,
+            Basis, Typ und Ausdruck und sonst nichts. Nur das erste
+            <literal>base</literal> des Query-Strings zählt. Ein Typ ohne
+            diesen Datensatz, ein Name, der kein Typ ist, und eine Anfrage
+            ohne <literal>base</literal> bekommen das leere Bundle, das
+            <function>model_search_parameters</function> als Text
+            enthält.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><function>healthz</function>, <function>readyz</function><indexterm><primary><literal>/healthz</literal>, <literal>/readyz</literal></primary></indexterm></term>
+        <listitem>
+          <para><literal>GET /healthz</literal> antwortet mit
+            <literal>healthy</literal> als reinem Text, ohne die Datenbank
+            zu fragen: Der Prozess läuft. <literal>GET /readyz</literal>
+            antwortet mit <literal>ready</literal>, wenn die Datenbank laut
+            <function>database_ready</function> antwortet, und sonst mit
+            Status 503 ohne Rumpf. Beide liegen außerhalb von
+            <literal>/fire</literal>.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+  </section>
+
+  <section xml:id="dev-interactions-admin">
+    <title>Die Wartungsrouten einer Datenbank</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Admin.scaly</filename></primary></indexterm><indexterm><primary>Wartungsrouten</primary></indexterm><indexterm><primary>endgültiges Löschen (Purge)</primary></indexterm><filename>packages/fhir/0.1.0/fhir/Admin.scaly</filename>
+      enthält die Routen außerhalb von <literal>/fire</literal>, die eine
+      Datenbank als Ganzes ändern. <function>serve_model</function> trägt
+      sie vor den Routen der Typen ein. Jede antwortet mit Status 200 und
+      einem OperationOutcome vom Schweregrad
+      <literal>information</literal>
+      (<function>send_information</function>), das in einem Satz sagt, was
+      getan wurde; wann welche Route gebraucht wird, steht in
+      <xref linkend="user-databases"/>.</para>
+    <informaltable>
+      <tgroup cols="3">
+        <colspec colwidth="7*"/>
+        <colspec colwidth="4*"/>
+        <colspec colwidth="8*"/>
+        <thead>
+          <row>
+            <entry>Route</entry>
+            <entry>Handler</entry>
+            <entry>Was sie tut</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>GET</literal>, <literal>POST /purgeschema/</literal><replaceable>Typ</replaceable></entry>
+            <entry><function>purge</function></entry>
+            <entry>entfernt endgültig, was von jeder gelöschten Ressource
+              des Typs übrig ist: ihre Historie
+              (<function>resource_purge</function>); mit
+              <literal>?before=</literal> nur bei denen, die vor diesem
+              Zeitpunkt gelöscht wurden. <function>put_instant</function>
+              vervollständigt den Zeitpunkt: Ein Datum allein gilt als
+              sein erster Augenblick, eine Zeit ohne Zeitzone als Weltzeit. Ein
+              Zeitpunkt, den die Datenbank nicht lesen kann, ergibt
+              Status 400</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/undelete/</literal><replaceable>Typ</replaceable></entry>
+            <entry><function>undelete_all</function></entry>
+            <entry>stellt jede gelöschte Ressource des Typs wieder her, jede
+              so, wie es <function>undelete</function> aus den Handlern mit
+              einer einzelnen tut, und meldet, wie viele es waren</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/indexes/create</literal>,
+              <literal>/admin/indexes/drop</literal></entry>
+            <entry><function>indexes_create</function>,
+              <function>indexes_drop</function></entry>
+            <entry>legt die Suchindizes an oder entfernt sie
+              (<function>database_indexes</function>)</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/createsearch/</literal><replaceable>Typ</replaceable><literal>/</literal><replaceable>Parameter</replaceable>,
+              <literal>/admin/dropsearch/</literal>...</entry>
+            <entry><function>create_search</function>,
+              <function>drop_search</function></entry>
+            <entry>legt die Tabelle eines einzelnen Suchparameters an und
+              füllt sie aus den gespeicherten Ressourcen, oder entfernt sie
+              (<function>search_table</function>); bei einem Parameter, der
+              eine Spalte ist, füllt sie die Spalte neu. Status 400 bei
+              einem Parameter, den der Typ nicht hat, und bei einem, der
+              eine Spalte ist, wenn seine Tabelle entfernt werden soll; 409,
+              wenn eine Tabelle angelegt werden soll, die es schon gibt und
+              die Zeilen enthält</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/seed</literal></entry>
+            <entry><function>seed</function></entry>
+            <entry>lädt die Anfangsdaten noch einmal
+              (<xref linkend="dev-interactions-seed"/>); die Antwort ist
+              <literal>Seed data loaded</literal> (Anfangsdaten geladen),
+              gleich, was geladen wurde, oder <literal>No seed data loaded:
+              there is no seed directory</literal> (keine Anfangsdaten
+              geladen: es gibt kein Verzeichnis dafür)</entry>
+          </row>
+          <row>
+            <entry><literal>GET /admin/</literal><replaceable>Geheimnis</replaceable><literal>/reseed/</literal><replaceable>Typ</replaceable></entry>
+            <entry><function>reseed</function></entry>
+            <entry>leert den Typ (<function>resource_truncate</function>)
+              und lädt seine Anfangsdaten neu; die Antwort zählt, wie viele
+              Ressourcen angelegt und aktualisiert wurden und wie viele
+              gescheitert sind, und ihr Schweregrad ist
+              <literal>warning</literal>, wenn eine gescheitert ist</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para><indexterm significance="preferred"><primary><envar>ReseedSecret</envar></primary></indexterm>Wem
+      sie antworten: jedem, der den Server erreicht. Der Server
+      authentifiziert niemanden (<xref linkend="install-configuring"/>), und
+      bis auf eine verlangen diese Routen nichts.
+      <function>reseed</function> antwortet nur, wenn die Umgebung ein
+      <envar>ReseedSecret</envar> nennt und es in der Adresse steht; ohne
+      die Einstellung und bei einem falschen Geheimnis antwortet die Route
+      mit Status 404 ohne Rumpf, als gäbe es sie nicht.</para>
+    <para>Bei einem Typ, den der Server nicht speichert, verhalten sich die
+      Routen verschieden: Das endgültige Löschen und die beiden Routen einer
+      Suchtabelle antworten mit Status 404 ohne Rumpf
+      (<function>send_nothing</function>), <function>undelete_all</function>
+      und <function>reseed</function> mit Status 400,
+      <literal>Unknown resource type </literal> (unbekannter Ressourcentyp)
+      und dem Namen (<function>unknown_type</function>).</para>
+  </section>
+
+  <section xml:id="dev-interactions-seed">
+    <title>Anfangsdaten</title>
+    <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Seed.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><function>seed_load</function></primary></indexterm><indexterm significance="preferred"><primary><envar>SeedDataPath</envar></primary></indexterm><indexterm><primary>Anfangsdaten</primary></indexterm><filename>packages/fhir/0.1.0/fhir/Seed.scaly</filename>
+      ist eine einzige Prozedur:</para>
+    <programlisting language="scaly">procedure seed_load(scope: u64, only: Slice[u8], mutable totals: ref[Array[i64]]) returns bool</programlisting>
+    <para>Sie liest das Verzeichnis, das die Umgebung als
+      <envar>SeedDataPath</envar> nennt, sonst
+      <filename role="made">seed</filename> unter dem Verzeichnis, in dem
+      der Server gestartet wurde. Gibt es keines, tut sie nichts und liefert
+      <literal>false</literal>; das beachtet nur die Route
+      <function>seed</function>. Aus dem Verzeichnis selbst, nicht aus denen
+      darunter, nimmt sie die Dateien, deren Namen auf
+      <filename role="made">.json</filename> enden, in der Reihenfolge ihrer
+      Namen ohne Unterscheidung von Groß- und Kleinschreibung
+      (<function>name_before</function>). Übergangen wird eine Datei, die
+      kein JSON-Objekt ist; ebenso eine, die kein Bundle ist, wenn
+      <varname>only</varname> keinen Typ nennt; und ebenso ein Bundle vom
+      Typ <literal>transaction</literal> oder <literal>batch</literal>.
+      Jeder Eintrag jedes anderen Bundles, gleich, welchen Typ es sich
+      zuschreibt, geht durch <function>searchset_entry</function>: Seine
+      Ressource wird vom Validator geprüft und unter der ID gespeichert, die
+      sie nennt. Steht in <varname>only</varname> ein Typ, werden die
+      Einträge anderer Typen weggelassen. <varname>totals</varname> zählt
+      drei Zahlen nach dem Status, mit dem jeder Eintrag beantwortet wurde:
+      angelegt, aktualisiert, gescheitert. Was nicht hineinkommt, steht in
+      der Ausgabe des Servers, Datei für Datei (eine Datei, die kein
+      JSON-Objekt ist, eine, die kein Bundle ist, wie viele Ressourcen einer
+      Datei gescheitert sind), und am Ende stehen die drei Zahlen; nur eine
+      Transaktion oder ein Batch wird ohne eine Zeile übergangen.</para>
+    <para>Aufgerufen wird sie an vier Stellen: von
+      <function>serve_model</function> beim Start, einmal, wenn der Server
+      kein Schema vorgefunden und es angelegt hat
+      (<function>database_is_fresh</function>); von den Routen
+      <function>seed</function> und <function>reseed</function>; und von
+      einem Upgrade-Schritt, der einen neuen Ressourcentyp nennt
+      (<function>upgrade_step</function> in
+      <filename>packages/fhir/0.1.0/fhir/Upgrade.scaly</filename>), mit dem
+      Typ und in der Transaktion des Schritts. Weil eine Ressource unter
+      ihrer ID gespeichert wird, entsteht bei zweimaligem Laden von jeder
+      eine zweite Version und nichts doppelt. Ein Beispiellauf verwendete das
+      Verzeichnis <filename>tools/turns/seed/</filename>, unter dessen
+      Ressourcen ein Practitioner mit einem Datum ist, das es in keinem
+      Kalender gibt, ein Patient ohne ID und eine Ressource eines Typs, den
+      es nicht gibt. Der Server startete ohne diese drei, und
+      <function>reseed</function> für <literal>Patient</literal>
+      antwortete:</para>
+    <screen>{"resourceType":"OperationOutcome","issue":[{"severity":"warning","code":"informational","diagnostics":"Patient reseeded: 1 created, 0 updated, 1 failed"}]}</screen>
+  </section>
+
+  <section xml:id="dev-interactions-must">
+    <title>Was gelten muss</title>
+
+    <section xml:id="dev-interactions-address">
+      <title>Ein Schreibvorgang speichert die Ressource, die seine Adresse nennt</title>
+      <para><indexterm significance="preferred"><primary><function>resource_import</function></primary></indexterm><indexterm><primary><function>put_entry</function></primary></indexterm><indexterm><primary>Adresse eines Schreibvorgangs</primary></indexterm>Das
+        Repository speichert, was es bekommt, unter dem Typ und der ID, die
+        man ihm übergibt, und die Suchtabellen werden wie die dieses Typs
+        gefüllt. Es beachtet nicht, als was sich die Ressource selbst
+        bezeichnet. Deshalb prüft jeder Handler, der eine Ressource und eine
+        Adresse annimmt, die Ressource an der Adresse, bevor er das
+        Repository aufruft: Der <literal>resourceType</literal> muss da sein
+        und mit dem der Adresse übereinstimmen, und hat die Ressource eine
+        <literal>id</literal>, so muss auch sie die der Adresse sein; eine
+        Ressource ohne ID wird unter der ID der Adresse gespeichert. Die ID
+        der Adresse selbst muss die Form einer ID haben
+        (<function>valid_id</function>): Die IDs, die eine umgekehrte Kette
+        findet, werden mit Kommas dazwischen weitergereicht; eine Ressource,
+        deren ID ein Komma enthält, findet eine solche Kette also nicht. Ohne all das wird
+        eine <literal>Observation</literal>, die an eine Adresse von
+        <literal>Patient</literal> gesendet wird, unter den Patienten
+        gespeichert und als Patient gelesen, und eine Ressource wird unter
+        einer ID gefunden, die sie nicht nennt.</para>
+      <para>Zwei Wege hinein werden leicht vergessen, weil sie nicht die
+        einfache Aktualisierung sind. <function>resource_import</function>,
+        mit dem eine Version durch <literal>PUT</literal> an
+        <literal>Patient/_history/x</literal> übernommen wird, ruft
+        <function>acceptable</function> nicht auf
+        (<xref linkend="dev-interactions-patch-unchecked"/>), lässt aber nur
+        das weg: Es prüft die Form der ID, den Typ und die ID, und jede
+        Ablehnung hat Status 400. Und <function>put_entry</function> prüft
+        dasselbe bei einem <literal>PUT</literal> in einem Batch und in
+        einer Transaktion und bei jedem Eintrag eines Searchsets; die
+        Vorprüfung einer Transaktion prüft den Typ schon ein erstes Mal.
+        Kommt ein neuer Weg für eine Ressource hinzu, werden auch dort alle
+        drei geprüft. Das sichert <filename>tools/checks/writes.sh</filename>: Das
+        Skript sendet auf jedem der beiden Wege eine Ressource eines anderen
+        Typs, eine ohne Typ und eine mit einer anderen ID und prüft
+        hinterher, dass nichts gespeichert wurde.</para>
+    </section>
+
+    <section xml:id="dev-interactions-rollback">
+      <title>Ein Rollback hinterlässt eine Spur: Die einzige Version wird nicht zurückgenommen</title>
+      <para><indexterm significance="preferred"><primary><function>resource_rollback_post</function></primary></indexterm><indexterm><primary><function>sql_rollback</function></primary></indexterm><indexterm><primary>Rollback</primary></indexterm>Ein
+        Rollback nimmt die aktuelle Version weg und stellt die vorige an ihre
+        Stelle. Bei einer Ressource mit nur einer Version gibt es keine
+        vorige: Würde der Rollback ausgeführt, verschwände die Ressource,
+        ohne dass ihre Historie eine Löschung enthielte, und beim Lesen
+        hieße es, es habe sie nie gegeben, während es bei einer gelöschten
+        Ressource heißt, dass sie gelöscht ist. Deshalb liest
+        <function>sql_rollback</function> in
+        <filename>packages/fhir/0.1.0/fhir/sql/ResourceRepository.scaly</filename>
+        die letzte Zeile der Historie, bevor es irgendetwas löscht. Gibt es
+        keine, beendet es die Transaktion, ohne etwas getan zu haben, und
+        liefert <constant>CONFLICT</constant>.
+        <function>resource_rollback_post</function> macht daraus Status 409,
+        <literal>Patient/r1 has no earlier version to roll back
+        to</literal> (es gibt keine frühere Version, auf die zurückgegangen
+        werden könnte); bei einer Version, die nicht die aktuelle ist,
+        bleibt es bei Status 404. Die Reihenfolge ist die Regel: Eine
+        Anweisung, die etwas entfernt, kommt hinter der, die findet, was an
+        dessen Stelle tritt. Das sichert
+        <filename>tools/checks/writes.sh</filename>: die Ablehnung, die
+        Ressource und ihre Historie danach und den Rollback einer zweiten
+        Version, nach dem die erste wieder die einzige ist.</para>
+    </section>
+
+    <section xml:id="dev-interactions-raw">
+      <title>Was ein Client gespeichert hat, geht an einen Browser wie etwas Fremdes</title>
+      <para><indexterm><primary><function>sandbox_fields</function></primary></indexterm>Die
+        Seiten des Servers und die Bytes eines Binarys haben denselben
+        Ursprung. Eine gespeicherte Seite, deren Skripte dort liefen, könnte
+        jede Ressource lesen und schreiben, die ihr Betrachter lesen und
+        schreiben kann. Code, der Bytes unter einem Typ sendet und beides
+        von einem Client hat, ruft deshalb zuerst
+        <function>sandbox_fields</function> auf und schickt den Typ durch
+        <function>raw_media_type</function>. Die Seiten, die der Server
+        selbst erzeugt, haben diese Kopfzeilen nicht, denn ihre Skripte
+        müssen laufen. Für eine neue Antwort, die kein JSON ist und enthält,
+        was ein Client gespeichert hat, ist dasselbe fällig. Das sichert
+        <filename>tools/checks/binary.sh</filename>: Seiten, Bilder und
+        Bytes unter vielen Typen, Typen mit einem Zeilenende oder einem
+        Zeichen außerhalb von ASCII darin und die Antworten in XML.</para>
+    </section>
+
+    <section xml:id="dev-interactions-words">
+      <title>Der Wortlaut einer Ablehnung ist der des C#-Servers, und jeder Handler hat seinen eigenen für denselben Fehler</title>
+      <para><indexterm><primary>OperationOutcome</primary><secondary>übernommener Wortlaut</secondary></indexterm>Jeder
+        Diagnosetext in diesen Modulen, jeder Code eines Issues und jeder
+        Status ist der, mit dem der C#-Server dieselbe Anfrage beantwortet;
+        verglichen werden Bytes, also ist ein Komma schon ein Unterschied.
+        Deshalb stehen hier Texte, die niemand für diesen Code schreiben
+        würde: Die Ablehnung von <function>conforms</function> nennt Klassen
+        von .NET und eine <literal>LineNumber</literal>, die immer 0 ist,
+        und ein Binary, dessen Daten kein base64 sind, wird mit einem Satz
+        über <quote>a valid Base-64 string</quote> (eine gültige
+        base64-Zeichenkette) und <quote>padding characters</quote>
+        (Füllzeichen) abgelehnt. Aus demselben Grund wird derselbe Fehler
+        von Stelle zu Stelle verschieden beantwortet.
+        <constant>UNREADABLE</constant> ergibt Status 400 mit dem Code
+        <literal>invalid</literal> beim Anlegen, beim Aktualisieren und bei
+        einem Patch, Status 400 in einem Eintrag eines Bundles, Status 500 mit
+        dem Code <literal>exception</literal> bei einer übernommenen Version
+        und Status 500 mit <literal>An unexpected internal error
+        occurred.</literal> (ein unerwarteter interner Fehler ist
+        aufgetreten) beim bedingten Aktualisieren. Ein Eintrag eines Bundles
+        meldet <literal>Entry missing request</literal> (dem Eintrag fehlt
+        die Anfrage), die Vorprüfung einer Transaktion <literal>Bundle entry
+        missing request</literal>. Eine Änderung, die das vereinheitlicht
+        oder einen Satz besser formuliert, lässt den Server anders antworten
+        als den C#-Server. Ein Text wird nur zusammen mit upstream geändert
+        (<xref linkend="dev-upstream"/>). Das sichert
+        <command>tools/measure.sh turns</command>: Die Dateien aus
+        <filename>tools/turns/refused/</filename> werden an beide Server
+        gesendet, und die Antworten müssen dieselben Bytes sein, ebenso die
+        auf die Zeilen von <filename>tools/turns/steps.txt</filename> und
+        <filename>tools/turns/queries.txt</filename>, die abgelehnt
+        werden.</para>
+    </section>
+
+    <section xml:id="dev-interactions-document-order">
+      <title>Die Klasse wird in der Reihenfolge des Dokuments gefragt, das dabei neu geschrieben wird; die Regeln werden in der des Modells gefragt</title>
+      <para><indexterm><primary><function>conforms</function></primary></indexterm>Die
+        beiden Teile des Validators gehen in verschiedener Reihenfolge vor,
+        und keiner darf die des anderen übernehmen.
+        <function>conforms</function> muss die Member so nehmen, wie sie im
+        Dokument aufeinanderfolgen, denn die Ablehnung gilt dem ersten Wert, der
+        <emphasis>im Dokument</emphasis> nicht passt, und nennt das Byte, an
+        dem er steht: Richtete sich der Durchlauf nach dem Modell, würde von
+        zwei falschen Werten der andere genannt, mit einer anderen Position.
+        Und der Durchlauf muss jeden Member schreiben, an dem er
+        vorbeikommt, auch einen, den der Typ nicht kennt, mit
+        <methodname>JsonWriter.key_dotnet</methodname> und
+        <methodname>JsonWriter.value_dotnet</methodname>, sonst ist die
+        Position um das zu klein, was weggelassen wurde.
+        <function>validate</function> muss sich nach den Zeilen des
+        Datensatzes richten, weil die Issues in dieser Reihenfolge
+        aufgeführt werden, gleich, welche das Dokument hat. Eine neue Regel
+        kommt in <function>validate</function> oder
+        <function>validate_value</function> an die Stelle, an der sie bei
+        den Regeln des C#-Servers steht, nicht ans Ende. Das sichert
+        <filename>tools/turns/refused/</filename>:
+        <filename>tools/turns/refused/Patient.type-order.json</filename> hat
+        zwei falsche Werte hinter einem Member, den das Modell nicht kennt,
+        und <filename>tools/turns/refused/Patient.nested.json</filename>
+        verletzt Regeln in mehreren Tiefen.</para>
+    </section>
+
+    <section xml:id="dev-interactions-first-look">
+      <title>Die Vorprüfung einer Transaktion ist nicht der Validator und wird es nicht</title>
+      <para><indexterm><primary><function>transaction_entry_valid</function></primary></indexterm><function>transaction_entry_valid</function>
+        verlangt von einem Eintrag wenig, darunter etwas, das fehl am Platz
+        scheint: Ein Member <literal>active</literal> muss ein boolescher
+        Wert sein, und zwar bei jedem Typ. Was die Prozedur findet,
+        beantwortet sie sofort und mit eigenen Worten: Eine Ressource, der
+        ein erforderlicher Member fehlt, wird mit dem Code
+        <literal>required</literal> und mit <literal>Missing required field:
+        </literal> (ein erforderliches Feld fehlt) und dem Namen des Members
+        abgelehnt, während der Validator <literal>must not be
+        null.</literal> meldet. Lehnt der Validator
+        eine Ressource wegen etwas ab, wonach die Vorprüfung nicht fragt, so
+        besteht sie die Vorprüfung und scheitert später, innerhalb der
+        Transaktion, und die Antwort ist <literal>Transaction processing
+        failed: </literal> um das OperationOutcome des Validators herum. Welche
+        der beiden Meldungen ein Client für eine Ressource bekommt, gehört
+        zur Antwort. Deshalb wird die Vorprüfung nicht durch einen Aufruf
+        von <function>acceptable</function> ersetzt, und die Regeln des
+        Validators werden nicht in sie verlegt. Das sichert
+        <command>tools/measure.sh turns</command> mit
+        <filename>tools/turns/bundles/transaction-invalid.json</filename>
+        und
+        <filename>tools/turns/bundles/transaction-mismatch.json</filename>
+        (die <literal>BUNDLE</literal>-Zeilen von
+        <filename>tools/turns/queries.txt</filename>).</para>
+    </section>
+
+    <section xml:id="dev-interactions-scope">
+      <title>Jeder Aufruf des Repositorys durch einen Eintrag bekommt den Scope des Bundles</title>
+      <para><indexterm significance="preferred"><primary>Scope (einer Transaktion)</primary></indexterm><indexterm><primary><function>transaction_end</function></primary></indexterm>Von
+        der Transaktion eines Bundles weiß das Repository nicht von selbst.
+        <function>bundle_post</function> hat den <varname>scope</varname>
+        und übergibt ihn an <function>process_entry</function> oder
+        <function>searchset_entry</function>. Diese geben ihn an jedes
+        <function>resource_create</function>,
+        <function>resource_update</function>,
+        <function>resource_select</function> und
+        <function>resource_delete</function> weiter, das sie aufrufen, an
+        <function>search_matches</function> und
+        <function>conditional_matches</function>, deren Suchen für eine
+        Kette ebenfalls in der Transaktion laufen, und an
+        <function>put_entry</function>. Ein Aufruf, der bei einem
+        Eintrag neu hinzukommt und an dieser Stelle eine 0 hat, gehört nicht
+        zur Transaktion des Bundles. Und jeder Weg, der nach
+        <function>transaction_begin</function> aus
+        <function>bundle_post</function> hinausführt, beendet die
+        Transaktion mit <function>transaction_end</function>: Bei PostgreSQL
+        und SQL Server ist der Scope eine Verbindung aus dem Pool, die nur
+        dort zurückgegeben wird. Das sichert
+        <command>tools/measure.sh turns</command> mit
+        <filename>tools/turns/bundles/transaction-fails.json</filename> (die
+        Antwort; keine Zeile fragt hinterher nach dem Patienten, den die
+        Transaktion angelegt hätte) und
+        <filename>tools/variant-test.sh</filename> mit
+        <filename>tools/variants/nohistory/transaction.json</filename>,
+        einer Transaktion, die festgeschrieben wird und nach der die Zeilen
+        verglichen werden.</para>
+    </section>
+
+    <section xml:id="dev-interactions-entry-shape">
+      <title>Die Antwort eines Eintrags beginnt mit ihrem Status, und zwei Leser verlassen sich auf die Stelle</title>
+      <para><indexterm><primary><function>answer_entry</function></primary></indexterm><function>answer_entry</function>
+        schreibt <literal>{"response":{"status":"</literal> und dann den
+        Status. Das sind 23 Bytes, und an dieser Stelle wird der Status
+        wieder gelesen, und zwar als Bytes: <function>bundle_post</function>
+        sieht sich Byte 23 an, um festzustellen, ob ein Eintrag einer
+        Transaktion gescheitert ist (eine 4 oder eine 5), und
+        <function>seed_load</function> die Bytes 23 bis 25, um einen Eintrag
+        als angelegt (201), aktualisiert (200) oder gescheitert zu zählen.
+        Steht ein Member vor <literal>response</literal> oder darin vor
+        <literal>status</literal>, so entscheidet das falsche Byte, ob eine
+        Transaktion gelingt oder scheitert, und jede Zählung der
+        Anfangsdaten ist falsch, ohne eine Meldung. Neue Member bekommt die
+        Antwort eines Eintrags hinter dem Status. Das sichert
+        <filename>tools/turns/bundles/transaction-fails.json</filename> für
+        den ersten Leser, und für den zweiten sichern es die
+        <literal>reseed</literal>-Zeilen von
+        <filename>tools/turns/last.txt</filename>, beides in
+        <command>tools/measure.sh turns</command>.</para>
+    </section>
+
+    <section xml:id="dev-interactions-bundle-bytes">
+      <title>Ein Eintrag speichert, was die einzelne Anfrage speichern würde, an der Stelle, an der er steht</title>
+      <para>Nichts in <filename>packages/fhir/0.1.0/fhir/Bundle.scaly</filename>
+        ändert eine Ressource, bevor sie gespeichert wird, oder verschiebt
+        einen Eintrag: Keine Referenz wird umgeschrieben, keine Reihenfolge
+        erzwungen (<xref linkend="dev-interactions-bundle-not"/>). Die
+        Zeilen, die ein Bundle hinterlässt, werden wie alle anderen mit
+        denen des C#-Servers verglichen, und ein Server, der die Referenzen
+        einer Transaktion auflöst, würde andere Bytes speichern als einer,
+        der das nicht tut. Wer will, dass ein Bundle mehr leistet, ändert
+        zuerst upstream. Die gespeicherte Referenz selbst sichert kein Test:
+        Keine Testvorlage hat einen Eintrag, der auf einen anderen verweist.
+        Die Reihenfolge ist dort gesichert, wo ein Eintrag von dem vor ihm
+        abhängt, in
+        <filename>tools/variants/nohistory/transaction.json</filename>: Der
+        vierte Eintrag liest dort, was der erste geschrieben hat.</para>
+    </section>
+
+    <section xml:id="dev-interactions-patch-text">
+      <title>Ein Patch schreibt das ganze Dokument neu, im Text von .NET, und vergleicht Texte</title>
+      <para><indexterm><primary><function>write_changed</function></primary></indexterm>Das
+        Ergebnis eines Patches wird gespeichert, also muss es aus den Bytes
+        bestehen, die der C#-Server für denselben Patch speichert. Deshalb
+        schreibt <function>write_changed</function> jeden Wert, den der
+        Patch nicht antastet, mit
+        <methodname>JsonWriter.value_dotnet</methodname> und jeden Namen mit
+        <methodname>JsonWriter.key_dotnet</methodname>, und der Wert einer
+        Operation kommt als Text hinein, der auf dieselbe Weise entstanden
+        ist (<function>operation_value</function>). Auch die Reihenfolge der
+        Member gehört dazu: Ein vorhandener Member behält seinen Platz, ein
+        neuer ist der letzte. <literal>test</literal> vergleicht zwei solche
+        Texte. Zwei Objekte mit denselben Membern in anderer Reihenfolge
+        sind also nicht gleich, und <literal>5</literal> und
+        <literal>5.0</literal> sind es auch nicht. Eine Änderung, die den
+        geparsten Wert an Ort und Stelle bearbeitet oder Werte statt Texte
+        vergleicht, ändert gespeicherte Zeilen und Antworten. Das sichern
+        die <literal>PATCH</literal>-Zeilen von
+        <filename>tools/turns/steps.txt</filename> mit den Dateien aus
+        <filename>tools/turns/steps/patch/</filename> sowie die
+        Leseanfragen und Historien, die dort auf sie folgen.</para>
+    </section>
+
+    <section xml:id="dev-interactions-patch-unchecked">
+      <title>Was ein Patch hinterlässt, wird ungeprüft gespeichert</title>
+      <para>Es liegt nahe, <function>acceptable</function> auf das Ergebnis
+        eines Patches anzuwenden. Warum das nicht geschieht, sagt der Kopf
+        von <filename>packages/fhir/0.1.0/fhir/Patch.scaly</filename>: Der
+        Patch wird <quote>like upstream</quote> (wie upstream) angewendet,
+        mit <quote>no validation of what comes out</quote> (ohne Validierung
+        dessen, was herauskommt), und ein Server, der validierte, würde mit
+        Status 400 ablehnen, was der andere speichert. Eines verlangt
+        <function>resource_patch</function> selbst vom Ergebnis: dass es den
+        Typ der Adresse nennt. Sonst könnte in der Tabelle der Patienten
+        etwas stehen, das sich Group nennt oder gar keinen Typ angibt, und
+        jede Antwort, die aus der Zeile entsteht, würde es so wiedergeben;
+        das sichert <filename>tools/checks/small.sh</filename>. Auch der
+        Inhalt einer übernommenen Version wird nicht validiert:
+        <function>resource_import</function> ist für eine Version da, die
+        unter einem älteren Modell geschrieben wurde und die das Modell des
+        Servers ablehnen kann. Das sichert
+        <filename>tools/checks/writes.sh</filename> mit einem
+        <literal>gender</literal>, das ein einfaches
+        <literal>PUT</literal> ablehnt. Bei einem Patch sichert es kein
+        Test: Die Antworten auf die Patches von
+        <filename>tools/turns/steps.txt</filename> werden zwar verglichen,
+        aber keine der Dateien aus
+        <filename>tools/turns/steps/patch/</filename> hinterlässt eine
+        Ressource, die der Validator ablehnen würde.</para>
+    </section>
+
+    <section xml:id="dev-interactions-patch-version">
+      <title>Ein Patch schreibt gegen die Version, die er gelesen hat, und liest If-Match auf seine eigene Weise</title>
+      <para><indexterm><primary>Patch</primary><secondary>und ein Schreibvorgang dazwischen</secondary></indexterm>Zwischen
+        dem Lesen und dem Schreiben eines Patches kann eine andere Anfrage
+        die Ressource schreiben. <function>resource_patch</function> hält
+        keine Transaktion über beides offen. Es übergibt
+        <function>resource_update</function> die gelesene Version als die
+        erwartete, und wenn dieses <constant>CONFLICT</constant> liefert,
+        liest es noch einmal und wendet den Patch auf den neueren Text an,
+        höchstens fünfmal; danach antwortet es mit 409. Ein Schreibvorgang,
+        der dort keine Version nennt, würde den der anderen Anfrage mit dem
+        gepatchten alten Text überschreiben. Das gilt auch für einen Typ
+        ohne Historie: <literal>If-Match</literal> wird für ihn nicht
+        gelesen, aber die gelesene Version wird trotzdem genannt.</para>
+      <para>Die Version, die ein Client nennt, liest
+        <function>patch_if_match</function> und nicht
+        <function>version_of</function>. Die beiden unterscheiden sich mit
+        Absicht: Bei einem Patch verlangt <literal>If-Match: 9</literal>
+        keine Version, beim Aktualisieren verlangt es Version 9. Ein
+        gemeinsamer Leser für beide würde eine der beiden Antworten ändern.
+        In Beispielläufen mit PostgreSQL wurden von acht Patches, die
+        gleichzeitig an eine Ressource gesendet wurden, sechs, sieben oder
+        alle acht geschrieben, jeder auf den anderen aufbauend, und die
+        übrigen wurden mit 409 beantwortet. Das sichern die Zeilen von
+        <filename>tools/turns/steps.txt</filename>, die ein
+        <literal>PATCH</literal> mit <literal>If-Match: W/"1"</literal>,
+        <literal>9</literal> und <literal>W/"10"</literal> senden, und für
+        einen Typ ohne Historie
+        <filename>tools/variants/nohistory/steps.txt</filename>. Kein Test
+        sendet zwei Schreibvorgänge gleichzeitig.</para>
+    </section>
+
+    <section xml:id="dev-interactions-versioned-asked">
+      <title>Ein neuer Schreibvorgang oder eine neue Auflistung fragt, ob der Typ eine Historie hat</title>
+      <para><indexterm><primary>Typen ohne Historie</primary></indexterm>In
+        dem Modell, aus dem der Server gewöhnlich gebaut wird, steht nirgends
+        <tag class="attribute">history</tag><literal>="false"</literal>.
+        Code, der die Frage vergisst, funktioniert also in jedem
+        gewöhnlichen Lauf. Ein Handler, der bei einem solchen Typ
+        <literal>If-Match</literal> liest, lehnt einen Schreibvorgang ab,
+        den der Typ ohne Version annimmt; eine Adresse mit
+        <literal>/_history/</literal> nennt eine Historie, die der Typ nicht
+        hat; eine Auflistung über alle Typen, die einen solchen Typ nach
+        seiner Historie fragt, fragt nach einer Tabelle, die es nicht gibt.
+        Jede Stelle, an der es einen Unterschied macht, fragt
+        <function>type_versioned</function>:
+        <function>add_resource_routes</function>,
+        <function>resource_put</function>,
+        <function>resource_put_conditional</function>,
+        <function>resource_patch</function>,
+        <function>put_entry</function>,
+        <function>system_history</function> und das Repository darunter. Das
+        sichert <filename>tools/variant-test.sh</filename> mit der Variante
+        <filename>tools/variants/nohistory/</filename>: Beide Server werden
+        aus einem Modell erzeugt, in dem <literal>Practitioner</literal> und
+        <literal>Binary</literal> keine Historie führen, und Schema,
+        Antworten und Zeilen werden verglichen.</para>
+    </section>
+
+    <section xml:id="dev-interactions-binary-asked">
+      <title>Wo die Bytes eines Binarys liegen, wird gefragt, während der Server läuft, und die rohe Antwort hängt nicht davon ab</title>
+      <para><indexterm><primary><literal>Binary</literal></primary><secondary>auf drei Datenbanken</secondary></indexterm>Ein
+        einziges Programm bedient drei Datenbanken, und nur bei PostgreSQL
+        hat ein Binary eine Tabelle für seine Bytes. Deshalb fragt
+        <function>keeps_data_apart</function> bei jedem Aufruf
+        <function>database_in_use</function>, und die Stellen des
+        Repositorys, die Daten herausnehmen, wieder einsetzen oder mit einer
+        Version entfernen, fragen <function>keeps_data_apart</function>;
+        keine fragt nach dem Namen des Typs. Auch eine neue Anweisung, die
+        den Inhalt einer Ressource liest oder entfernt, muss fragen, sonst
+        wird ein Binary bei PostgreSQL mit
+        <literal>"data":null</literal> beantwortet oder lässt seine Bytes
+        zurück. Bei <function>send_raw</function> ist es umgekehrt: Es fragt
+        nach dem Namen <literal>Binary</literal> und nicht nach der Tabelle,
+        denn die Bytes sind bei jeder Datenbank die Antwort. Das sichert
+        <command>tools/measure.sh turns</command>: Ein Binary, dessen Daten
+        Leerraum enthalten, wird geschrieben und auf beiden Servern als
+        Ressource und roh gelesen, und was davon gespeichert ist, wird
+        verglichen; die Schritte von
+        <filename>tools/turns/steps.txt</filename> patchen und löschen ein
+        Binary, stellen es wieder her und nehmen eine Version zurück. Bei
+        SQLite und SQL Server lässt das Skript
+        <filename>tools/turns/refused/Binary.base64.json</filename> weg,
+        weil die Daten dort nicht dekodiert werden und die Ressource
+        gespeichert wird.</para>
+    </section>
+
+    <section xml:id="dev-interactions-history-sort">
+      <title>Die Historie des Servers wird von einer Kopie der Sortierung von .NET geordnet, und diese Kopie wird nicht durch eine bessere ersetzt</title>
+      <para><indexterm significance="preferred"><primary><function>history_order</function></primary></indexterm><indexterm><primary>Sortierung der Historie des Servers</primary></indexterm>Zeilen
+        mit demselben Zeitpunkt sind in dieser Liste häufig: Eine Löschmarke
+        hat die Zeit der Version, die durch die Löschung endete. In welcher
+        Reihenfolge zwei solche Zeilen herauskommen, sagen ihre Zeiten
+        nicht. Wie der C#-Server sie ordnet, sagt der Kopf der Datei: mit
+        <literal>List.Sort</literal> von .NET, einem Introsort, der nicht
+        stabil ist. Die Antwort muss diese Reihenfolge haben.
+        <function>history_order</function> und die Prozeduren, die es
+        aufruft (<function>history_intro_sort</function>,
+        <function>history_partition</function>,
+        <function>history_insertion_sort</function>,
+        <function>history_heap_sort</function>), sind dieser Algorithmus
+        Schritt für Schritt: Insertionsort bis zu 16 Zeilen, als
+        Pivotelement der Median von dreien, Heapsort, wenn die Tiefe
+        aufgebraucht ist, und mit <function>history_compare</function> der
+        umgekehrte Vergleich, damit die spätere Zeile zuerst kommt. Eine
+        stabile Sortierung, die Sortierung einer anderen Bibliothek oder ein
+        zweiter Schlüssel wie die ID ergäben alle eine gültige Historie, aber
+        eine andere Antwort als die des C#-Servers. Aus demselben Grund
+        bekommt die Sortierung die Zeilen in der Reihenfolge übergeben, in
+        der sie geholt werden: die Typen in der Reihenfolge des Modells, die
+        Zeilen jedes Typs so, wie seine Anweisung sie ordnet. Das sichert
+        <command>tools/measure.sh turns</command> mit den Zeilen
+        <literal>GET _history</literal> von
+        <filename>tools/turns/queries.txt</filename>.</para>
+    </section>
+
+    <section xml:id="dev-interactions-history-fhir">
+      <title>Eine Adresse in einer Antwort entsteht aus der eigenen Route des Servers, nie aus einem fest hingeschriebenen Pfad</title>
+      <para><indexterm><primary><function>model_route</function></primary></indexterm>Die
+        Route, unter der der Server antwortet, ist die des Modells:
+        <function>model_route</function>. <function>system_history</function>
+        bildet seine Adressen aus der Kopfzeile <literal>Host</literal> der
+        Anfrage und dieser Funktion, wie es auch die Suchen und die anderen
+        Historien tun. Ein in den Code geschriebener Pfad, etwa
+        <literal>/fhir</literal>, weil viele Server ihn haben, lässt sich
+        kompilieren und sieht in der Antwort richtig aus. Die Links der
+        Seiten und die <literal>fullUrl</literal> jedes Eintrags nennen dann
+        aber einen Pfad, unter dem der Server keine Routen hat: Ein Client,
+        der <literal>next</literal> folgt, bekommt auf der zweiten Seite
+        404. Das sichert <filename>tools/checks/small.sh</filename>: Das
+        Skript vergleicht den Link <literal>self</literal> von
+        <literal>_history</literal> mit der Adresse, die es angefragt hat.
+        Dass der C#-Server dasselbe schreibt, sichern die Zeilen
+        <literal>GET _history</literal> von
+        <filename>tools/turns/queries.txt</filename>.</para>
+    </section>
+
+    <section xml:id="dev-interactions-capability">
+      <title>Was der Server zu können angibt, schreibt der Generator, in den Bytes des C#-Servers</title>
+      <para><indexterm><primary>CapabilityStatement</primary></indexterm>Das
+        Laufzeitsystem kann dem CapabilityStatement nichts hinzufügen: Es
+        sendet einen Text. Eine Route, die im Laufzeitsystem hinzukommt,
+        steht deshalb nicht darin, und eine, die wegfällt, steht noch darin.
+        Wer ändern will, was das CapabilityStatement sagt, ändert
+        <function>scaly-capability</function> in
+        <filename>codegen/model.scm</filename> und, weil es wie jede Antwort
+        mit dem des C#-Servers verglichen wird, auch die Stelle, an der
+        upstream sein eigenes schreibt (<xref linkend="dev-upstream"/>,
+        <xref linkend="dev-generator"/>). Dasselbe gilt für die Bundles von
+        <function>search_parameters</function>. Das sichert
+        <command>tools/measure.sh turns</command> mit den Zeilen
+        <literal>GET metadata</literal> und
+        <literal>GET SearchParameter</literal> von
+        <filename>tools/turns/queries.txt</filename> und, für ein Modell mit
+        Typen ohne Historie,
+        <filename>tools/variant-test.sh</filename>.</para>
+    </section>
+
+    <section xml:id="dev-interactions-admin-open">
+      <title>Eine Route, die Daten zerstört, behält ihren Pfad, und die mit einem Geheimnis schweigt ohne es</title>
+      <para><indexterm><primary>Wartungsrouten</primary></indexterm>Der
+        Kopf von <filename>packages/fhir/0.1.0/fhir/Admin.scaly</filename>
+        sagt, dass seine Routen die von upstream sind, und sie werden wie
+        alle anderen mit denen des C#-Servers verglichen. Das endgültige
+        Löschen entfernt Daten unwiederbringlich, und
+        <function>reseed</function> leert einen Typ; nichts im Server fragt,
+        wer die Route aufruft. Für eine Änderung folgt daraus zweierlei.
+        Eine Route wird nicht umbenannt, nicht unter <literal>/fire</literal> verlegt
+        und bekommt keine andere Methode, sonst beantworten die beiden
+        Server nicht mehr dieselben Anfragen. Und
+        <function>reseed</function> behält seine beiden Bedingungen, ein
+        gesetztes <envar>ReseedSecret</envar> und dasselbe Geheimnis in der
+        Adresse, und antwortet, wenn eine von beiden nicht erfüllt ist, wie
+        eine Route, die es nicht gibt: Eine Antwort, die ein falsches
+        Geheimnis von einer fehlenden Einstellung unterscheidet, würde
+        verraten, dass es die Route gibt. Andere von diesen Routen
+        fernzuhalten, ist Aufgabe dessen, was vor dem Server steht
+        (<xref linkend="install-configuring"/>). Das sichert
+        <command>tools/measure.sh turns</command>: die Zeilen von
+        <filename>tools/turns/steps.txt</filename> zum endgültigen Löschen,
+        zum Wiederherstellen, zu den Indizes und zu den Suchtabellen,
+        darunter jede Route für einen Typ, den es nicht gibt, und
+        <filename>tools/turns/last.txt</filename> mit einem falschen
+        Geheimnis, einem falschen Typ und vier Typen, deren Anfangsdaten neu
+        geladen werden.</para>
+    </section>
+
+    <section xml:id="dev-interactions-seed-put">
+      <title>Anfangsdaten gehen den Weg eines eingesandten Searchsets: geprüft und unter ihrer eigenen ID</title>
+      <para><indexterm><primary>Anfangsdaten</primary></indexterm><function>seed_load</function>
+        hat keinen eigenen Weg in die Datenbank. Es ruft
+        <function>searchset_entry</function> auf. Eine Ressource der
+        Anfangsdaten wird also von den Regeln abgelehnt, die auch die eines
+        Clients ablehnen, wird von den Aufrufen geschrieben, die auch die
+        eines Clients schreiben, und unter der ID gespeichert, die sie
+        nennt. Dadurch kann in einer Datei mit Anfangsdaten eine Ressource
+        auf eine andere verweisen, und dadurch wird ein zweites Laden zur
+        Aktualisierung. Ein schnellerer Weg, auf dem Zeilen unmittelbar
+        geschrieben werden, würde Ressourcen speichern, die kein Client
+        hätte speichern können. Zwei Arten von Dateien im Verzeichnis der
+        Anfangsdaten sind keine Anfangsdaten und müssen weiterhin übergangen
+        werden: ein Bundle vom Typ <literal>transaction</literal> oder
+        <literal>batch</literal>, das laut dem Kopf der Quelldatei zu einem
+        Upgrade gehört, und eine Datei, die kein Bundle ist. Das sichert
+        <command>tools/measure.sh turns</command>. Es startet beide Server
+        mit <filename>tools/turns/seed/</filename>, einem Verzeichnis mit
+        einer Datei jeder Art und mit Ressourcen, die abgelehnt werden
+        müssen; geprüft wird mit den Zeilen von
+        <filename>tools/turns/queries.txt</filename>, die nach IDs mit
+        <literal>seed-</literal> fragen, mit
+        <literal>GET ../admin/seed</literal> in
+        <filename>tools/turns/steps.txt</filename> und mit
+        <filename>tools/turns/last.txt</filename>.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-interactions-tests">
+    <title>Die Skripte, die es sichern</title>
+    <para><indexterm><primary><filename>tools/measure.sh</filename></primary></indexterm>Keines
+      dieser Module hat einen Test im Paket. Gesichert sind sie durch
+      Anfragen an einen laufenden Server: Zum größten Teil bekommen der
+      Scaly-Server und der C#-Server dieselben Anfragen, und die Antworten
+      werden verglichen. Was die Skripte brauchen und wie eine Zeile ihrer
+      Dateien gelesen wird, steht in <xref linkend="dev-testing"/>. Folgendes
+      davon erreicht den Code dieses Kapitels:</para>
+    <variablelist>
+      <varlistentry>
+        <term><command>tools/measure.sh turns</command></term>
+        <listitem>
+          <para><filename>tools/turns/refused/</filename>: Ressourcen, die
+            der Validator ablehnen muss, jede an beide Server gesendet,
+            Status 400 und dieselben Bytes.
+            <filename>tools/turns/queries.txt</filename>: die neun Bundles
+            aus <filename>tools/turns/bundles/</filename>
+            (<literal>BUNDLE</literal>-Zeilen: ein Batch mit jeder Methode
+            und mit Einträgen, die scheitern, einer aus Suchen, in denen
+            Ketten und zusammengesetzte Parameter vorkommen, einer mit
+            Einträgen, die abgelehnt werden, drei Transaktionen, die abgelehnt werden, ein
+            Batch ohne Einträge, ein Bundle eines Typs, der nicht ausgeführt
+            wird, und ein Rumpf, der kein Bundle ist), die Historie des
+            Servers, <literal>metadata</literal>,
+            <literal>SearchParameter</literal>, <literal>healthz</literal>
+            und <literal>readyz</literal> sowie die Anfangsdaten, wie der
+            Start sie geladen hat.
+            <filename>tools/turns/steps.txt</filename>: die Patches, die
+            Wartungsrouten, <literal>GET ../admin/seed</literal> und ein
+            Binary, das gepatcht, gelöscht, wiederhergestellt und auf die
+            vorige Version zurückgenommen wird.
+            <filename>tools/turns/last.txt</filename>:
+            <function>reseed</function>. Und die Funktion
+            <literal>binary</literal> des Skripts selbst: was von einem
+            Binary gespeichert ist und seine rohe Antwort.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>tools/variant-test.sh</filename> mit <filename>tools/variants/nohistory/</filename></term>
+        <listitem>
+          <para>Alles, was bei einem Typ ohne Historie anders ist, und die beiden
+            Bundles, die schreiben: eine Transaktion, die festgeschrieben
+            wird, und ein Batch.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>tools/checks/run.sh</filename></term>
+        <listitem>
+          <para>Der Scaly-Server allein, auf einer eigenen Datenbank.
+            <filename>tools/checks/conditional.sh</filename>: das bedingte
+            Anlegen und die Suche in einem Eintrag eines Bundles.
+            <filename>tools/checks/writes.sh</filename>: die übernommene
+            Version, das <literal>PUT</literal> eines Eintrags, der
+            Rollback. <filename>tools/checks/binary.sh</filename>: die rohe
+            Antwort eines Binarys.
+            <filename>tools/checks/small.sh</filename>: der Typ, den ein
+            Patch hinterlässt, eine gelöschte Ressource, die in einem Bundle
+            gelesen wird, die Zahlen und Links der Historien, was die
+            Wartungsrouten ablehnen und was das CapabilityStatement
+            nennt.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>Was kein Skript sichert, steht in den Abschnitten oben: eine
+      Referenz von einem Eintrag eines Bundles auf einen anderen, ein Patch,
+      der eine Ressource hinterlässt, die der Validator ablehnen würde, und
+      zwei Schreibvorgänge, die in einem Patch aufeinandertreffen.</para>
+    <para>Für die ersten beiden Skripte muss der C#-Server erzeugt und
+      gebaut sein. In Läufen für dieses Buch gelang
+      <command>tools/measure.sh turns</command> mit SQLite und mit
+      PostgreSQL, ebenso <filename>tools/variant-test.sh</filename> mit
+      <literal>nohistory</literal>. Die oben gezeigten Anfragen und
+      Antworten sind die des Scaly-Servers allein, gebaut aus dem
+      Quellbaum, mit SQLite und, wo es dabeisteht, mit PostgreSQL.</para>
+  </section>
+</chapter>

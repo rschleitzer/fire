@@ -67,6 +67,7 @@
                     (sosofo-append
                         (bundle-js)
                         (operationoutcome-js)
+                        (capabilitystatement-js)
                         (js-elements-file)))
                 (html-resourcelist-file)
                 (process-children))))

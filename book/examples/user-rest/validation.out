@@ -1,0 +1,23 @@
+== a code the binding has not
+HTTP/1.1 400 Bad Request
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 148
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"structure","diagnostics":"Invalid code \u0027m\u0027 for Patient.gender."}]}
+== every rule that is broken
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"structure","diagnostics":"Invalid code \u0027m\u0027 for Patient.gender."},{"severity":"error","code":"structure","diagnostics":"Invalid date format at Patient.birthDate"},{"severity":"error","code":"structure","diagnostics":"patient.deceasedDateTime must be null if patient.deceasedBoolean is not null."},{"severity":"error","code":"structure","diagnostics":"patient.deceasedBoolean must be null if patient.deceasedDateTime is not null."}]}
+== members that must be there
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"structure","diagnostics":"observation.status must not be null."},{"severity":"error","code":"structure","diagnostics":"observation.code must not be null."}]}
+== a value of the wrong kind
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"The JSON value could not be converted to System.String. Path: $.birthDate | LineNumber: 0 | BytePositionInLine: 46."}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"The JSON value could not be converted to System.Collections.Generic.List\u00601[Fire.Model.HumanName]. Path: $.name | LineNumber: 0 | BytePositionInLine: 34."}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"The JSON value could not be converted to System.Nullable\u00601[System.Boolean]. Path: $.active | LineNumber: 0 | BytePositionInLine: 40."}]}
+== no JSON, no object, no type, another type
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Invalid JSON"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Invalid JSON"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Missing required field: resourceType"}]}
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Resource type mismatch: expected Patient, got Observation"}]}
+== a member the type does not have is stored
+{"resourceType":"Patient","nonsense":"kept","name":[{"family":"Chalmers","more":1}],"id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}

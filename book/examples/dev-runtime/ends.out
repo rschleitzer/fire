@@ -1,0 +1,15 @@
+== a database the runtime has no provider for
+Unsupported database type: Oracle (DatabaseType is PostgreSql, Sqlite or SqlServer)
+status 2
+== a port somebody listens on
+Cannot listen on port <port>
+status 4
+== SIGTERM while the transaction runs
+the server ended with status 0
+the transaction was answered with 200
+entries created: 4000
+== what the server said
+Creating database schema...
+Database initialized at version 5.0.0.
+Now listening on: http://localhost:<port>
+Application is shutting down...

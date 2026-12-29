@@ -1,0 +1,1 @@
+{"resourceType":"Bundle","type":"batch","entry":[{"request":{"method":"GET","url":"Patient/zz{S}-none"}},{"request":{"method":"GET","url":"Patient/zz{S}-never"}}]}

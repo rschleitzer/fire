@@ -1,0 +1,7 @@
+{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient?name=brown\u0026birthdate=ge1990\u0026_sort=family\u0026_count=1"},{"relation":"next","url":"http://localhost:<port>/fire/Patient?name=brown\u0026birthdate=ge1990\u0026_sort=family\u0026_count=1\u0026_offset=1"}],"total":2,"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/p1","resource":{"resourceType":"Patient","id":"p1","identifier":[{"system":"urn:mrn","value":"P-1"}],"active":true,"name":[{"family":"Brown","given":["Emma","Ann"]}],"gender":"female","birthDate":"1990-04-05","generalPractitioner":[{"reference":"Practitioner/gp1"}],"link":[{"other":{"reference":"Patient/p2"},"type":"seealso"}],"meta":{"versionId":"1","lastUpdated":"<time>"}},"search":{"mode":"match"}}]}
+search_name|0|p1|Brown
+search_name|1|p1|Emma
+search_name|2|p1|Ann
+search_name|0|p3|brownlow
+search_birthdate|0|p1|1990-04-05 00:00:00|1990-04-05 23:59:59.999
+search_birthdate|0|p3|2001-01-01 00:00:00|2001-12-31 23:59:59.999

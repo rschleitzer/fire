@@ -1,0 +1,35 @@
+== delete
+HTTP/1.1 204 No Content
+Date: <time>
+
+== read what was deleted
+HTTP/1.1 410 Unknown
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 125
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"deleted","diagnostics":"Resource has been deleted"}]}
+== its versions are still read
+{"resourceType":"Patient","id":"pat1","gender":"male","meta":{"versionId":"2","lastUpdated":"<time>"}}
+== delete it again
+HTTP/1.1 404 Not Found
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 124
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/pat1 not found"}]}
+== its history
+{"resourceType":"Bundle","type":"history","total":3,"link":[{"relation":"self","url":"http://localhost:<port>/fire/Patient/pat1/_history"}],"entry":[{"fullUrl":"http://localhost:<port>/fire/Patient/pat1","request":{"method":"DELETE","url":"Patient/pat1"},"response":{"status":"204","lastModified":"<time>"}},{"fullUrl":"http://localhost:<port>/fire/Patient/pat1","resource":{"resourceType":"Patient","id":"pat1","gender":"male","meta":{"versionId":"2","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200","lastModified":"<time>"}},{"fullUrl":"http://localhost:<port>/fire/Patient/pat1","resource":{"resourceType":"Patient","id":"pat1","gender":"female","meta":{"versionId":"1","lastUpdated":"<time>"}},"request":{"method":"PUT","url":"Patient/pat1"},"response":{"status":"200","lastModified":"<time>"}}]}
+== the id written again
+HTTP/1.1 201 Created
+Date: <time>
+Location: http://localhost:<port>/fire/Patient/pat1/_history/3
+ETag: W/"3"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 131
+
+{"resourceType":"Patient","id":"pat1","gender":"other","meta":{"versionId":"3","lastUpdated":"<time>"}}

@@ -1,0 +1,65 @@
+== an id that is not there: created
+HTTP/1.1 201 Created
+Date: <time>
+Location: http://localhost:<port>/fire/Patient/pat1/_history/1
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 132
+
+{"resourceType":"Patient","id":"pat1","gender":"female","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== the same id again: updated
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"2"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 157
+
+{"resourceType":"Patient","id":"pat1","gender":"female","birthDate":"1980-01-02","meta":{"versionId":"2","lastUpdated":"<time>"}}
+== If-Match with a version that is not the current one
+HTTP/1.1 409 Unknown
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 117
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"Version conflict"}]}
+== If-Match with the current version
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"3"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 130
+
+{"resourceType":"Patient","id":"pat1","gender":"male","meta":{"versionId":"3","lastUpdated":"<time>"}}
+== If-Match for an id that is not there
+HTTP/1.1 412 Unknown
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 155
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"If-Match names version 3, but there is no Patient/pat9"}]}
+== another id in the body
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Resource ID in body (other) does not match URL ID (pat1)"}]}
+== another type in the body
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Resource type mismatch: expected Patient, got Observation"}]}
+== no type in the body
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Missing required field: resourceType"}]}
+== an id no resource can have
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Invalid resource ID format"}]}
+== POST to a resource
+HTTP/1.1 405 Method Not Allowed
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 140
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"POST to instance endpoint is not allowed"}]}
+== a Provenance with the write
+{"resourceType":"Bundle","type":"searchset","link":[{"relation":"self","url":"http://localhost:<port>/fire/Provenance?target=Patient/pat5"}],"total":1,"entry":[{"fullUrl":"http://localhost:<port>/fire/Provenance/<id>","resource":{"recorded":"2026-05-05T05:05:05Z","agent":[{"who":{"reference":"Practitioner/gp1"}}],"resourceType":"Provenance","target":[{"reference":"Patient/pat5"}],"id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}},"search":{"mode":"match"}}]}

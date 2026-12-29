@@ -1,0 +1,1 @@
+{"resourceType":"Observation","status":"final","code":{"coding":[{"system":"urn:steps","code":"zz{S}-old"}]},"subject":{"reference":"Patient/zz{S}_a|b"}}

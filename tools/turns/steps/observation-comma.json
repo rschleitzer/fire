@@ -1,0 +1,1 @@
+{"resourceType":"Observation","status":"final","code":{"coding":[{"system":"urn:steps","code":"zz{S}-comma"}]},"subject":{"reference":"Patient/zz{S}-cp,zz{S}-cp2"}}

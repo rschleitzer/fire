@@ -3,7 +3,9 @@
 ; whatever the file calls itself -- but a transaction or a batch there is an
 ; upgrade's and is passed over). The directory is the SeedDataPath of the
 ; environment, else `seed` where the server runs (upstream: beside its
-; binary). No directory, nothing to do.
+; binary). No directory, nothing to do. What does not go in -- a file that
+; is no JSON, a resource that is refused -- is said in the log, file by
+; file, with the count of all at the end.
 
 use json.Value.JsonValue
 use json.Writer.JsonWriter
@@ -36,8 +38,9 @@ function name_before(a: Slice[u8], b: Slice[u8]) returns bool
 
 ; Every seed file's resources -- of the type `only` when one is named --
 ; put under their ids, in the transaction `scope` or (0) each by itself;
-; totals counts them: created, updated, failed.
-procedure seed_load(scope: u64, only: Slice[u8], mutable totals: ref[Array[i64]]) mutable pg_pool, sqlite_thread, tds_pool
+; totals counts them: created, updated, failed. False: there is no
+; directory of them.
+procedure seed_load(scope: u64, only: Slice[u8], mutable totals: ref[Array[i64]]) returns bool mutable pg_pool, sqlite_thread, tds_pool
 {
     totals.add(0)
     totals.add(0)
@@ -47,7 +50,11 @@ procedure seed_load(scope: u64, only: Slice[u8], mutable totals: ref[Array[i64]]
     if configured.length > 0
         dir := String(configured.data as pointer[const_char], configured.length)
     if Directory.exists(dir) = false
-        return
+    {
+        if configured.length > 0
+            Console.println("There is no directory `dir` (SeedDataPath): no seed data.")
+        return false
+    }
     var entries Directory.list(dir)
     ; the names of the JSON files, in order
     var names Array[u8]()
@@ -92,13 +99,20 @@ procedure seed_load(scope: u64, only: Slice[u8], mutable totals: ref[Array[i64]]
         let text File.read_to_string(path)
         let parsed JsonValue.parse(text.as_slice())
         if parsed.ok() = false or parsed.value.is_object() = false
+        {
+            Console.println("Seed data: `path` cannot be read as a JSON object, nothing of it goes in.")
             continue
+        }
         let root parsed.value
         if only.length = 0 and (root.get("resourceType").is_text() = false or root.get("resourceType").text().equals("Bundle") = false)
+        {
+            Console.println("Seed data: `path` is no Bundle, nothing of it goes in.")
             continue
+        }
         if root.get("type").is_text() and (root.get("type").text().equals("transaction") or root.get("type").text().equals("batch"))
             continue
         let resources root.get("entry")
+        let failed_before totals[2]
         var r: size_t 0
         while r < resources.length()
         {
@@ -127,5 +141,10 @@ procedure seed_load(scope: u64, only: Slice[u8], mutable totals: ref[Array[i64]]
             }
             totals.put(slot, totals[slot] + 1)
         }
+        if totals[2] > failed_before
+            Console.println("Seed data: `totals[2] - failed_before` of the resources of `path` failed.")
     }
+    if order.length > 0
+        Console.println("Seed data: `totals[0]` created, `totals[1]` updated, `totals[2]` failed.")
+    true
 }

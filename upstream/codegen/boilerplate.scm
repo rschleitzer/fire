@@ -28,7 +28,8 @@
         (make directory path: "wwwroot"
             (make directory path: "js"
                 (bundle-js)
-                (operationoutcome-js))
+                (operationoutcome-js)
+                (capabilitystatement-js))
             (make directory path: "css"
                 (empty-sosofo)))))
 
@@ -229,6 +230,9 @@ public static class FhirResponse
         {
             new JsonObject { [\"relation\"] = \"self\", [\"url\"] = selfUrl }
         };
+
+        // a page of nothing (_count=0, _summary=count) has none before or behind it
+        if (count == 0) return links;
 
         if (offset + count < total)
         {
@@ -449,6 +453,12 @@ public class ConcurrencyException : Exception
         CurrentVersion = currentVersion;
     }
 }
+
+// A rollback asked for the only version a resource has.
+public class NoEarlierVersionException : Exception
+{
+    public NoEarlierVersionException() : base(\"There is no earlier version to roll back to\") { }
+}
 ")))
 
 ; --- JsonPatcher.cs ---
@@ -461,7 +471,23 @@ namespace "(project-name)";
 
 public static class JsonPatcher
 {
+    // A patch changes a resource and never what it is: one that takes the resourceType away or
+    // puts another in its place is refused, as a write of such a resource is.
     public static void Apply(JsonNode document, JsonArray patch)
+    {
+        var type = TypeOf(document);
+        ApplyAll(document, patch);
+        if (type == null) return;
+        var patched = TypeOf(document)
+            ?? throw new InvalidOperationException(\"Missing required field: resourceType\");
+        if (patched != type)
+            throw new InvalidOperationException($\"Resource type mismatch: expected {type}, got {patched}\");
+    }
+
+    private static string? TypeOf(JsonNode document) =>
+        document is JsonObject root && root[\"resourceType\"] is JsonValue value && value.TryGetValue(out string? type) ? type : null;
+
+    private static void ApplyAll(JsonNode document, JsonArray patch)
     {
         foreach (var op in patch)
         {
@@ -724,6 +750,16 @@ var dbType = builder.Configuration[\"DatabaseType\"] ?? \"PostgreSql\";
 var connectionString = builder.Configuration[\"ConnectionString\"]
     ?? \"" (default-connection-string) "\";
 
+// The default connection string (appsettings.json has it as well) is for PostgreSql. With another
+// database and no string of its own the server would try to start on it for two minutes, or, with
+// an empty one, start on a database that is not kept: it ends here and says what is missing.
+if (dbType is \"Sqlite\" or \"SqlServer\"
+    &""& (string.IsNullOrWhiteSpace(connectionString) || connectionString == \"" (default-connection-string) "\"))
+{
+    Console.Error.WriteLine($\"DatabaseType is {dbType}, and ConnectionString is not set: set it, the default one is for PostgreSql.\");
+    Environment.Exit(2);
+}
+
 IDatabaseProvider databaseProvider;
 switch (dbType)
 {
@@ -868,7 +904,7 @@ app.MapGet(\"/" (route-prefix) "/SearchParameter\", SearchParameterHandler.Get);
 // Bundle endpoint
 app.MapPost(\"/" (route-prefix) "\", (Delegate)BundleHandler.ProcessBundle);
 
-// Admin endpoints (no authorization — server sits behind a facade)
+// Admin endpoints (no authorization: access has to be restricted in front of the server)
 app.MapGet(\"/admin/undelete/{type}\", async (string type, HttpContext ctx) =>
 {
     var count = 0;
@@ -886,8 +922,12 @@ app.MapGet(\"/admin/undelete/{type}\", async (string type, HttpContext ctx) =>
             break;
         }
 ")
-            ""))))
-"    }
+            ($"        case \"" rn "\":
+            break;
+")))))
+"        default:
+            return FhirResult.Error(ctx, \"error\", \"not-supported\", $\"Unknown resource type {type}\", 400);
+    }
     return FhirResult.Error(ctx, \"information\", \"informational\", $\"{count} {type} resource(s) restored\", 200);
 });
 
@@ -906,6 +946,8 @@ app.MapGet(\"/admin/indexes/drop\", async (HttpContext ctx) =>
 app.MapGet(\"/admin/seed\", async (HttpContext ctx) =>
 {
     var seedDir = SeedDataLoader.ResolveSeedDir(builder.Configuration[\"SeedDataPath\"]);
+    if (!Directory.Exists(seedDir))
+        return FhirResult.Error(ctx, \"information\", \"informational\", \"No seed data loaded: there is no seed directory\", 200);
     await SeedDataLoader.LoadAsync(seedDir, app.Services);
     return FhirResult.Error(ctx, \"information\", \"informational\", \"Seed data loaded\", 200);
 });
@@ -1521,10 +1563,17 @@ public static class BundleHandler
         var pathPart = urlParts[0];
         var queryString = urlParts.Length > 1 ? urlParts[1] : null;
         var segments = pathPart.Split('/');
+        // An entry names a type or a resource: with more behind the id (Patient/p1/_history/1)
+        // it would be done to the resource itself
+        if (segments.Length > 2)
+            return MakeErrorResponse(\"400\", $\"Invalid request URL: {pathPart}\");
         var resourceType = segments[0];
         var resourceId = segments.Length > 1 ? segments[1] : null;
         var entryResource = entry[\"resource\"];
-        var ifNoneExist = request[\"ifNoneExist\"]?.GetValue<""string>();
+        // (one that is no string holds no criteria)
+        var ifNoneExist = request[\"ifNoneExist\"] is { } criteria
+            ? criteria is JsonValue criteriaValue && criteriaValue.TryGetValue<""string>(out var criteriaText) ? criteriaText : \"\"
+            : null;
         var ifMatchVersion = ParseIfMatch(request[\"ifMatch\"]?.GetValue<""string>());
 
         try
@@ -1573,12 +1622,10 @@ public static class BundleHandler
                 var repo = sp.GetRequiredService<""I" rn "Repository>();
                 if (ifNoneExist != null)
                 {
-                    var searchParams = System.Web.HttpUtility.ParseQueryString(ifNoneExist);
-                    var qc = new QueryCollection(
-                        searchParams.AllKeys.Where(k => k != null).ToDictionary(k => k!, k => new Microsoft.Extensions.Primitives.StringValues(searchParams[k])));
-                    var (existing, total) = await repo.SearchAsync(qc, 2, 0);
+                    var qc = new QueryCollection(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(ifNoneExist));
+                    var (_, ids, total) = await SearchHelper.ConditionalAsync(sp, resourceType, qc, 2, \"Conditional create\");
                     if (total == 1)
-                        return MakeResponse(\"200\", null, JsonNode.Parse(existing[0].content));
+                        return MakeResponse(\"200\", null, JsonNode.Parse((await repo.ReadAsync(ids[0]))!.content));
                     if (total > 1)
                         return MakeErrorResponse(\"412\", \"Multiple matches found for conditional create\");
                 }
@@ -1604,18 +1651,22 @@ public static class BundleHandler
                 if (resourceId != null)
                 {
                     var result = await repo.ReadAsync(resourceId);
-                    if (result == null)
+"
+            (if (history? r)
+"                    if (result == null && await repo.IsDeletedAsync(resourceId))
+                        return MakeErrorResponse(\"410\", \"Resource has been deleted\");
+"
+                "")
+"                    if (result == null)
                         return MakeErrorResponse(\"404\", $\""rn"/{resourceId} not found\");
                     return MakeResponse(\"200\", null, JsonNode.Parse(result.content));
                 }
                 else
                 {
-                    var searchParams = System.Web.HttpUtility.ParseQueryString(queryString ?? \"\");
-                    var qc = new QueryCollection(
-                        searchParams.AllKeys.Where(k => k != null).ToDictionary(k => k!, k => new Microsoft.Extensions.Primitives.StringValues(searchParams[k])));
-                    var (resources, total) = await repo.SearchAsync(qc, 10, 0);
-                    var searchEntries = resources.Select(r =>
-                        FhirResponse.SearchEntry(JsonNode.Parse(r.content)!, $\"{baseUrl}/"rn"/{r.id}\")).ToList();
+                    var qc = new QueryCollection(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(queryString));
+                    var (contents, ids, total) = await SearchHelper.FindAsync(sp, resourceType, qc, 10, 0);
+                    var searchEntries = contents.Select((content, i) =>
+                        FhirResponse.SearchEntry(content, $\"{baseUrl}/"rn"/{ids[i]}\")).ToList();
                     var searchBundle = FhirResponse.SearchBundle(searchEntries, total, $\"{baseUrl}/"rn"?{queryString}\", 10, 0);
                     return MakeResponse(\"200\", null, searchBundle);
                 }
@@ -1640,6 +1691,16 @@ public static class BundleHandler
             return MakeErrorResponse(\"400\", \"Missing resource\");
         if (resourceId == null)
             return MakeErrorResponse(\"400\", \"PUT requires resource ID in URL\");
+        if (!SearchHelper.IsId(resourceId))
+            return MakeErrorResponse(\"400\", \"Invalid resource ID format\");
+
+        // The resource is the one the address names: its type, and its id where it says one
+        if (resource is not JsonObject || resource[\"resourceType\"] is not JsonValue typeValue || !typeValue.TryGetValue<""string>(out var resType))
+            return MakeErrorResponse(\"400\", \"Missing resourceType\");
+        if (resType != resourceType)
+            return MakeErrorResponse(\"400\", $\"Resource type mismatch: expected {resourceType}, got {resType}\");
+        if (resource[\"id\"] is JsonValue idValue && idValue.TryGetValue<""string>(out var bodyId) && bodyId != resourceId)
+            return MakeErrorResponse(\"400\", $\"Resource ID in body ({bodyId}) does not match URL ID ({resourceId})\");
 
         var validationError = ValidateResourceModel(resourceType, resource);
         if (validationError != null) return validationError;
@@ -1790,7 +1851,7 @@ namespace " (project-name) ";
 public static class SearchHelper
 {
     public static async Task<(List<""JsonNode> contents, List<""string> ids, int total)> SearchAsync(
-        IServiceProvider sp, string resourceType, IQueryCollection query, int count, int offset)
+        IServiceProvider sp, string resourceType, IQueryCollection query, int count, int offset, bool strict = false)
     {
         switch (resourceType)
         {
@@ -1798,12 +1859,180 @@ public static class SearchHelper
 "            case \""rn"\":
             {
                 var repo = sp.GetRequiredService<""I"rn"Repository>();
-                var (resources, total) = await repo.SearchAsync(query, count, offset);
+                var (resources, total) = await repo.SearchAsync(query, count, offset, strict);
                 return (resources.Select(r => (JsonNode)JsonNode.Parse(r.content)!).ToList(), resources.Select(r => r.id).ToList(), total);
             }
 "       ))))
 "        }
         return (new List<""JsonNode>(), new List<""string>(), 0);
+    }
+
+    // The parameters that say how an answer is made -- how much of it, in what order, with
+    // what beside it, in what form -- and not what is searched for.
+    private static bool IsResultParameter(string key) => key is
+        \"_count\" or \"_offset\" or \"_total\" or \"_sort\" or \"_include\" or \"_revinclude\" or
+        \"_include:iterate\" or \"_revinclude:iterate\" or \"_summary\" or \"_elements\" or \"_format\" or \"_pretty\";
+
+    private static bool IsComposite(string key) => key is
+        \"code-value-quantity\" or \"code-value-concept\" or
+        \"component-code-value-quantity\" or \"component-code-value-concept\";
+
+    private static bool IsStored(string resourceType)
+    {
+        switch (resourceType)
+        {
+"       (for-active-resources (lambda (r) ($
+"            case \"" (name-of r) "\":
+")))
+"                return true;
+        }
+        return false;
+    }
+
+    // The _id of a chain that matched nothing: no value at all, which no request can write (its
+    // empty value is a text), and which the search reads as a condition nothing meets.
+    public static readonly StringValues NoMatch = new(new string?[] { null });
+
+    // The ids or references a chain matched, as the value the search takes. For a strict search
+    // they stand behind a null, which says that the server made them: they are no criterion of
+    // the request to be judged (an old id may hold a bar).
+    private static StringValues Matched(IEnumerable<""string> matched, bool strict)
+    {
+        var list = string.Join(\",\", matched);
+        return strict ? new(new string?[] { null, list }) : new(list);
+    }
+
+    // Whether a text holds a character nobody sees: a control character, a joiner, a mark of
+    // direction, a filler, a variation selector, a tag -- or one nobody tells from another: a
+    // combining mark, a no-break space.
+    public static bool HasUnseen(string text) => text.EnumerateRunes().Any(r => r.Value is
+        <""= 0x1F or (>= 0x7F and <""= 0xA0) or 0xAD or (>= 0x300 and <""= 0x36F) or 0x202F or 0x61C or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or
+        (>= 0x180B and <""= 0x180F) or (>= 0x200B and <""= 0x200F) or (>= 0x202A and <""= 0x202E) or
+        (>= 0x2060 and <""= 0x206F) or 0x3164 or (>= 0xFE00 and <""= 0xFE0F) or 0xFEFF or 0xFFA0 or
+        (>= 0xFFF9 and <""= 0xFFFB) or (>= 0xE0000 and <""= 0xE0FFF));
+
+    // Whether a number -- with or without a prefix, |system|code or an exponent behind it -- has
+    // more significant digits than a comparison keeps, or needs more than 28 places when it is
+    // written out: it would be compared as a shorter one, or as 0.
+    public static bool IsTooPrecise(string number)
+    {
+        if (number.Length > 2 && char.IsLetter(number[0]) && char.IsLetter(number[1])) number = number[2..];
+        number = number.Split('|')[0];
+        if (number.Split('e', 'E')[0].Where(char.IsAsciiDigit).SkipWhile(c => c == '0').Count() > 15) return true;
+        var form = System.Text.RegularExpressions.Regex.Match(number, \"^[+-]?([0-9]*)(?:[.]([0-9]*))?(?:[eE]([+-]?)([0-9]+))?$\");
+        if (!form.Success) return false;
+        var power = form.Groups[4].Value;
+        if (power.Length > 4) return true;
+        var x = power == \"\" ? 0 : int.Parse(power);
+        if (form.Groups[3].Value == \"-\") x = -x;
+        return Math.Max(form.Groups[1].Value.TrimStart('0').Length + x, 0) + Math.Max(form.Groups[2].Length - x, 0) > 28;
+    }
+
+    // How many matches a chain or a composite is resolved by. A search goes on with the first of
+    // more; a conditional interaction would decide on a list that was cut, and is refused.
+    private const int Resolved = 10000;
+    private static void RequireWhole(bool strict, string key, int total)
+    {
+        if (strict && total > Resolved)
+            throw new CriterionException(key, $\": more than {Resolved} resources match it\");
+    }
+
+    // What a search of a type finds, its chains, reverse chains and composites resolved as the
+    // search interaction resolves them. `strict` is for the criteria of a conditional
+    // interaction: what a search passes over is refused (ArgumentException).
+    public static async Task<(List<""JsonNode> contents, List<""string> ids, int total)> FindAsync(
+        IServiceProvider sp, string resourceType, IQueryCollection query, int count, int offset, bool strict = false)
+    {
+        var composites = query.Where(p => IsComposite(p.Key)).ToList();
+        if (strict)
+            foreach (var composite in composites)
+            {
+                var codeParam = composite.Key.StartsWith(\"component-\", StringComparison.Ordinal) ? \"component-code\" : \"code\";
+                foreach (var value in composite.Value.DefaultIfEmpty(null))
+                {
+                    // both its parts, and no criterion that the code it is searched by would replace
+                    var dollar = value == null ? -1 : value.IndexOf('$');
+                    if (value == null || dollar < 1 || dollar == value.Length - 1)
+                        throw new CriterionException(composite.Key);
+                    if (query.ContainsKey(codeParam))
+                        throw new CriterionException(codeParam);
+
+                    // each half is one value, as the filter reads it: a quantity it can compare, a
+                    // token that would be a criterion of the parameter it stands for
+                    var wanted = value[(dollar + 1)..];
+                    var isConcept = composite.Key.EndsWith(\"-concept\", StringComparison.Ordinal);
+                    if (value.Contains(',') || (!isConcept && (!CompositeSearchHelper.IsQuantity(wanted) || IsTooPrecise(wanted))))
+                        throw new CriterionException(composite.Key);
+                    var halves = new Dictionary<""string, StringValues> { [codeParam] = value[..dollar] };
+                    if (isConcept)
+                        halves[codeParam == \"code\" ? \"value-concept\" : \"component-value-concept\"] = wanted;
+                    try { await SearchAsync(sp, resourceType, new QueryCollection(halves), 0, 0, strict: true); }
+                    catch (CriterionException) { throw new CriterionException(composite.Key); }
+                }
+            }
+
+        var chained = await ResolveForwardChainsAsync(sp, resourceType, query, strict);
+        var hasIds = await ResolveReverseChainsAsync(sp, query, strict ? resourceType : null);
+        var plain = new Dictionary<""string, StringValues>();
+        foreach (var p in chained)
+            if (!IsComposite(p.Key) && !p.Key.StartsWith(\"_has:\", StringComparison.Ordinal))
+                plain[p.Key] = p.Value;
+        if (hasIds != null)
+        {
+            var left = hasIds.Length > 0 ? Matched(hasIds, strict) : NoMatch;
+            plain[\"_id\"] = strict && plain.TryGetValue(\"_id\", out var own) ? StringValues.Concat(own, left) : left;
+        }
+        if (composites.Count == 0)
+            return await SearchAsync(sp, resourceType, new QueryCollection(plain), count, offset, strict);
+
+        // The code parts are searched for, the answer is filtered here and the page taken from
+        // what is left.
+        foreach (var composite in composites)
+            foreach (var value in composite.Value)
+            {
+                if (value == null) continue;
+                var (codeParam, code) = CompositeSearchHelper.ExtractCodeComponent(composite.Key, value);
+                if (codeParam != null && code != null)
+                    plain[codeParam] = code;
+            }
+        var (contents, ids, total) = await SearchAsync(sp, resourceType, new QueryCollection(plain), Resolved, 0, strict);
+        RequireWhole(strict, composites[0].Key, total);
+        var matching = Enumerable.Range(0, contents.Count).Where(i => composites.All(c =>
+            c.Value.All(v => v != null && CompositeSearchHelper.MatchesComposite(contents[i], c.Key, v)))).ToList();
+        var page = matching.Skip(offset).Take(count).ToList();
+        return (page.Select(i => contents[i]).ToList(), page.Select(i => ids[i]).ToList(), matching.Count);
+    }
+
+    // What the criteria of a conditional interaction find: the query without its result
+    // parameters, searched strictly. Without a criterion the interaction would stand for every
+    // resource of the type, and is refused.
+    public static async Task<(List<""JsonNode> contents, List<""string> ids, int total)> ConditionalAsync(
+        IServiceProvider sp, string resourceType, IQueryCollection query, int count, string what)
+    {
+        var criteria = query.Where(p => !IsResultParameter(p.Key)).ToDictionary(p => p.Key, p => p.Value);
+        if (criteria.Count == 0)
+            throw new ArgumentException($\"{what} requires search parameters\");
+        return await FindAsync(sp, resourceType, new QueryCollection(criteria), count, 0, strict: true);
+    }
+
+    // What a conditional delete deletes. A :not whose value nothing has excludes nothing and is
+    // true of everything: a value that only looks like the stored one would delete them all.
+    public static async Task<""List<""string>> DeletedAsync(IServiceProvider sp, string resourceType, IQueryCollection query)
+    {
+        var (_, ids, _) = await ConditionalAsync(sp, resourceType, query, int.MaxValue, \"Conditional delete\");
+        foreach (var param in query.Where(p => p.Key.EndsWith(\":not\", StringComparison.Ordinal)))
+            foreach (var value in param.Value)
+            {
+                int excluded;
+                try
+                {
+                    var one = new QueryCollection(new Dictionary<""string, StringValues> { [param.Key[..^4]] = value });
+                    (_, _, excluded) = await FindAsync(sp, resourceType, one, 0, 0);
+                }
+                catch (ArgumentException) { throw new CriterionException(param.Key); }
+                if (excluded == 0) throw new CriterionException(param.Key, \": nothing has the value it excludes\");
+            }
+        return ids;
     }
 
     public static async Task<""JsonNode?> ReadAsync(IServiceProvider sp, string resourceType, string id)
@@ -1844,15 +2073,15 @@ public static class SearchHelper
     }
 
     public static async Task<""IQueryCollection> ResolveForwardChainsAsync(
-        IServiceProvider sp, string resourceType, IQueryCollection query)
+        IServiceProvider sp, string resourceType, IQueryCollection query, bool strict = false)
     {
-        var chainParams = query.Where(p => p.Key.Contains('.') && !p.Key.StartsWith(\"_\")).ToList();
+        var chainParams = query.Where(p => p.Key.Contains('.') && !p.Key.StartsWith('_')).ToList();
         if (chainParams.Count == 0) return query;
 
         var modified = new Dictionary<""string, StringValues>();
         foreach (var param in query)
         {
-            if (!param.Key.Contains('.') || param.Key.StartsWith(\"_\"))
+            if (!param.Key.Contains('.') || param.Key.StartsWith('_'))
                 modified[param.Key] = param.Value;
         }
 
@@ -1895,6 +2124,11 @@ public static class SearchHelper
                     ? new[] { explicitTargetType }
                     : GetActiveTargetTypes(resourceType, refParamName);
 
+                // read strictly, a chain leads through a reference of the type to a stored type
+                if (strict && (targetTypes.Length == 0 || !targetTypes.All(IsStored) ||
+                    (GetReferencePropertyName(resourceType, refParamName) == null && GetActiveTargetTypes(resourceType, refParamName).Length == 0)))
+                    throw new CriterionException(chainKey);
+
                 var chainRefValues = new HashSet<""string>();
                 UnknownSearchParameterException? unknown = null;
                 var searched = false;
@@ -1911,21 +2145,25 @@ public static class SearchHelper
                     {
                         if (remainingChain.Contains('.'))
                         {
-                            var resolved = await ResolveForwardChainsAsync(sp, targetType, targetQC);
+                            var resolved = await ResolveForwardChainsAsync(sp, targetType, targetQC, strict);
                             targetQC = resolved as QueryCollection ?? new QueryCollection(
                                 resolved.ToDictionary(k => k.Key, k => k.Value));
                         }
 
-                        var (contents, ids, total) = await SearchAsync(sp, targetType, targetQC, 10000, 0);
+                        var (contents, ids, total) = await SearchAsync(sp, targetType, targetQC, Resolved, 0, strict);
+                        RequireWhole(strict, chainKey, total);
                         searched = true;
+                        // (joined with commas as well: an id that holds one would name others)
                         foreach (var id in ids)
-                            chainRefValues.Add($\"{targetType}/{id}\");
+                            if (!id.Contains(',')) chainRefValues.Add($\"{targetType}/{id}\");
+                            else if (strict) throw new CriterionException(chainKey);
                     }
                     catch (UnknownSearchParameterException e) when (explicitTargetType == null)
                     {
                         // A target type without the parameter has nothing that could match.
                         unknown ??= e;
                     }
+                    catch (CriterionException e) { throw new CriterionException(chainKey, e.Why); }
                 }
                 if (!searched && unknown != null)
                     throw unknown;
@@ -1936,25 +2174,34 @@ public static class SearchHelper
                     matchedRefValues.IntersectWith(chainRefValues);
             }
 
+            // (read strictly, a criterion of the request's own on that reference holds beside them)
             if (matchedRefValues != null && matchedRefValues.Count > 0)
-                modified[baseRefParam] = new StringValues(string.Join(\",\", matchedRefValues));
+                modified[baseRefParam] = StringValues.Concat(strict ? modified.GetValueOrDefault(baseRefParam) : default,
+                    Matched(matchedRefValues, strict));
             else
-                modified[\"_id\"] = new StringValues(\"__no_match__\");
+                modified[\"_id\"] = StringValues.Concat(strict ? modified.GetValueOrDefault(\"_id\") : default, NoMatch);
         }
 
         return new QueryCollection(modified);
     }
 
+    // With `strictFor` the chains are read strictly, and only a reference that names that type
+    // counts: a search takes the id of a reference to any type.
     public static async Task<""string[]?> ResolveReverseChainsAsync(
-        IServiceProvider sp, IQueryCollection query)
+        IServiceProvider sp, IQueryCollection query, string? strictFor = null)
     {
-        var hasParams = query.Where(p => p.Key.StartsWith(\"_has:\")).ToList();
+        var strict = strictFor != null;
+        var hasParams = query.Where(p => p.Key.StartsWith(\"_has:\", StringComparison.Ordinal)).ToList();
         if (hasParams.Count == 0) return null;
 
         string[]? resultIds = null;
         foreach (var param in hasParams)
         {
             var parts = param.Key.Split(':', 4);
+            // read strictly, a chain that lacks a part, or has a chain or a composite behind it
+            if (strict && (parts.Length != 4 || parts.Any(p => p.Length == 0) || parts[3].Contains('.') ||
+                parts[3].StartsWith(\"_has:\", StringComparison.Ordinal) || IsComposite(parts[3])))
+                throw new CriterionException(param.Key);
             if (parts.Length <"" 4) continue;
 
             var targetResourceType = parts[1];
@@ -1967,15 +2214,23 @@ public static class SearchHelper
             };
             var targetQC = new QueryCollection(targetQuery);
 
-            var (contents, ids, total) = await SearchAsync(sp, targetResourceType, targetQC, 10000, 0);
+            List<""JsonNode> contents;
+            int total;
+            try { (contents, _, total) = await SearchAsync(sp, targetResourceType, targetQC, Resolved, 0, strict); }
+            catch (CriterionException) { throw new CriterionException(param.Key); }
 
             var propertyName = GetReferencePropertyName(targetResourceType, referenceParam);
+            // (null for a type the server does not store, too)
+            if (strict && propertyName == null) throw new CriterionException(param.Key);
             if (propertyName == null) continue;
+            RequireWhole(strict, param.Key, total);
 
             var referencedIds = new HashSet<""string>();
             foreach (var content in contents)
             {
-                ExtractReferenceIds(content, propertyName, referencedIds);
+                // (what cannot be handed on would be left out in silence)
+                if (!ExtractReferenceIds(content, propertyName, referencedIds, strictFor) && strict)
+                    throw new CriterionException(param.Key);
             }
 
             if (resultIds == null)
@@ -1987,7 +2242,9 @@ public static class SearchHelper
         return resultIds;
     }
 
-    private static void ExtractReferenceIds(JsonNode content, string propertyName, HashSet<""string> ids)
+    // The ids the references name, whatever their form. The ids are joined with commas: one
+    // that holds a comma would name others, and is left out (false: there was one).
+    private static bool ExtractReferenceIds(JsonNode content, string propertyName, HashSet<""string> ids, string? only = null)
     {
         var nodes = new List<""JsonNode?> { content };
         foreach (var segment in propertyName.Split('.'))
@@ -2005,12 +2262,27 @@ public static class SearchHelper
             }
             nodes = next;
         }
+        var whole = true;
         foreach (var refNode in nodes)
         {
             var refStr = refNode?[\"reference\"]?.GetValue<""string>();
-            if (refStr != null && refStr.Contains('/'))
-                ids.Add(ReferenceTarget(refStr).id);
+            if (refStr == null || !refStr.Contains('/')) continue;
+            var (type, id) = ReferenceTarget(refStr);
+            if (id == \"\" || (only != null && (type != only || !IsRelative(refStr)))) continue;
+            if (id.Contains(',')) whole = false;
+            else ids.Add(id);
         }
+        return whole;
+    }
+
+    public static bool IsId(string id) =>
+        id.Length is > 0 and <""= 64 && id.All(c => char.IsAsciiLetterOrDigit(c) || c == '-' || c == '.');
+
+    // Type/id, or a version of it, with nothing before the type: a resource of this server.
+    private static bool IsRelative(string reference)
+    {
+        var parts = reference.Split('/');
+        return parts.Length == 2 || (parts.Length == 4 && parts[2] == \"_history\");
     }
 
     // Type and id of a reference by its LAST parts, as the index has it: the
@@ -2389,6 +2661,25 @@ public static class CompositeSearchHelper
         }
     }
 
+    public static bool IsQuantity(string value) => ReadQuantity(value) != null;
+
+    // The quantity of a composite: a plain decimal -- a sign, digits, a point --, with or
+    // without a prefix it can be compared by. Anything else is none.
+    private static (string prefix, decimal number)? ReadQuantity(string value)
+    {
+        var prefix = \"eq\";
+        if (value.Length > 2 && char.IsLetter(value[0]) && char.IsLetter(value[1]))
+        {
+            prefix = value[..2];
+            value = value[2..];
+        }
+        if (prefix is not (\"eq\" or \"ne\" or \"gt\" or \"lt\" or \"ge\" or \"le\")) return null;
+        if (!value.All(c => char.IsAsciiDigit(c) || c is '.' or '+' or '-')) return null;
+        return decimal.TryParse(value,
+            System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out var number) ? (prefix, number) : null;
+    }
+
     private static bool MatchesQuantity(JsonNode? quantity, string quantityValue)
     {
         if (quantity == null) return false;
@@ -2399,17 +2690,7 @@ public static class CompositeSearchHelper
         try { value = valueNode.GetValue<""decimal>(); }
         catch { return false; }
 
-        string prefix = \"eq\";
-        string numStr = quantityValue;
-
-        if (quantityValue.Length > 2 && char.IsLetter(quantityValue[0]) && char.IsLetter(quantityValue[1]))
-        {
-            prefix = quantityValue.Substring(0, 2);
-            numStr = quantityValue.Substring(2);
-        }
-
-        if (!decimal.TryParse(numStr, System.Globalization.NumberStyles.Any,
-            System.Globalization.CultureInfo.InvariantCulture, out var target))
+        if (ReadQuantity(quantityValue) is not var (prefix, target))
             return false;
 
         return prefix switch
@@ -2569,11 +2850,8 @@ public static class MetadataHandler
                             {
                                 new JsonObject { [\"code\"] = \"read\" },
 "
-    (if has-history
-        "                                new JsonObject { [\"code\"] = \"vread\" },
-"
-        "")
-"                                new JsonObject { [\"code\"] = \"update\" },
+"                                new JsonObject { [\"code\"] = \"vread\" },
+                                new JsonObject { [\"code\"] = \"update\" },
                                 new JsonObject { [\"code\"] = \"patch\" },
                                 new JsonObject { [\"code\"] = \"delete\" },
                                 new JsonObject { [\"code\"] = \"create\" },
@@ -2588,10 +2866,14 @@ public static class MetadataHandler
                             [\"versioning\"] = \"" (if has-history "versioned" "no-version") "\",
                             [\"conditionalCreate\"] = true,
                             [\"conditionalUpdate\"] = true,
-                            [\"conditionalDelete\"] = \"single\",
+                            [\"conditionalDelete\"] = \"multiple\",
                             [\"searchParam\"] = new JsonArray
                             {
 "
+    (if (null? (filter (lambda (s) (string=? "_id" (% "name" s))) served-searches))
+        "                                new JsonObject { [\"name\"] = \"_id\", [\"type\"] = \"token\" },
+"
+        "")
     (apply $ (map (lambda (s)
         ($"                                new JsonObject { [\"name\"] = \"" (% "name" s) "\", [\"type\"] = \"" (% "type" s) "\" },
 "))
@@ -2603,7 +2885,8 @@ public static class MetadataHandler
                     [\"interaction\"] = new JsonArray
                     {
                         new JsonObject { [\"code\"] = \"transaction\" },
-                        new JsonObject { [\"code\"] = \"batch\" }
+                        new JsonObject { [\"code\"] = \"batch\" },
+                        new JsonObject { [\"code\"] = \"history-system\" }
                     }
                 }
             }
@@ -2631,9 +2914,9 @@ public static class SystemHistoryHandler
         var count = 20;
         var offset = 0;
         if (ctx.Request.Query.TryGetValue(\"_count\", out var countStr) && int.TryParse(countStr, out var c))
-            count = Math.Min(c, 1000);
+            count = Math.Clamp(c, 0, 1000);
         if (ctx.Request.Query.TryGetValue(\"_offset\", out var offsetStr) && int.TryParse(offsetStr, out var o))
-            offset = o;
+            offset = Math.Max(o, 0);
 
         var allRows = new List<""(string resourceType, string id, int versionId, DateTime lastUpdated, byte[]? content, string historyOperation)>();
 
@@ -2656,7 +2939,7 @@ public static class SystemHistoryHandler
         var total = allRows.Count;
         var paged = allRows.Skip(offset).Take(count).ToList();
 
-        var baseUrl = $\"{ctx.Request.Scheme}://{ctx.Request.Host}/fhir\";
+        var baseUrl = $\"{ctx.Request.Scheme}://{ctx.Request.Host}/" (route-prefix) "\";
         var entries = paged.Select(r =>
         {
             // A DELETE row stands for two entries: the tombstone the query synthesizes as

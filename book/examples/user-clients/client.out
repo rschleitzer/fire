@@ -1,0 +1,12 @@
+create: 201 version 1
+read: 200 family Lovelace
+update: 200 version 2
+update with the old version: 409 Version conflict
+family%3Aexact=Lovelace&birthdate=lt1900-01-01&_sort=-birthdate&_count=10
+search: 200 total 1
+delete: 204
+read of what is deleted: 410 Resource has been deleted
+status 0
+create failed: 0
+no connection to the server; nothing was sent
+status 1

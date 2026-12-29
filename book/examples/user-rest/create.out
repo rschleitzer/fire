@@ -1,0 +1,73 @@
+== create
+HTTP/1.1 201 Created
+Date: <time>
+Location: http://localhost:<port>/fire/Patient/<id>/_history/1
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 244
+
+{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter","James"]}],"gender":"male","birthDate":"1974-12-25","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== read
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 244
+
+{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter","James"]}],"gender":"male","birthDate":"1974-12-25","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== read what the client has
+HTTP/1.1 304 Not Modified
+Date: <time>
+Content-Length: 0
+
+== read a version
+HTTP/1.1 200 OK
+Date: <time>
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 244
+
+{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter","James"]}],"gender":"male","birthDate":"1974-12-25","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== a version that is not there
+HTTP/1.1 404 Not Found
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 167
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/<id>/_history/2 not found"}]}
+== an id that is not there
+HTTP/1.1 404 Not Found
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 126
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/nobody not found"}]}
+== an id of the client in a create
+{"resourceType":"Patient","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>","tag":[{"code":"kept"}]},"gender":"female"}
+== Prefer: return=minimal
+HTTP/1.1 201 Created
+Date: <time>
+Location: http://localhost:<port>/fire/Patient/<id>/_history/1
+ETag: W/"1"
+Last-Modified: <time>
+Content-Length: 0
+
+== Prefer: return=OperationOutcome
+HTTP/1.1 201 Created
+Date: <time>
+Location: http://localhost:<port>/fire/Patient/<id>/_history/1
+ETag: W/"1"
+Last-Modified: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 132
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Operation successful"}]}

@@ -1,0 +1,221 @@
+<chapter xml:id="install-building">
+  <title>Generating and Building</title>
+  <para>This chapter takes a machine that has what
+    <xref linkend="install-what-build"/> lists from the sources to a
+    built server: the tree is fetched, what is generated is generated,
+    and the program is built. All commands are given in the root of the
+    tree. Whoever builds fire to change it reads on in
+    <xref linkend="dev-building"/>, which says what each step does
+    inside.</para>
+
+  <section xml:id="install-building-sources">
+    <title>The Sources</title>
+    <para><indexterm><primary>sources</primary></indexterm><indexterm><primary>git</primary></indexterm>The
+      tree is fetched with git:</para>
+    <programlisting language="sh">git clone https://github.com/rschleitzer/fire.git
+cd fire</programlisting>
+    <para>What is in it, as far as an installation is concerned:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <thead>
+          <row>
+            <entry>Directory</entry>
+            <entry>What it is</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><filename>model/</filename></entry>
+            <entry>the model: HL7's definitions as one XML document,
+              <filename>model/fhir.xml</filename></entry>
+          </row>
+          <row>
+            <entry><filename>codegen/</filename></entry>
+            <entry>the generator, run by dazzle</entry>
+          </row>
+          <row>
+            <entry><filename>packages/fhir/</filename></entry>
+            <entry>the runtime, a package of Scaly</entry>
+          </row>
+          <row>
+            <entry><filename>documentation/</filename></entry>
+            <entry>the documentation the server serves, in
+              DocBook</entry>
+          </row>
+          <row>
+            <entry><filename>tools/</filename></entry>
+            <entry>the scripts that generate and measure</entry>
+          </row>
+          <row>
+            <entry><filename>upstream/</filename></entry>
+            <entry>the C# side; the generator reads files of its
+              <filename>upstream/codegen/</filename></entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>There is no directory <filename role="made">server/</filename>
+      yet. It is where everything of the next two sections goes, and git
+      is told to pass over all of it.</para>
+  </section>
+
+  <section xml:id="install-building-generating">
+    <title>Generating</title>
+    <para><indexterm significance="preferred"><primary><filename>tools/generate.sh</filename></primary></indexterm><indexterm significance="preferred"><primary>generating</primary></indexterm>One
+      script writes everything the server is built from that is not
+      written by hand:</para>
+    <programlisting language="sh">tools/generate.sh</programlisting>
+    <para><indexterm><primary>dazzle</primary><secondary>named by <envar>DAZZLE</envar></secondary></indexterm>It
+      runs dazzle, as the command <command>dazzle</command> of the
+      <envar role="sh">PATH</envar>. Where dazzle is not there, or
+      another one is to be taken, the variable <envar>DAZZLE</envar>
+      names the program:</para>
+    <programlisting language="sh">DAZZLE=<replaceable>path/to</replaceable>/dazzle tools/generate.sh</programlisting>
+    <para>The script says nothing when all went well and ends with
+      status 0. In the run for this book it took about nine seconds.
+      Afterwards these are there:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <thead>
+          <row>
+            <entry>File or directory</entry>
+            <entry>What it is</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><filename role="made">server/fire.scaly</filename></entry>
+            <entry>the program: a few lines that hand the model to the
+              runtime</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/fire/Model.scaly</filename></entry>
+            <entry>the model as data for the runtime, about 2 MB</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/fire/sql/</filename></entry>
+            <entry>for each of the three databases the script that makes
+              the schema and the two that make and drop the search
+              indexes: nine files</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/fire/Schema.scaly</filename></entry>
+            <entry>those nine scripts as data for the runtime, about
+              4 MB</entry>
+          </row>
+          <row>
+            <entry><filename role="made">server/wwwroot/</filename></entry>
+            <entry>the web root: 211 pages (one for each of the 146 resource
+              types, and the documentation), the scripts of the pages in
+              <filename role="made">server/wwwroot/js/</filename>, style
+              sheets in <filename role="made">server/wwwroot/css/</filename>,
+              and images</entry>
+          </row>
+          <row>
+            <entry><filename role="made">packages/fireclient/</filename></entry>
+            <entry>the search parameters of the model's resources for
+              the client package; the server does not use it
+              (<xref linkend="user-clients"/>)</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>The script writes all of this into a temporary directory and
+      puts it in the place of what was there only when it is whole. It
+      can be run again at any time: a second run over the first left
+      every file with the same bytes, nothing of an earlier run stays
+      behind, and a built server in
+      <filename role="made">server/build/</filename> is left
+      alone.</para>
+    <para><indexterm><primary>dazzle</primary><secondary>not found</secondary></indexterm>A
+      run that fails changes nothing in the tree. Where no dazzle is
+      found the script ends with status 1 and one line:</para>
+    <screen>generate: no dazzle: dazzle is not a program (it is looked for on the PATH, or DAZZLE names it)</screen>
+    <para>A message of dazzle itself is shown as dazzle wrote it, and
+      where it is an error the script names the stylesheet that has it
+      and ends with status 1.</para>
+  </section>
+
+  <section xml:id="install-building-build">
+    <title>Building</title>
+    <para><indexterm significance="preferred"><primary>building</primary></indexterm>The
+      server is built by the tool of the Scaly toolchain, into a
+      directory that is made first:</para>
+    <programlisting language="sh">mkdir -p server/build
+scaly build server/fire.scaly -o server/build/fire</programlisting>
+    <para>The tool says nothing when the program is built. It compiles
+      the generated program, the runtime, and the packages of the
+      toolchain the runtime asks for, and links them to one program,
+      <filename role="made">server/build/fire</filename>.</para>
+    <para><indexterm><primary>building</primary><secondary>the directory <filename role="made">server/build/</filename></secondary></indexterm>The
+      first line is needed: the tool does not make the directory of the
+      program it writes. Without the directory everything is compiled and the linker
+      fails; on a Mac it says:</para>
+    <screen>ld: open() failed, errno=2 (No such file or directory) for 'server/build/fire'
+clang: error: linker command failed with exit code 1 (use -v to see invocation)
+Error: Linker failed</screen>
+    <para><indexterm><primary>building</primary><secondary>from the root</secondary></indexterm>The
+      build is started in the root of the tree, because that is where
+      the tool looks for the runtime: a package a program asks for is
+      taken from the toolchain's own packages or from the directory
+      <filename>packages/</filename> of the directory the tool runs in.
+      Started elsewhere, in <filename role="made">server/</filename>
+      for one, it ends with <literal>package not found: fhir
+      0.1.0</literal>. And in a tree where nothing was generated yet it
+      has nothing to build and says <literal>Error: Could not read input
+      file</literal>.</para>
+  </section>
+
+  <section xml:id="install-building-release">
+    <title>A Build for Release</title>
+    <para><indexterm significance="preferred"><primary>release build</primary></indexterm><indexterm><primary><option>--release</option></primary></indexterm>The
+      build above is the one a developer works with. A server that is
+      to do work is built with optimisation:</para>
+    <programlisting language="sh">scaly build server/fire.scaly -o server/build/fire --release</programlisting>
+    <para>It is the same program otherwise: the same settings, the same
+      answers, the same database. The figures the README of fire gives
+      for the server are of a build for release
+      (<xref linkend="user-measuring"/>).</para>
+  </section>
+
+  <section xml:id="install-building-time">
+    <title>How Long It Takes</title>
+    <para><indexterm><primary>building</primary><secondary>how long</secondary></indexterm>On
+      the machine of this book, an Apple M1 Pro, in one run: generating
+      about nine seconds; a first build, which compiles the toolchain's
+      packages too, about twelve seconds of processor time, for release
+      as well as without. The toolchain keeps what it compiled, so a
+      build that is repeated with nothing changed takes about a
+      second.</para>
+    <para>The program built there had 7 to 8 MB, the web root 19 MB in
+      427 files.</para>
+  </section>
+
+  <section xml:id="install-building-where">
+    <title>What Lies Where, and Moving It</title>
+    <para><indexterm><primary>installing</primary></indexterm>An
+      installation is two things: the program
+      <filename role="made">server/build/fire</filename> and the
+      directory <filename role="made">server/wwwroot/</filename>. They
+      can be used where they lie, as the next chapter does. They can
+      also be copied to a directory of their own; nothing else of the
+      tree is read when the server runs. The server looks for its web
+      root as the directory <filename role="made">wwwroot</filename> of
+      the directory it is started in, unless a setting names another
+      place, so the simplest layout is the program with
+      <filename role="made">wwwroot</filename> beside it, started
+      there:</para>
+    <programlisting language="sh">mkdir <replaceable>directory</replaceable>
+cp server/build/fire <replaceable>directory</replaceable>/fire
+cp -R server/wwwroot <replaceable>directory</replaceable>/wwwroot</programlisting>
+    <para>The program is for the machine it was built on. It loads
+      SQLite's and OpenSSL's libraries when it starts; on the Mac of
+      this book it looks for them in the places they had when it was
+      linked, which are those of Homebrew's packages
+      <literal>sqlite</literal> and <literal>openssl@3</literal>. Building on the machine that runs the server avoids the
+      question of where they lie.</para>
+    <para>A server without its web root still answers the API. It
+      serves no files then: no documentation, and no pages for a
+      browser.</para>
+  </section>
+</chapter>

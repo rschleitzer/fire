@@ -211,6 +211,8 @@ POST Patient/_search general-practitioner.family=chainsmith&_include=Patient:gen
 POST Observation/_search code-value-quantity=8867-4%24gt80
 POST Patient/_search?_count=1 gender=male
 BUNDLE batch-read.json
+BUNDLE batch-chains.json
+BUNDLE batch-refused.json
 BUNDLE transaction-fails.json
 BUNDLE transaction-invalid.json
 BUNDLE transaction-mismatch.json
@@ -449,3 +451,47 @@ FILE /resourcelist.html
 FILE /js/OperationOutcome.js
 FILE /js/Observation.js
 FILE /css/project.css
+
+# What the request is at fault for is said, with 400
+GET Patient?active=yes
+GET Patient?active=true,maybe
+GET Patient?active:not=yes
+GET Patient?active:not=
+GET Patient?active=TRUE
+GET Patient?_id=p1&_revinclude=Observation:nonsense
+GET Patient?_id=p1&_revinclude=Observation:*
+GET Patient?_id=nope&_revinclude=Observation:nonsense
+GET Patient/p1/_history?_count=-1
+GET Patient/p1/_history?_count=0
+GET Patient/p1/_history?_offset=-2
+GET Patient/p1/_history?_offset=99
+GET Patient/nope/_history?_count=0
+GET Patient/_history?_count=-1
+GET Patient/_history?_offset=-1&_count=2
+GET _history?_count=-1
+GET _history?_offset=-1&_count=2
+GET Patient/$autocomplete?identifier=|&_autocomplete=family
+GET Patient/$autocomplete?identifier=|
+GET Patient/$autocomplete?family=m&_offset=-1&_count=2
+GET Patient/$autocomplete?family=m&_offset=-1
+
+# The links of a page of nothing, and of a search whose parameters came in a form
+GET Patient?_count=0
+GET Patient?_summary=count&_offset=2
+POST Patient/_search family=m&_count=1
+POST Patient/_search family=m&_count=1&_offset=1
+POST Patient/_search?_count=1&_sort=family name=a%26b+c&name=m%C3%BC
+POST Patient/_search?_count=2
+
+# % and _ (and [ and \) in a value stand for themselves
+GET Patient?family=%25
+GET Patient?family=_
+GET Patient?family:contains=_
+GET Patient?family:contains=%25
+GET Patient?family:contains=%5C
+GET Patient?family:contains=%5Ba-z%5D
+GET Patient?family:not=%25&_count=3
+GET Patient?gender:contains=_ale
+GET Patient?identifier:contains=_
+GET Patient/$autocomplete?family=_
+GET Patient/$autocomplete?family=%25&_autocomplete=_id

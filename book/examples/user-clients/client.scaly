@@ -1,0 +1,155 @@
+; A first client of the server: a Patient created, read, updated, found by
+; a search of typed criteria and deleted.
+;
+;   client PORT     the server on 127.0.0.1, its base /fire
+;
+; Built from the root of the repository, where packages/ lies:
+;   scaly build book/examples/user-clients/client.scaly -o server/build/client
+
+package scaly 0.2.0
+package json 0.2.0
+package fhirclient 0.1.0
+package fireclient 0.1.0
+
+use json.Value.JsonValue
+use fhirclient.Client.FhirClient
+use fhirclient.Search.SearchQuery
+
+; The number an argument holds.
+function number_of(text: Slice[u8]) returns int
+{
+    var v 0
+    var i: size_t 0
+    while i < text.length and text[i] >= 48 and text[i] <= 57
+    {
+        v := v * 10 + ((text[i] as int) - 48)
+        i := i + 1
+    }
+    v
+}
+
+procedure print(text: Slice[u8])
+    Console.println(String(text.data as pointer[const_char], text.length))
+
+; A line: what was asked, the status of the answer, and something of it.
+procedure say(mutable c: ref[FhirClient], what: Slice[u8], name: Slice[u8], value: Slice[u8])
+{
+    var line Array[u8]()
+    line.append(what)
+    line.append(": ")
+    put_count(&line, c.status() as i64)
+    if name.length > 0 or value.length > 0
+        line.append(" ")
+    line.append(name)
+    line.append(value)
+    print(line.as_slice())
+}
+
+; A Patient as JSON, with its id when it has one, and its given names.
+procedure patient(mutable out: ref[Array[u8]], id: Slice[u8], given: Slice[u8])
+{
+    out.clear()
+    out.append("{\"resourceType\":\"Patient\",")
+    if id.length > 0
+    {
+        out.append("\"id\":\"")
+        out.append(id)
+        out.append("\",")
+    }
+    out.append("\"name\":[{\"family\":\"Lovelace\",\"given\":[")
+    out.append(given)
+    out.append("]}],\"gender\":\"female\",\"birthDate\":\"1815-12-10\"}")
+}
+
+procedure run(mutable c: ref[FhirClient]) returns int
+{
+    ; create: the answer is the resource as stored, with its id
+    var body Array[u8]()
+    patient(&body, "", "\"Ada\"")
+    if c.create("Patient", body.as_slice()) = false
+    {
+        say(c, "create failed", "", c.diagnostics())
+        return 1
+    }
+    var id Array[u8]()
+    let created JsonValue.parse(c.body())
+    if created.ok()
+        id.append(created.value.get("id").text())
+    ; (what is of the last answer is copied before the next request)
+    var version Array[u8]()
+    version.append(c.version())
+    say(c, "create", "version ", version.as_slice())
+
+    ; read
+    if c.read("Patient", id.as_slice()) = false
+    {
+        say(c, "read failed", "", c.diagnostics())
+        return 1
+    }
+    let stored JsonValue.parse(c.body())
+    let name stored.value.get("name").item(0)
+    say(c, "read", "family ", name.get("family").text())
+
+    ; update, if the resource still has the version that was created
+    patient(&body, id.as_slice(), "\"Ada\",\"Augusta\"")
+    let who id.as_slice()
+    let was version.as_slice()
+    if c.update_version("Patient", who, was, body.as_slice()) = false
+    {
+        say(c, "update failed", "", c.diagnostics())
+        return 1
+    }
+    say(c, "update", "version ", c.version())
+
+    ; once more: the version it names is no longer the resource's
+    if c.update_version("Patient", who, was, body.as_slice())
+        return 1
+    say(c, "update with the old version", "", c.diagnostics())
+
+    ; a search of typed criteria
+    var q SearchQuery()
+    q.begin("Patient")
+    q.where(patient_family().exact("Lovelace"))
+    q.where(patient_birthdate().lt("1900-01-01"))
+    q.sort("-birthdate")
+    q.count(10)
+    print(q.query())
+    if c.search(&q) = false
+    {
+        say(c, "search failed", "", c.diagnostics())
+        return 1
+    }
+    let found JsonValue.parse(c.body())
+    if found.ok()
+        say(c, "search", "total ", found.value.get("total").number_text())
+
+    ; delete, and what a read answers then
+    if c.remove("Patient", who) = false
+    {
+        say(c, "delete failed", "", c.diagnostics())
+        return 1
+    }
+    say(c, "delete", "", "")
+    if c.read("Patient", who)
+        return 1
+    say(c, "read of what is deleted", "", c.diagnostics())
+    0
+}
+
+procedure main(argc: int, argv: pointer[pointer[const_char]]) returns int
+{
+    if argc < 2
+    {
+        Console.println("usage: client PORT")
+        return 2
+    }
+    let port String(*(argv + 1))
+    var c FhirClient()
+    c.connect("127.0.0.1", number_of(port.as_slice()), "/fire")
+    let result run(&c)
+    ; (no answer: the client says why, the server could not)
+    if result <> 0 and c.status() = 0
+        print(c.failure())
+    c.close()
+    result
+}

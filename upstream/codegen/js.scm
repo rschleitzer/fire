@@ -3,9 +3,8 @@
 
 (define (js-resource-file) (file ($ (name)".js") (let* ((resource-name (name-of (current-node)))(resource-variable (first-letter-downcase resource-name))) (let ((fhir (route-prefix))) ($
 "function buildResource(){
-    var jsonElement = document.getElementById('json')
-    var element = JSON.parse(jsonElement.childNodes[0].textContent.replace('-/->', '-->'))
-    jsonElement.parentElement.removeChild(jsonElement)
+    var element = takePageJson();
+    loadedResource = element;
     build"(id (current-node))"(element).then(("(id (current-node))"Html) => {
     let elementString =
 `        <h1>"(name)"</h1>
@@ -17,9 +16,9 @@
             <td><input type='button' value='Save' onclick='save()'/></td>
             <td><input type='button' value='New' onclick='New"resource-name"()'/></td>
             <td><input type='button' style='color: red' value='Rollback' onclick='rollback()'></input></td>
-            <td><a href='/"fhir"/"(name)"/${element.id}/_history'>History</a></td>
-            <td><a download='"(name)"/${element.id}_${element.meta.versionId}.json' href='/"fhir"/"(name)"/${element.id}/_history/${element.meta.versionId}?_format=json'>JSON</a></td>
-            <td><a download='"(name)"/${element.id}_${element.meta.versionId}.xml' href='/"fhir"/"(name)"/${element.id}/_history/${element.meta.versionId}?_format=xml'>XML</a></td>
+            <td><a href='/"fhir"/"(name)"/${pathSegment(element.id)}/_history'>History</a></td>
+            <td><a download='"(name)"/${pathSegment(element.id)}_${pathSegment(element.meta?.versionId)}.json' href='/"fhir"/"(name)"/${pathSegment(element.id)}/_history/${pathSegment(element.meta?.versionId)}?_format=json'>JSON</a></td>
+            <td><a download='"(name)"/${pathSegment(element.id)}_${pathSegment(element.meta?.versionId)}.xml' href='/"fhir"/"(name)"/${pathSegment(element.id)}/_history/${pathSegment(element.meta?.versionId)}?_format=xml'>XML</a></td>
           </tr>
         </tbody></table>
 "       ))
@@ -50,7 +49,7 @@ function buildLinks(id) {
                            (prop (if last-part (ref last-part) #f))
                            (prop-target-wildcard? (if prop (not (node-list-empty? (node-list-filter (lambda (target) (string=? "Resource" (% "resource" target))) (children (select-children "targets" prop))))) #f)))
                         (if (or path-target-match? prop-target-wildcard?) ($
-"<td><a href='/"fhir"/"(name-of resource)"?"(name-of search)"="(name)"/${id}&amp;_sort=-_lastUpdated&amp;_count=100"(bundle-elements resource)"'>"(name-of resource)"."(name-of search)"</a></td>"
+"<td><a href='/"fhir"/"(name-of resource)"?"(name-of search)"="(name)"/${pathSegment(id)}&amp;_sort=-_lastUpdated&amp;_count=100"(bundle-elements resource)"'>"(name-of resource)"."(name-of search)"</a></td>"
                         )""))
                 ))
             ))))
@@ -67,79 +66,17 @@ function buildLinks(id) {
 "
 "    (js-toggle-variant-functions (current-node))
 "function save() {
-    let the"(name)" = { resourceType: '"resource-name"'};
-    get"resource-name"Properties(the"(name)", document.getElementById('"(id (current-node))"'));
-    if (the"(name)".id)
-    {
-        fetch(`/"fhir"/"resource-name"/${the"(name)".id}`, {
-            method: 'PUT',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7'
-            },
-            body: JSON.stringify(the"(name)")
-        })
-        .then((response) => {
-            if (!response.ok) {
-                return response.text().then((data) => {
-                    try {
-                        var parser = new DOMParser();
-                        var newDocument = parser.parseFromString(data, 'text/html');
-                        var jsonEl = newDocument.getElementById('json');
-                        var oo = JSON.parse(jsonEl.childNodes[0].textContent.replace('-/->', '-->'));
-                        alert(oo.issue.map(i => i.diagnostics).join('\\n'));
-                    } catch(e) {
-                        alert('Save failed: ' + response.status + ' ' + response.statusText);
-                    }
-                });
-            }
-            window.location.assign(`/"fhir"/"resource-name"/${the"(name)".id}/_history/${parseInt(the"(name)".meta.versionId) + 1}`)
-        })
-        .catch((error) => {
-            console.error('Error:', error);
-        });
-    }
-    else
-    {
-        if (the"(name)".meta)
-            the"(name)".meta = null;
-        fetch(`/"fhir"/"resource-name"`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7'
-            },
-            body: JSON.stringify(the"(name)")
-        })
-        .then((response) => {
-            if (!response.ok) {
-                return response.text().then((data) => {
-                    try {
-                        var parser = new DOMParser();
-                        var newDocument = parser.parseFromString(data, 'text/html');
-                        var jsonEl = newDocument.getElementById('json');
-                        var oo = JSON.parse(jsonEl.childNodes[0].textContent.replace('-/->', '-->'));
-                        alert(oo.issue.map(i => i.diagnostics).join('\\n'));
-                    } catch(e) {
-                        alert('Save failed: ' + response.status + ' ' + response.statusText);
-                    }
-                });
-            }
-            return response.text().then((data) => {
-                let parser = new DOMParser();
-                let newDocument = parser.parseFromString(data, 'text/html');
-                let jsonElement = newDocument.getElementById('json')
-                let element = JSON.parse(jsonElement.childNodes[0].textContent)
-                window.location.assign(`/"fhir"/"resource-name"/${element.id}/_history/1`)
-            });
-        })
-        .catch((error) => {
-            console.error('Error:', error);
-        });
+    try {
+        let the"(name)" = { resourceType: '"resource-name"'};
+        get"resource-name"Properties(the"(name)", document.getElementById('"(id (current-node))"'));
+        saveResource('"resource-name"', the"(name)");
+    } catch (error) {
+        showFailure('Save failed', error);
     }
 }
 
 function New"resource-name"() {
+        loadedResource = null;
         let the"(name)" = document.getElementById('"(downcase-string resource-variable)"');
         if (the"(name)") {
             // Called from detail page - replace existing form
@@ -173,27 +110,14 @@ function New"resource-name"() {
 }
 
 function rollback() {
-    let the"(name)" = { resourceType: '"resource-name"'};
-    get"resource-name"Properties(the"(name)", document.getElementById('"(id (current-node))"'));
-    if (window.confirm('This "resource-name" version will be rolled back and cannot be recovered!')) {
-        fetch(`/"fhir"/"resource-name"/${the"(name)".id}/_rollback/${parseInt(the"(name)".meta.versionId)}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7'
-            }
-        })
-        .then((response) => response.text())
-        .then((data) => {
-            window.location.assign(`/"fhir"/"resource-name"/${the"(name)".id}/_history/${parseInt(the"(name)".meta.versionId) - 1}`)
-        })
-        .catch((error) => {
-            console.error('Error:', error);
-            var parser = new DOMParser();
-            var oldDocument = window.document;
-            var newDocument = parser.parseFromString(data, 'text/html');
-            oldDocument.children[0].replaceWith(newDocument.children[0]);
-        });
+    try {
+        let the"(name)" = { resourceType: '"resource-name"'};
+        get"resource-name"Properties(the"(name)", document.getElementById('"(id (current-node))"'));
+        if (window.confirm('This "resource-name" version will be rolled back and cannot be recovered!')) {
+            rollbackResource('"resource-name"', the"(name)".id, the"(name)".meta?.versionId);
+        }
+    } catch (error) {
+        showFailure('Rollback failed', error);
     }
 }
 
@@ -228,18 +152,7 @@ function build"(id element)"(element) {
 
 "
     (for (node-list-filter (lambda (property) (and (string=? "reference" (name-of property)) (string=? "Reference" (name-of element)))) (children (select-children "properties" element))) (lambda (property) ($
-"    let reference_ = '';
-    if (element.reference != undefined) {
-        let [resourceType, id] = element.reference.split('/');
-        if (resourceType == \"Binary\") {
-            reference_ = `<img src=\"${buildUri(element.reference)}\" alt=\"${element.reference}\"/>`;
-        }
-        else {
-            reference_ = getResourceName(resourceType, id).then(name => {
-                return `<a href='${buildUri(element.reference)}'>${name}</a>`;
-            });
-        }
-    }
+"    let reference_ = element.reference != undefined ? buildReferenceLink(element.reference) : '';
 "   )))
     (for (node-list-filter (lambda (property) (and (not (and (string=? "reference" (name-of property)) (string=? "Reference" (name-of element)))))) (children (select-children "properties" element))) (lambda (property) ($
 "    let "(name-of property)"_ = "
@@ -283,8 +196,13 @@ function build"(id element)"(element) {
                             )
                         )
                         (("boolean")($ (if (true? "notnull" property) "" ($ "" ))"buildBoolean(element."(name-of property)")"))
-                        (("xhtml")($ "element."(name-of property)))
-                        (("url" "uri") ($ "`<a href='${buildUri(element."(name-of property)")}'>${element."(name-of property)"}</a>`"))
+                        (("xhtml")($ "buildXhtml(element."(name-of property)")"))
+                        (("url" "uri")
+                            (if (true? "iscollection" property)
+                                ($ "buildSimpleArray(element."(name-of property)", buildString)")
+                                ($ "buildUriLink(element."(name-of property)")")
+                            )
+                        )
                         (("integer" "positiveInt" "unsignedInt" "integer64" "decimal")
                             (if (true? "iscollection" property)
                                 ($ "buildSimpleArray(element."(name-of property)", buildNumber)")
@@ -313,7 +231,12 @@ function build"(id element)"(element) {
         ))
     )))
 "
-    return Promise.all(["(for-children-of (select-children "properties" element) (lambda (property) ($ (name-of property)"_, " )))"]).then(values => {
+    return Promise.all(["(for-children-of (select-children "properties" element) (lambda (property) ($ (name-of property)"_, " )))(if (simplified? (current-node)) "" ($
+"
+        element.extension != undefined ? buildArray(element.extension, buildextension) : '', "
+            (if backbone?
+"
+        element.modifierExtension != undefined ? buildArray(element.modifierExtension, buildextension) : ''" "")))"]).then(values => {
     let "(id element)" =
 `<table class='grid'><tbody id="(id element)">"
     (for-children-of (select-children "properties" element) (lambda (property)
@@ -383,7 +306,7 @@ function build"(id element)"(element) {
 "            <option value='-'>-</option>
 "                                       ))
                                         (for (children (select-children "codes" (ref variant))) (lambda (code) (let ((value (case (% "value" code) (("<") "&lt;")(("<=") "&lt;=") (else (% "value" code)))))($
-"            <option value='"value"'${element."(name-of property)" == '"value"' ? ' selected' : ''}>"value"</option>
+"            <option value='"value"'${element."(name-of property)" == '"(% "value" code)"' ? ' selected' : ''}>"value"</option>
 "                                       ))))
 "          </select>
         </td>
@@ -403,7 +326,10 @@ function build"(id element)"(element) {
 "        <td></td>
         <td>${values["(number->string (- (child-number property) 1))"]}</td>
 "                       ))
-                        (("url" "uri") ($
+                        (("url" "uri") (if (true? "iscollection" property) ($
+"        <td><input type='button' onclick='addStringArrayItem(event)' value='+'/></td>
+        <td>${values["(number->string (- (child-number property) 1))"]}</td>
+"                       ) ($
 "        <td>
           <select onchange='toggleUriString(event)'>
             <option value='-'${element."(name-of property)" == undefined ? ' selected' : ''}>-</option>
@@ -412,7 +338,7 @@ function build"(id element)"(element) {
           </select>
         </td>
         <td>${values["(number->string (- (child-number property) 1))"]}</td>
-"                       ))
+"                       )))
                         (("integer" "positiveInt" "unsignedInt" "decimal")
                             (if (true? "iscollection" property)
                                 ($
@@ -436,7 +362,7 @@ function build"(id element)"(element) {
 "        <td>
           <select onchange='toggleReferenceString(event)'>
             <option value='-'>-</option>
-            <option value='link' selected='true'>link</option>
+            <option value='link'${element.reference != undefined ? ' selected' : ''}>link</option>
             <option value='edit'>edit</option>
           </select>
         </td>
@@ -460,13 +386,13 @@ function build"(id element)"(element) {
 "      <tr>
         <td>extension</td>
         <td><input type='button' onclick='addExtensionArrayItem(event)' value='+'/></td>
-        <td>${element.extension != undefined ? buildSimpleArray(element.extension, buildextension) : ''}</td>
+        <td>${values["(number->string (node-list-count (children (select-children "properties" element))))"]}</td>
       </tr>
 "       (if backbone? ($
 "      <tr>
         <td>modifierExtension</td>
         <td><input type='button' onclick='addExtensionArrayItem(event)' value='+'/></td>
-        <td>${element.modifierExtension != undefined ? buildSimpleArray(element.modifierExtension, buildextension) : ''}</td>
+        <td>${values["(number->string (+ 1 (node-list-count (children (select-children "properties" element)))))"]}</td>
       </tr>
 "       )"")
     ))
@@ -642,12 +568,12 @@ function get"element-name"Properties("element-variable"_, "element-variable"Elem
                         (("xhtml") ($
 "                "element-variable"."(name-of property)" = getXhtml(row);
 "                       ))
-                        (("uri" "url") ($
+                        (("uri" "url") (if (true? "iscollection" property) (get-string-property element element-variable property) ($
 "                if (tableDetail.children[0].value == 'link')
                     "element-variable"."(name-of property)" = getUriLink(row);
                 else if (tableDetail.children[0].value == 'edit')
                     "element-variable"."(name-of property)" = getString(row);
-"                       ))
+"                       )))
                         (else
                             (get-string-property element element-variable property)
                         )
@@ -686,7 +612,7 @@ function get"element-name"Properties("element-variable"_, "element-variable"Elem
 )
 
 (define primitive-extension-types
-    (list "Base64Binary" "Boolean" "Canonical" "Code" "Date" "DateTime" "Decimal" "Id" "Instant" "Integer" "Markdown" "Oid" "PositiveInt" "String" "Time" "UnsignedInt" "Uri" "Url" "Uuid")
+    (list "Base64Binary" "Boolean" "Canonical" "Code" "Date" "DateTime" "Decimal" "Id" "Instant" "Integer" "Integer64" "Markdown" "Oid" "PositiveInt" "String" "Time" "UnsignedInt" "Uri" "Url" "Uuid")
 )
 
 (define complex-extension-types
@@ -694,26 +620,61 @@ function get"element-name"Properties("element-variable"_, "element-variable"Elem
           "RatioRange" "Reference" "SampledData" "Signature" "Timing" "ContactDetail" "Contributor" "DataRequirement" "Expression" "ParameterDefinition" "RelatedArtifact" "TriggerDefinition" "UsageContext" "Dosage")
 )
 
+; the types above, and of three younger ones those the model has
+(define (extension-types)
+    (append complex-extension-types
+        (apply append (map
+            (lambda (type)
+                (if (node-list-empty? (node-list-filter (lambda (element) (string=? type (name-of element))) (children (select-children "elements" (parent (current-node))))))
+                    '()
+                    (list type)))
+            (list "Availability" "ExtendedContactDetail" "Meta")))))
+
 (define (js-elements-file) (file "Elements.js" (let ((fhir (route-prefix))) ($
     (for (node-list-filter (lambda (element) (case (name-of element) (("Element" "ElementDefinition") #f) (else #t))) (children (select-children "elements" (parent (current-node))))) (lambda (element) (js-element-code element #f)))
     (if (not (true? "simplified" (parent (current-node)))) ($
 "function extensionTemplate() {
-    const element = {};
-    return `
-${buildextension(element)
-}`;
+    return buildextension({});
 }
 
 function buildextension(element) {
     if (element == undefined)
-        return '';
+        return Promise.resolve('');
 
+    let value = '';
+"       (apply $ (map
+            (lambda (type) ($
+"    if (element.value"type" != undefined)
+        value = "
+                (case type
+                    (("Boolean") "buildBoolean")
+                    (("Integer" "PositiveInt" "UnsignedInt" "Decimal") "buildNumber")
+                    (else "buildString")
+                )
+                "(element.value"type");
+"           ))
+            primitive-extension-types
+        ))
+        (apply $ (map
+            (lambda (type) ($
+"    if (element.value"type" != undefined)
+        value = build"(downcase-string type)"(element.value"type");
+"           ))
+            (extension-types)
+        ))
+"
+    return Promise.all([value, element.extension != undefined ? buildArray(element.extension, buildextension) : '']).then(values => {
     let extension =
 `    <table class='grid'><tbody>
       <tr>
+        <td>id</td>
+        <td><input type='button' onclick='toggleString(event)' value='${element.id != undefined ? '-' : '+'}'></input></td>
+        <td>${element.id != undefined ? buildString(element.id) : ''}</td>
+      </tr>
+      <tr>
         <td>url</td>
         <td></td>
-        <td><input style='width:100%;' value='${element.url != undefined ? element.url : ''}'/></td>
+        <td><input style='width:100%;' value='${escapeHtml(element.url)}'/></td>
       </tr>
       <tr>
         <td>value</td>
@@ -730,36 +691,21 @@ function buildextension(element) {
             (lambda (type) ($
 "            <option value='"type"'${element.value"type" != undefined ? ' selected' : ''}>"type"</option>
 "           ))
-            complex-extension-types
+            (extension-types)
         ))
 "          </select>
         </td>
-        <td>
-"       (apply $ (map
-            (lambda (type)
-                (case type
-                    (("Boolean") ($ "
-    ${element.value"type" != undefined ? buildBoolean(element.value"type") : ''}"))
-                    (("Integer" "PositiveInt" "UnsignedInt") ($ "
-    ${element.value"type" != undefined ? buildNumber(element.value"type") : ''}"))
-                    (else ($ "
-    ${element.value"type" != undefined ? buildString(element.value"type") : ''}"))
-                )
-            )
-            primitive-extension-types
-        ))
-        (apply $ (map
-            (lambda (type) ($
-                ($ "
-    ${element.value"type" != undefined ? build"(downcase-string type)"(element.value"type") : ''}")
-            ))
-            complex-extension-types
-        ))
-"        </td>
+        <td>${values[0]}</td>
+      </tr>
+      <tr>
+        <td>extension</td>
+        <td><input type='button' onclick='addExtensionArrayItem(event)' value='+'/></td>
+        <td>${values[1]}</td>
       </tr>
     </tbody></table>
 `;
     return extension;
+    });
 }
 
 function toggleExtension(event) {
@@ -779,6 +725,7 @@ function toggleExtension(event) {
         case 'Id':
         case 'Instant':
         case 'Integer':
+        case 'Integer64':
         case 'Markdown':
         case 'Oid':
         case 'PositiveInt':
@@ -807,17 +754,17 @@ function toggleExtension(event) {
 "        case '"type"': {
             let table = document.createElement('table');
             tableDetail.appendChild(table);
-            table.insertAdjacentHTML('afterbegin', `<""tbody>${"(first-letter-downcase type)"Template()}<""/tbody>`);
+            "(downcase-string type)"Template().then(html => { table.insertAdjacentHTML('afterbegin', html); });
             break;
         }
 "           ))
-            complex-extension-types
+            (extension-types)
         ))
 "   }
 }
 
 function addExtensionArrayItem(event) {
-    addObjectArrayItem(event, extensionTemplate());
+    extensionTemplate().then(contents => { addObjectArrayItem(event, contents); });
 }
 
 function getExtension(instance, propertyName, row) {
@@ -851,6 +798,10 @@ function getExtensionProperties(extension, extensionElement) {
         let tableDetail = row.children[1];
         let propertyName = row.children[0].textContent.trim();
         switch (propertyName) {
+            case 'id':
+                if (tableDetail.children[0].value == '-')
+                    extension.id = getString(row);
+                break;
             case 'url':
                 extension.url = getString(row);
                 break;
@@ -883,7 +834,7 @@ function getExtensionProperties(extension, extensionElement) {
                                     get"type"(extension, 'value"type"', row);
                                     break;
 "           ))
-            complex-extension-types
+            (extension-types)
         ))
 "                           }
                             break;
@@ -891,11 +842,138 @@ function getExtensionProperties(extension, extensionElement) {
                     }
                 }
                 break;
+            case 'extension':
+                getExtensionArray(extension, propertyName, row);
+                break;
         }
     }
 }
 "   )"")
 "
+// What the page was opened with: Save says which version it changes and
+// keeps what the form has no field for.
+var loadedResource = null;
+
+// A value as the text of an element or of a quoted attribute.
+function escapeHtml(value) {
+    if (value == undefined)
+        return '';
+    return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('\"', '&quot;')
+        .replaceAll('\\'', '&#39;')
+        .replaceAll('\\r', '&#13;');
+}
+
+// A value as one segment of a path or one value of a query, in an attribute.
+// (Half of a surrogate pair is no text encodeURIComponent takes.)
+function pathSegment(value) {
+    return escapeHtml(encodeURIComponent(String(value ?? '').toWellFormed()));
+}
+
+// Is it an address of this server below the FHIR base? What is not may do
+// something when it is asked for: the server has administrative routes.
+function belowBase(path) {
+    return path === '/"fhir"' || path.startsWith('/"fhir"/');
+}
+
+// The address of a link a Bundle holds: a page of this server.
+function pageUri(uri) {
+    if (!URL.canParse(uri, window.location.href))
+        return '#';
+    let url = new URL(uri, window.location.href);
+    return /^https?:$/.test(url.protocol) && belowBase(url.pathname) ? url.pathname + url.search : '#';
+}
+
+// The resource the server laid into the page.
+function takePageJson() {
+    let jsonElement = document.getElementById('json');
+    if (jsonElement == null)
+        return null;
+    let resource = JSON.parse(jsonElement.childNodes[0].textContent);
+    jsonElement.parentElement.removeChild(jsonElement);
+    return resource;
+}
+
+// What the server says about a request it refused.
+function readFailure(response) {
+    return response.text().then(text => {
+        try {
+            return JSON.parse(text).issue.map(i => i.diagnostics ?? i.details?.text ?? i.code).join('\\n');
+        } catch (e) {
+            return response.status + ' ' + response.statusText;
+        }
+    });
+}
+
+// What the server refused, as text at the head of the page.
+function showFailure(title, text) {
+    let message = document.getElementById('failure');
+    if (message == null) {
+        message = document.createElement('p');
+        message.setAttribute('id', 'failure');
+        message.setAttribute('style', 'color:red;white-space:pre-wrap;');
+        document.body.prepend(message);
+    }
+    message.textContent = title + ': ' + text;
+}
+
+function openVersion(resourceType, resource) {
+    window.location.assign(`/"fhir"/${resourceType}/${encodeURIComponent(resource.id)}/_history/${encodeURIComponent(resource.meta.versionId)}`);
+}
+
+// An update names the version it was made from, so that what somebody else
+// wrote in the meantime is not lost unseen.
+function saveResource(resourceType, resource, overwrite) {
+    let loaded = loadedResource != null && loadedResource.id === resource.id ? loadedResource : null;
+    if (loadedResource?.contained != undefined && resource.contained == undefined)
+        resource.contained = loadedResource.contained;
+    let headers = { 'Content-Type': 'application/json', 'Accept': 'application/fhir+json' };
+    if (resource.id) {
+        if (loaded?.meta?.versionId != undefined && !overwrite)
+            headers['If-Match'] = `W/\"${loaded.meta.versionId}\"`;
+    }
+    else
+        delete resource.meta;
+    return fetch(resource.id ? `/"fhir"/${resourceType}/${encodeURIComponent(resource.id)}` : `/"fhir"/${resourceType}`, {
+        method: resource.id ? 'PUT' : 'POST',
+        headers: headers,
+        body: JSON.stringify(resource)
+    })
+    .then((response) => {
+        if (response.ok)
+            return response.json().then(saved => { openVersion(resourceType, saved); });
+        return readFailure(response).then(text => {
+            if (headers['If-Match'] != undefined && (response.status == 409 || response.status == 412)
+                && window.confirm('This is not the latest version of the resource (' + text + '). Save it over the latest one?'))
+                return saveResource(resourceType, resource, true);
+            showFailure('Save failed', text);
+        });
+    })
+    .catch((error) => {
+        console.error('Error:', error);
+        showFailure('Save failed', error);
+    });
+}
+
+function rollbackResource(resourceType, id, versionId) {
+    return fetch(`/"fhir"/${resourceType}/${encodeURIComponent(id)}/_rollback/${encodeURIComponent(versionId)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/fhir+json' }
+    })
+    .then((response) => {
+        if (response.ok)
+            return response.json().then(resource => { openVersion(resourceType, resource); });
+        return readFailure(response).then(text => { showFailure('Rollback failed', text); });
+    })
+    .catch((error) => {
+        console.error('Error:', error);
+        showFailure('Rollback failed', error);
+    });
+}
+
 function buildBoolean(b) {
     return `<input type='checkbox'${b ? ' checked' : ''}/>`;
 }
@@ -940,11 +1018,53 @@ function buildSimpleArray(a, fn) {
 }
 
 function buildString(s) {
-    return `<input style='width:100%;' value = '${s.replaceAll('\\'', '&quot;')}'></input>`;
+    // (an input field holds one line)
+    if (/[\\r\\n]/.test(s))
+        return `<textarea style='width:100%;'>\\n${escapeHtml(s)}</textarea>`;
+    return `<input style='width:100%;' value = '${escapeHtml(s)}'></input>`;
 }
 
 function buildNumber(s) {
-    return `<input style='width:100%;' value = '${s}'></input>`;
+    return `<input style='width:100%;' value = '${escapeHtml(s)}'></input>`;
+}
+
+function buildUriLink(uri) {
+    return `<a href='${escapeHtml(buildUri(uri))}'>${escapeHtml(uri)}</a>`;
+}
+
+// A reference by the name of what it refers to. The link keeps the
+// reference as the resource has it, for Save.
+function buildReferenceLink(reference) {
+    let [resourceType, id] = String(reference).split('/');
+    if (resourceType == 'Binary')
+        return Promise.resolve(`<img src='${escapeHtml(buildUri(reference))}' alt='${escapeHtml(reference)}' data-reference='${escapeHtml(reference)}'/>`);
+    return getResourceName(resourceType, id).catch(() => '').then(name => {
+        // (without a name it is the type and the id: less than the reference may say)
+        if (!name || name === `${resourceType}/${id}`)
+            name = reference;
+        return `<a href='${escapeHtml(buildUri(reference))}' data-reference='${escapeHtml(reference)}'>${escapeHtml(name)}</a>`;
+    });
+}
+
+// The narrative is markup by its nature: it is shown in a frame that runs
+// no script and sends no form, and Save takes it from there as it came.
+// (allow-same-origin is for fitFrame, which reads the height.)
+function buildXhtml(xhtml) {
+    return `<iframe sandbox='allow-same-origin' style='width:100%;border:0;' onload='fitFrame(event)' srcdoc='${escapeHtml(narrativePolicy() + xhtml)}'></iframe>`;
+}
+
+// What stands before a narrative in its frame: it loads nothing but the
+// pictures it holds itself and those the server has as a Binary, so that
+// looking at it asks no other address.
+function narrativePolicy() {
+    let pictures = new URL('/"fhir"/Binary/', window.location.href).href;
+    return `<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data: ${pictures}\">`;
+}
+
+function fitFrame(event) {
+    let page = event.target.contentDocument?.documentElement;
+    if (page)
+        event.target.style.height = page.scrollHeight + 'px';
 }
 
 function toggleString(event) {
@@ -986,8 +1106,7 @@ function toggleReferenceString(event) {
             break;
         case 'edit':
             if (tableDetailChild) {
-                let hrefParts = tableDetailChild.href ? tableDetailChild.href.split('/') : tableDetailChild.src.split('/');
-                let text = hrefParts.slice(-2).join('/');
+                let text = tableDetailChild.getAttribute('data-reference');
                 tableDetail.removeChild(tableDetailChild);
                 let input = document.createElement('input');
                 input.value = text;
@@ -1010,13 +1129,15 @@ function toggleReferenceString(event) {
                     let img = document.createElement('img');                    
                     img.src = buildUri(reference);
                     img.alt = reference;
+                    img.setAttribute('data-reference', reference);
                     tableDetail.appendChild(img);
                 }
                 else {
                     let a = document.createElement('a');
-                    getResourceName(resourceType, id).then(name => {
+                    a.setAttribute('data-reference', reference);
+                    getResourceName(resourceType, id).catch(() => '').then(name => {
                         a.href = buildUri(reference);
-                        a.text = name;
+                        a.text = name || reference;
                         tableDetail.appendChild(a);
                     });
                 }
@@ -1063,11 +1184,14 @@ function toggleUriString(event) {
     }
 }
 
+// The address of a reference: one of another server as it is; one of this
+// server, written out or relative, only below the FHIR base.
 function buildUri(reference) {
-    if (reference.startsWith('http'))
-        return reference;
-    else
-        return '/"fhir"/' + reference;
+    let uri = /^https?:/i.test(reference) ? reference : '/"fhir"/' + reference;
+    if (!URL.canParse(uri, window.location.href))
+        return '#';
+    let url = new URL(uri, window.location.href);
+    return url.origin != new URL(window.location.href).origin || belowBase(url.pathname) ? uri : '#';
 }
 
 function toggleObject(event, contents) {
@@ -1164,17 +1288,7 @@ function getReferenceLink(row) {
     let tableDetail = row.children[2];
     if (tableDetail.children.length == 0)
         return tableDetail.textContent;
-    let tableDetailChild = tableDetail.children[0];
-    if (tableDetailChild.tagName === 'A') {
-        let hrefParts = tableDetailChild.href.split('/');
-        let text = hrefParts.slice(-2).join('/');
-        return text;
-    } else if (tableDetailChild.tagName === 'IMG') {
-        let srcParts = tableDetailChild.src.split('/');
-        let text = srcParts.slice(-2).join('/');
-        return text;
-    }
-    return tableDetailChild.textContent || '';
+    return tableDetail.children[0].getAttribute('data-reference');
 }
 
 function getUriLink(row)
@@ -1189,7 +1303,12 @@ function getXhtml(row) {
     let tableDetail = row.children[2];
     if (tableDetail.children.length == 0)
         return tableDetail.textContent;
-    return tableDetail.innerHTML;
+    let field = tableDetail.children[0];
+    if (field.tagName == 'IFRAME')
+        return field.getAttribute('srcdoc').slice(narrativePolicy().length);
+    // typed into the form: markup as it is, any other text as the text of a div
+    let typed = field.value.trim();
+    return typed == '' || typed.startsWith('<') ? typed : `<div xmlns=\"http://www.w3.org/1999/xhtml\">${escapeHtml(typed)}</div>`;
 }
 
 function getBoolean(row) {
@@ -1250,6 +1369,7 @@ function getDecimal(row) {
 function getResourceName(resourceType, id) {
     if (!id)
         return Promise.resolve('');
+    id = id.toWellFormed();
 
     switch (resourceType) {
 "
@@ -1279,7 +1399,7 @@ function getResourceName(resourceType, id) {
             (apply $ (map (lambda (r)
                 (let ((rn (name-of r)))
                     ($"        case '" rn "':
-            return fetch(`/" (route-prefix) "/" rn "/$autocomplete?_id=${id}&_autocomplete=name`)
+            return fetch(`/" (route-prefix) "/" rn "/$autocomplete?_id=${encodeURIComponent(id)}&_autocomplete=name`)
                 .then(r => r.json())
                 .then(a => a.length > 0 ? a[0] : `" rn "/${id}`);
 ")))
@@ -1287,7 +1407,7 @@ function getResourceName(resourceType, id) {
             (apply $ (map (lambda (r)
                 (let ((rn (name-of r)))
                     ($"        case '" rn "':
-            return fetch(`/" (route-prefix) "/" rn "/$autocomplete?_id=${id}&_autocomplete=title`)
+            return fetch(`/" (route-prefix) "/" rn "/$autocomplete?_id=${encodeURIComponent(id)}&_autocomplete=title`)
                 .then(r => r.json())
                 .then(a => a.length > 0 ? a[0] : `" rn "/${id}`);
 ")))
@@ -1297,8 +1417,7 @@ function getResourceName(resourceType, id) {
 }
 "
 ; alle Codesets des Dokuments, nicht nur die globalen: Codesets, die innerhalb einer
-; Resource deklariert sind, werden auch von anderen Resourcen referenziert (z.B.
-; TherapeuticConcept.interventionThresholds.status auf TherapyProgressStatus)
+; Resource deklariert sind, werden auch von anderen Resourcen referenziert
 (for (select-descendants "codeset" (tree-root (current-node))) (lambda (codeset) ($
 "
 function "(first-letter-downcase (name-of codeset))"Template() {
@@ -1316,7 +1435,7 @@ function build"(first-letter-downcase (name-of codeset))"(code) {
     var select = 
 `              <select>
 "                                         (for (children (select-children "codes" codeset)) (lambda (code) (let ((value (case (% "value" code) (("<") "&lt;")(("<=") "&lt;=") (else (% "value" code)))))($
-"            <option value='"value"'${code == '"value"' ? ' selected' : ''}>"value"</option>
+"            <option value='"value"'${code == '"(% "value" code)"' ? ' selected' : ''}>"value"</option>
 "                                             ))))
 "          </select>
 `;
@@ -1350,7 +1469,7 @@ function build"(first-letter-downcase (name-of codeset))"(code) {
                         (("element") ($
 "            let table = document.createElement('table');
             tableDetail.appendChild(table);
-            "(% "ref" variant)"Template().then(html => { table.insertAdjacentHTML('afterbegin', `<""tbody>${html}<""/tbody>`); });
+            "(% "ref" variant)"Template().then(html => { table.insertAdjacentHTML('afterbegin', html); });
 "                       ))
                         (("boolean") ($
 "            let input = document.createElement('input');

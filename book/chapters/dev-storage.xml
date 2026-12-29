@@ -1,0 +1,1593 @@
+<chapter xml:id="dev-storage">
+  <title>Resources in Three Databases</title>
+  <para><indexterm significance="preferred"><primary>storage (resources in a database)</primary></indexterm><indexterm><primary>database</primary></indexterm>The Scaly server keeps its resources in PostgreSQL, in SQLite or
+    in SQL Server, and in each of them in the tables the C# server keeps
+    them in, with the contents the C# server writes: either server can go
+    on with a database the other one wrote. The runtime therefore has no
+    schema of its own and no way of its own to store a version. It has
+    upstream's schema, as upstream's generator writes it, and upstream's
+    steps of a write, written once for the three databases. What a user
+    sees of the tables is said in <xref linkend="user-databases"/>, how a
+    database is named and provided in
+    <xref linkend="install-databases"/>. This chapter is about the code
+    in <filename>packages/fhir/0.1.0/fhir/</filename> that stands between
+    a handler and a database.</para>
+
+  <section xml:id="dev-storage-pieces">
+    <title>The Pieces, and the Way of a Call</title>
+    <para>A handler that wants a resource stored calls a procedure of
+      <filename>packages/fhir/0.1.0/fhir/Repository.scaly</filename>:
+      <function>resource_create</function>,
+      <function>resource_update</function>,
+      <function>resource_delete</function>,
+      <function>resource_select</function>,
+      <function>resource_history</function>,
+      <function>resource_search</function> and a few more. Each of them
+      asks <function>database_in_use</function> whether there is a
+      database at all and hands the call on to a procedure whose name
+      begins with <literal>sql_</literal>
+      (<function>sql_create</function>, <function>sql_update</function>
+      ...) in
+      <filename>packages/fhir/0.1.0/fhir/sql/ResourceRepository.scaly</filename>.
+      That procedure makes the text of its statements, takes a connection
+      (<function>connection</function>), and speaks to it through the one
+      type every database is reached by, <classname>DbConn</classname> of
+      <filename>packages/fhir/0.1.0/fhir/Db.scaly</filename>.
+      <classname>DbConn</classname> hands each call to the connection of
+      the package that knows the database.</para>
+    <informaltable>
+      <tgroup cols="2">
+        <thead>
+          <row>
+            <entry>File</entry>
+            <entry>What it holds</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><filename>packages/fhir/0.1.0/fhir/Database.scaly</filename><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Database.scaly</filename></primary></indexterm></entry>
+            <entry>the provider, one case a database (<classname>DatabaseProvider</classname>, <function>make_provider</function>, <function>initialize</function>); which database is in use (<function>database_in_use</function>); the scripts of the model for it (<function>database_script_named</function>)</entry>
+          </row>
+          <row>
+            <entry><filename>packages/fhir/0.1.0/fhir/postgresql/DatabaseProvider.scaly</filename>, <filename>packages/fhir/0.1.0/fhir/sqlite/DatabaseProvider.scaly</filename>, <filename>packages/fhir/0.1.0/fhir/sqlserver/DatabaseProvider.scaly</filename></entry>
+            <entry>a connection string read, and the work at the server's start for that database</entry>
+          </row>
+          <row>
+            <entry><filename>packages/fhir/0.1.0/fhir/Db.scaly</filename><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Db.scaly</filename></primary></indexterm></entry>
+            <entry><classname>DbConn</classname>; the SQL of the runtime rendered for SQLite and for SQL Server; the connection of an operation (<function>connection</function>, <function>release_connection</function>); the schema made and its version looked at (<function>prepare_schema</function>)</entry>
+          </row>
+          <row>
+            <entry><filename>packages/fhir/0.1.0/fhir/Repository.scaly</filename><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Repository.scaly</filename></primary></indexterm></entry>
+            <entry>what the handlers call; a transaction over several operations (<function>transaction_begin</function>, <function>transaction_end</function>)</entry>
+          </row>
+          <row>
+            <entry><filename>packages/fhir/0.1.0/fhir/sql/ResourceRepository.scaly</filename><indexterm><primary><filename>packages/fhir/0.1.0/fhir/sql/ResourceRepository.scaly</filename></primary></indexterm></entry>
+            <entry>the operations themselves: create, update, delete, read, history, the search's two statements, and what the maintenance routes need</entry>
+          </row>
+          <row>
+            <entry><filename>packages/fhir/0.1.0/fhir/Upgrade.scaly</filename><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Upgrade.scaly</filename></primary></indexterm></entry>
+            <entry>the upgrade steps of the model, run at the start on a database that is behind</entry>
+          </row>
+          <row>
+            <entry><filename>packages/fhir/0.1.0/fhir/Tables.scaly</filename><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Tables.scaly</filename></primary></indexterm></entry>
+            <entry>the model at run time (<function>model_install</function>, <function>model_value</function>): the scripts, the version and the upgrade steps are records of it</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>The cut is upstream's: a provider for each database behind one
+      neutral side. But the runtime knows no resource type, and so it has
+      one set of operations. They take the type as an argument, ask the
+      model what columns and search tables the type has
+      (<function>inline_columns</function>,
+      <function>model_searches</function>), and send SQL whose letters
+      differ by the dialect of the connection.</para>
+    <para>The search tables are filled and asked by
+      <filename>packages/fhir/0.1.0/fhir/Search.scaly</filename> and
+      <filename>packages/fhir/0.1.0/fhir/sql/SearchQueryBuilder.scaly</filename>,
+      the subject of <xref linkend="dev-search"/>. This chapter says only
+      where a write hands its search rows over and how they are
+      sent.</para>
+  </section>
+
+  <section xml:id="dev-storage-packages">
+    <title>The Packages That Reach a Database</title>
+    <para><indexterm><primary><literal>pg</literal> (package of the toolchain)</primary></indexterm><indexterm><primary><literal>sqlite</literal> (package of the toolchain)</primary></indexterm><indexterm><primary><literal>tds</literal> (package of the toolchain)</primary></indexterm>The head of
+      <filename>packages/fhir/0.1.0/fhir.scaly</filename> names three
+      packages of the Scaly toolchain for the databases:</para>
+    <programlisting language="scaly">package pg 0.2.0
+package sqlite 0.1.0
+package tds 0.1.0</programlisting>
+    <para>Their sources come with the toolchain, and what follows is what
+      those sources say of themselves.</para>
+    <variablelist>
+      <varlistentry>
+        <term><literal>pg</literal></term>
+        <listitem>
+          <para>A client of PostgreSQL written in Scaly, over the
+            frontend and backend protocol of version 3: statements
+            prepared and run through the extended query protocol,
+            SCRAM-SHA-256 for the password. Its connection is
+            <classname>PgConn</classname>. Connections are pooled for
+            each scheduler thread (<function>acquire</function>,
+            <function>release</function>): a thread opens a bounded
+            number of them, and a task that finds none idle waits until
+            one is given back. A query parks its task on the socket, and
+            the thread serves other requests meanwhile. The package does
+            not encrypt the connection
+            (<xref linkend="dev-storage-sessions"/>).</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>sqlite</literal></term>
+        <listitem>
+          <para>SQLite's own library, bound directly
+            (<literal>extern sqlite3</literal> in the package's head): no
+            driver is written here, the program is linked with the
+            library. Its connection is <classname>SqliteConn</classname>.
+            There is one connection for each thread
+            (<function>thread_connection</function>), opened at the
+            thread's first use. A call into the library runs to its end
+            on the calling thread.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><literal>tds</literal></term>
+        <listitem>
+          <para>A client of SQL Server written in Scaly, over the Tabular
+            Data Stream: a login with a user and a password, scripts, and
+            statements with parameters through
+            <literal>sp_executesql</literal>. Its connection is
+            <classname>TdsConn</classname>, pooled for each thread
+            without a bound (<function>tds_acquire</function>,
+            <function>tds_release</function>). The session can run
+            inside TLS, which the package takes from the toolchain's
+            <literal>tls</literal> package, a binding of OpenSSL.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>The three connections have the same operations under the same
+      names on purpose. That is what lets
+      <classname>DbConn</classname> be a thin thing.</para>
+  </section>
+
+  <section xml:id="dev-storage-dbconn">
+    <title>One Connection, Three Dialects</title>
+    <para><indexterm significance="preferred"><primary><classname>DbConn</classname></primary></indexterm><classname>DbConn</classname> is four fields:
+      <property>kind</property> (one of
+      <constant>DATABASE_POSTGRESQL</constant>,
+      <constant>DATABASE_SQLITE</constant>,
+      <constant>DATABASE_SQLSERVER</constant>) and a reference to a
+      connection of each package, of which the one of that kind is set
+      (<property>pg</property>, <property>lite</property>,
+      <property>ms</property>). Every method looks at
+      <property>kind</property> and calls the method of the same name on
+      that connection:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <thead>
+          <row>
+            <entry>Method</entry>
+            <entry>What it does</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><methodname>DbConn.prepare</methodname></entry>
+            <entry>a statement kept under a name; a name the connection has already is left as it is</entry>
+          </row>
+          <row>
+            <entry><methodname>DbConn.prepare_unnamed</methodname></entry>
+            <entry>a statement for one use, in the place of the unnamed one before</entry>
+          </row>
+          <row>
+            <entry><methodname>DbConn.begin_query</methodname></entry>
+            <entry>a query whose text was made for this request, begun (see below)</entry>
+          </row>
+          <row>
+            <entry><methodname>DbConn.start</methodname></entry>
+            <entry>a run of the statement of that name begun (the empty name: the unnamed one); the parameters follow</entry>
+          </row>
+          <row>
+            <entry><methodname>DbConn.param_text</methodname>, <methodname>DbConn.param_bytes</methodname>, <methodname>DbConn.param_int</methodname>, <methodname>DbConn.param_null</methodname></entry>
+            <entry>the next parameter</entry>
+          </row>
+          <row>
+            <entry><methodname>DbConn.binary_column</methodname></entry>
+            <entry>a column of the result asked for as its bytes (PostgreSQL alone needs to be told)</entry>
+          </row>
+          <row>
+            <entry><methodname>DbConn.run</methodname></entry>
+            <entry>the statement sent; false when the database refuses it</entry>
+          </row>
+          <row>
+            <entry><methodname>DbConn.next_row</methodname>, <methodname>DbConn.column</methodname>, <methodname>DbConn.column_int</methodname>, <methodname>DbConn.column_is_null</methodname></entry>
+            <entry>the rows of the answer, one after the other, and a column of the row</entry>
+          </row>
+          <row>
+            <entry><methodname>DbConn.finish</methodname></entry>
+            <entry>the rows are done with (SQLite lets its read lock go)</entry>
+          </row>
+          <row>
+            <entry><methodname>DbConn.execute</methodname>, <methodname>DbConn.run_script</methodname></entry>
+            <entry>SQL without parameters and without rows: a statement, a script of the model</entry>
+          </row>
+          <row>
+            <entry><methodname>DbConn.begin_batch</methodname>, <methodname>DbConn.send_batch</methodname></entry>
+            <entry>statements that only write, gathered and sent together (PostgreSQL)</entry>
+          </row>
+          <row>
+            <entry><methodname>DbConn.error_message</methodname></entry>
+            <entry>what the database said when it refused</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+
+    <section xml:id="dev-storage-rendering">
+      <title>SQL Written Once and Rendered at the Door</title>
+      <para><indexterm significance="preferred"><primary>dialect of SQL</primary></indexterm><indexterm><primary><function>put_for_sqlite</function></primary></indexterm><indexterm><primary><function>put_for_sqlserver</function></primary></indexterm>The SQL of the runtime is written as PostgreSQL reads it:
+        <literal>"Patient".resource_history</literal>,
+        <literal>$1</literal>, <literal>FOR UPDATE</literal>. For the
+        other two it is rendered on its way to the connection, in
+        <methodname>DbConn.prepare</methodname>,
+        <methodname>DbConn.prepare_unnamed</methodname> and
+        <methodname>DbConn.execute</methodname>, by
+        <function>put_for_sqlite</function> and
+        <function>put_for_sqlserver</function>. They change what differs
+        in the letter and leave a string literal between apostrophes as
+        it is:</para>
+      <informaltable>
+        <tgroup cols="3">
+          <thead>
+            <row>
+              <entry>As written</entry>
+              <entry>For SQLite</entry>
+              <entry>For SQL Server</entry>
+            </row>
+          </thead>
+          <tbody>
+            <row>
+              <entry><literal>"Type".table</literal></entry>
+              <entry><literal>Type_table</literal> (upstream's SQLite schema has no schemas)</entry>
+              <entry><literal>[Type].table</literal></entry>
+            </row>
+            <row>
+              <entry><literal>"name"</literal></entry>
+              <entry><literal>name</literal>; a name that begins with a capital letter and has no dot behind it is a type's own table and keeps its quotes (<literal>Group</literal> is a word of SQL)</entry>
+              <entry><literal>[name]</literal></entry>
+            </row>
+            <row>
+              <entry><literal>$1</literal></entry>
+              <entry>as it is</entry>
+              <entry><literal>@p1</literal></entry>
+            </row>
+            <row>
+              <entry><literal>x::type</literal></entry>
+              <entry><literal>x</literal></entry>
+              <entry><literal>x</literal></entry>
+            </row>
+            <row>
+              <entry><literal> FOR UPDATE</literal></entry>
+              <entry>nothing</entry>
+              <entry>nothing (the hint stands behind the table, written at its place)</entry>
+            </row>
+            <row>
+              <entry><literal>a || b</literal>, <literal>substr(</literal></entry>
+              <entry>as they are</entry>
+              <entry><literal>a + b</literal>, <literal>SUBSTRING(</literal></entry>
+            </row>
+            <row>
+              <entry><literal>LIMIT 1</literal> at the end of a statement or of a parenthesis</entry>
+              <entry>as it is</entry>
+              <entry><literal>TOP 1</literal> behind the <literal>SELECT</literal> it belongs to</entry>
+            </row>
+            <row>
+              <entry><literal>LIMIT $a OFFSET $b</literal></entry>
+              <entry>as it is</entry>
+              <entry><literal>OFFSET @pb ROWS FETCH NEXT @pa ROWS ONLY</literal></entry>
+            </row>
+          </tbody>
+        </tgroup>
+      </informaltable>
+      <para>What differs in meaning is not rendered. It is asked where it
+        is written, by <literal>c.kind</literal> or
+        <function>database_in_use</function>: how a transaction begins,
+        how a row is locked, the expression that makes seconds of a time,
+        the types of a table made at run time. The list is in
+        <xref linkend="dev-storage-differs"/>.</para>
+    </section>
+
+    <section xml:id="dev-storage-connections">
+      <title>The Connection of an Operation</title>
+      <para><indexterm><primary><function>connection</function></primary></indexterm><indexterm><primary>connections to the database</primary></indexterm>An operation takes its connection with
+        <function>connection</function> and a <literal>scope</literal>.
+        With the scope 0 it gets one of its own: on PostgreSQL and SQL
+        Server one of the pool of the thread it runs on
+        (<function>acquire</function>, <function>tds_acquire</function>),
+        on SQLite the thread's connection
+        (<function>thread_connection</function>). With another scope it
+        gets the connection of the transaction that scope stands for
+        (<xref linkend="dev-storage-transactions"/>).
+        <methodname>DbConn.missing</methodname> says that there was none
+        to get, and the operation answers <constant>FAILED</constant>.
+        <function>release_connection</function> gives a pooled connection
+        back; the connection of SQLite stays with its thread.</para>
+      <para>The pools and the thread's connection are globals of the
+        packages that every thread has for itself
+        (<literal>pg_pool</literal>, <literal>sqlite_thread</literal>,
+        <literal>tds_pool</literal>). Every procedure on the way from a
+        handler to a connection says in its head that it changes them
+        (<literal>mutable pg_pool, sqlite_thread, tds_pool</literal>), up
+        to the <literal>main</literal> of the generated program.</para>
+    </section>
+
+    <section xml:id="dev-storage-values">
+      <title>How Values Go In and Come Out</title>
+      <para>Nearly everything goes to the database as text, and the
+        database reads it into the type of its column:</para>
+      <itemizedlist>
+        <listitem>
+          <para>the id, and the values of a search row, as text
+            (<methodname>DbConn.param_text</methodname>);</para>
+        </listitem>
+        <listitem>
+          <para>the version, and the number of a search row, as an
+            integer (<methodname>DbConn.param_int</methodname>);</para>
+        </listitem>
+        <listitem>
+          <para>the content, the resource as JSON, as bytes
+            (<methodname>DbConn.param_bytes</methodname>), and it is read
+            as bytes (<methodname>DbConn.binary_column</methodname>);</para>
+        </listitem>
+        <listitem>
+          <para>the time of the write as text:
+            <function>put_timestamp</function> writes the
+            <classname>Instant</classname> with its microseconds, and
+            <function>put_database_time</function> leaves that as it is
+            for PostgreSQL and makes of it, for the other two, the text
+            Microsoft's driver for SQLite stores -- UTC without a zone,
+            up to seven digits of the second with the zeros at their end
+            left out (<function>put_sqlite_time</function>);</para>
+        </listitem>
+        <listitem>
+          <para>a column a type keeps beside its content
+            (<function>column_param</function>): a boolean as
+            <literal>t</literal> or <literal>f</literal> for PostgreSQL
+            and as 1 or 0 for the others, a number as it stands in the
+            resource, an instant as the time above, anything else as its
+            text, and NULL where the resource has no such member.</para>
+        </listitem>
+      </itemizedlist>
+      <para><function>version_params</function> gives the parameters
+        every statement that writes a version has behind the id, in this
+        order: version, time, content, the type's columns in the model's
+        order.</para>
+    </section>
+
+    <section xml:id="dev-storage-queries">
+      <title>A Query Made for One Request</title>
+      <para><indexterm significance="preferred"><primary><methodname>DbConn.begin_query</methodname></primary></indexterm><indexterm><primary><constant>QUERY_SHAPES</constant></primary></indexterm>The text of a read or a write depends on nothing but the type,
+        and is prepared under a name
+        (<xref linkend="dev-storage-prepared"/>). The text of a search
+        depends on the parameters of the request. Such a query -- the two
+        statements of a search, the two of a history, the one of
+        <literal>$autocomplete</literal> -- begins with
+        <methodname>DbConn.begin_query</methodname>, which is told the
+        text and how many columns it answers.</para>
+      <para>On PostgreSQL the text is still prepared, under a name made
+        of the text itself: <literal>q:</literal> and the FNV-1a hash of
+        the text in hexadecimal (<function>put_shape_name</function>).
+        The values are parameters, so the same search with another name
+        to look for has the same text, and the server parses and plans it
+        once for a connection. A connection keeps no more than
+        <constant>QUERY_SHAPES</constant> of them, 64; a text beyond that
+        is sent with its parameters in one exchange and is not kept. On
+        the other two the method prepares the text as the unnamed
+        statement and starts it.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-storage-start">
+    <title>What a Start Does with the Database</title>
+    <para><indexterm><primary>start of the server</primary></indexterm><function>serve_model</function> in
+      <filename>packages/fhir/0.1.0/fhir/Server.scaly</filename> reads
+      <envar>DatabaseType</envar> and <envar>ConnectionString</envar>
+      and does four things before it listens:</para>
+    <orderedlist>
+      <listitem>
+        <para><indexterm><primary><function>settings_taken</function></primary></indexterm><function>settings_taken</function>
+          judges them, before anything is touched.
+          <function>supported_database</function> takes
+          <literal>PostgreSql</literal>, <literal>Sqlite</literal> and
+          <literal>SqlServer</literal>; SQLite and SQL Server need a
+          connection string of their own;
+          <function>connection_parts</function> cuts it into pairs, as
+          the drivers of .NET read them, quoted values included; and
+          the provider of the database says whether it can do what the
+          pairs ask (<methodname>PostgreSqlProvider.taken</methodname>,
+          <methodname>SqliteProvider.taken</methodname>,
+          <methodname>SqlServerProvider.taken</methodname>;
+          <xref linkend="dev-storage-sessions"/>). A setting that is
+          not taken ends the program with the status 2.</para>
+      </listitem>
+      <listitem>
+        <para>The port is tried (<function>port_is_free</function>,
+          <xref linkend="dev-runtime-start"/>), so that a server that
+          could not listen leaves the database alone. Then
+          <function>make_provider</function> has the provider read the
+          connection string
+          (<methodname>PostgreSqlProvider.parse</methodname>,
+          <methodname>SqliteProvider.parse</methodname>,
+          <methodname>SqlServerProvider.parse</methodname>), and
+          <function>initialize</function> stores which database is in
+          use and calls the provider's own
+          <literal>initialize</literal>. False ends the program with the
+          status 3.</para>
+      </listitem>
+      <listitem>
+        <para><function>upgrade_database</function> runs the upgrade
+          steps the database is behind
+          (<xref linkend="dev-storage-upgrade"/>). False ends the program
+          with the status 3.</para>
+      </listitem>
+      <listitem>
+        <para>If the schema was made in this start
+          (<function>database_is_fresh</function>), the seed data is put
+          in (<function>seed_load</function>,
+          <xref linkend="dev-interactions"/>).</para>
+      </listitem>
+    </orderedlist>
+    <para>What a provider's <literal>initialize</literal> does first is
+      its own:</para>
+    <variablelist>
+      <varlistentry>
+        <term>PostgreSQL</term>
+        <listitem>
+          <para>Where the connection string names a database, the
+            provider connects to the database
+            <literal>postgres</literal>, asks
+            <literal>pg_database</literal> whether the named one is
+            there, and sends <literal>CREATE DATABASE</literal> when it
+            is not. What goes wrong there is a warning, as it is
+            upstream's. Then it connects to the database itself; a
+            failure there is the end.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SQLite</term>
+        <listitem>
+          <para>The provider opens a connection of its own and closes it
+            again, for one reason: where the file does not open, this
+            connection has the library's words for it. The library makes
+            the file when it is not there. Then the provider tells the
+            package the path and a script every connection runs when it
+            is opened, <literal>PRAGMA foreign_keys = ON</literal>
+            (<function>configure</function>), and takes the thread's
+            connection. After <function>prepare_schema</function> it
+            makes a table and takes it back in one transaction: a file
+            that can only be read opens and answers like any other, and
+            would fail at the first write of a client.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term>SQL Server</term>
+        <listitem>
+          <para><indexterm><primary>SQL Server</primary><secondary>TLS and the server's certificate</secondary></indexterm>The provider connects to <literal>master</literal>, asks
+            <literal>DB_ID</literal> for the database and sends
+            <literal>CREATE DATABASE</literal> when there is none, then
+            connects to the database. Unlike the provider of PostgreSQL
+            it ends the start when it cannot connect to
+            <literal>master</literal>; a
+            <literal>CREATE DATABASE</literal> that is refused is a
+            warning here too. What <literal>Encrypt</literal> and
+            <literal>TrustServerCertificate</literal> make of the
+            session is in <xref
+            linkend="dev-storage-sessions"/>.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para><indexterm significance="preferred"><primary><function>prepare_schema</function></primary></indexterm><indexterm><primary>version of the database</primary></indexterm>Then all three call <function>prepare_schema</function> with the
+      connection and the version of the model
+      (<function>model_version</function>). After it the providers of
+      PostgreSQL and SQL Server tell the package where every thread's
+      connections are to go (<function>configure</function>,
+      <function>tds_configure</function>).
+      <function>prepare_schema</function> reads the row
+      <literal>version</literal> of the table
+      <literal>dbinfo</literal> in the schema
+      <literal>fire_meta</literal>:</para>
+    <itemizedlist>
+      <listitem>
+        <para>There is one, and it is not newer than the software: the
+          database is taken as it is.</para>
+      </listitem>
+      <listitem>
+        <para>There is one, and it is newer
+          (<function>version_newer</function>, three numbers between
+          dots): the answer is false, and the server does not
+          start.</para>
+      </listitem>
+      <listitem>
+        <para>There is none and no <literal>fire_meta</literal> either:
+          the database is empty. The schema is made
+          (<function>run_schema</function> with the script
+          <literal>schema</literal>), the version of the software is
+          written into <literal>dbinfo</literal>, and
+          <function>database_created</function> notes that the database
+          is fresh.</para>
+      </listitem>
+      <listitem>
+        <para>There is <literal>fire_meta</literal> and no version in
+          it: the version <literal>0.0.0</literal> is written, and every
+          upgrade step of the model follows.</para>
+      </listitem>
+    </itemizedlist>
+    <para>A first start on an empty database prints the same three lines
+      on SQLite and on PostgreSQL (the port is the one the server was
+      given):</para>
+    <screen>Creating database schema...
+Database initialized at version 5.0.0.
+Now listening on: http://localhost:<replaceable>port</replaceable></screen>
+    <para>In an example run with the model as it is in the repository,
+      146 resource types, that start left 1826 tables in the file of
+      SQLite and 1827 in PostgreSQL. The one table more is the data of
+      <literal>Binary</literal>
+      (<xref linkend="dev-storage-binary"/>). A second start on the same
+      database prints the last line alone.</para>
+    <para>A server whose model is at 5.0.0, started on a database of
+      SQLite that an upgrade had taken to 5.0.2, ended with the status 3
+      and this line:</para>
+    <screen>Database version 5.0.2 is newer than software version 5.0.0</screen>
+    <para><indexterm><primary><function>say_refusal</function></primary></indexterm>Where
+      <function>prepare_schema</function> answers false for any other
+      reason, <function>say_refusal</function> prints what the library
+      said last -- <literal>SQLite refused: file is not a
+      database</literal>, for one. It asks for the version once more
+      before it does, because a newer database has been named already
+      and the library has nothing against it.</para>
+    <para>What this chapter says of SQL Server is read from the code
+      and was not run, but for the connection strings that are refused
+      before anything is connected.</para>
+
+    <section xml:id="dev-storage-sessions">
+      <title>What the Session with Each Database Is, and Is Not</title>
+      <para><indexterm significance="preferred"><primary>encryption</primary><secondary>of the session with a database</secondary></indexterm>A
+        connection string can ask for more than the packages do. The
+        provider's <literal>taken</literal> knows what its package does
+        not do and refuses a string that asks for it; a string that
+        leaves the matter open is taken, and the provider's
+        <literal>initialize</literal> prints what the session is. A
+        keyword nobody reads is named by
+        <function>say_not_read</function>, without its value, which may
+        be a secret.</para>
+      <variablelist>
+        <varlistentry>
+          <term>PostgreSQL</term>
+          <listitem>
+            <para>The session is not encrypted. <literal>SSL
+              Mode</literal> with any value but
+              <literal>Disable</literal>, <literal>Allow</literal> and
+              <literal>Prefer</literal> is refused, and so are
+              <literal>Channel Binding=Require</literal>, <literal>GSS
+              Encryption Mode=Require</literal> and any
+              <literal>Require Auth</literal>. The line that the session
+              is not encrypted comes with <literal>Allow</literal> and
+              <literal>Prefer</literal>, and for every host that
+              <function>on_loopback</function> does not know as this
+              machine.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>SQLite</term>
+          <listitem>
+            <para>There is no session, and the file is not encrypted: a
+              <literal>Password</literal> is refused. The string must
+              name a file, because each thread opens the database for
+              itself, and one in memory would be another for each. It
+              must allow writing: <literal>Mode</literal> is
+              <literal>ReadWriteCreate</literal>, or
+              <literal>ReadWrite</literal> for a file that is
+              there.</para>
+          </listitem>
+        </varlistentry>
+        <varlistentry>
+          <term>SQL Server</term>
+          <listitem>
+            <para><indexterm><primary>SQL Server</primary><secondary>TLS and the server's certificate</secondary></indexterm>The
+              session runs inside TLS unless <literal>Encrypt</literal>
+              is <literal>False</literal>, <literal>No</literal> or
+              <literal>Optional</literal>. The certificate is never
+              verified, so what asks for that is refused:
+              <literal>TrustServerCertificate=False</literal> in an
+              encrypted session, <literal>Encrypt=Strict</literal> (and
+              any other value of <literal>Encrypt</literal> that says
+              neither yes nor no), and the two keywords that name a certificate or the name in
+              it. An encrypted session whose string says nothing of the
+              certificate is taken with a warning. <literal>Column
+              Encryption Setting=Enabled</literal> is refused.</para>
+          </listitem>
+        </varlistentry>
+      </variablelist>
+      <para>To encrypt the session with PostgreSQL is a matter of the
+        toolchain's package <literal>pg</literal>, not of the runtime:
+        a client asks for it with a message of the protocol of its own,
+        SSLRequest, before the login, and from then on every read and
+        write of the connection goes through TLS, as those of the
+        package <literal>tds</literal> do. With such a version of the
+        package the refusals of
+        <methodname>PostgreSqlProvider.taken</methodname> become a flag
+        handed to <methodname>PgConn.open</methodname>; without one
+        there is nothing in this repository that could be changed for
+        it.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-storage-schema">
+    <title>The Schema</title>
+    <para><indexterm significance="preferred"><primary>schema of the database</primary></indexterm><indexterm><primary><filename>tools/schema.sh</filename></primary></indexterm>No file of the repository holds a
+      <literal>CREATE TABLE</literal> for a resource type. The schema is
+      generated, by upstream's own DSSSL.
+      <filename>codegen/scaly.dsl</filename> reads
+      <filename>upstream/codegen/migration.scm</filename> and
+      <filename>upstream/codegen/dbupgrade.scm</filename> as entities,
+      and <function>scaly-script-files</function> in
+      <filename>codegen/model.scm</filename> calls upstream's
+      <function>schema-sql</function>,
+      <function>create-indexes-sql</function>,
+      <function>drop-indexes-sql</function> and, for a model with
+      upgrade steps, <function>upgrade-step-sql</function>, once for each
+      of <literal>PostgreSql</literal>, <literal>Sqlite</literal> and
+      <literal>SqlServer</literal>. The result is nine scripts in
+      <filename role="made">server/fire/sql/</filename>: for each of
+      <literal>postgresql</literal>, <literal>sqlite</literal> and
+      <literal>sqlserver</literal> a <literal>.schema.sql</literal>, an
+      <literal>.indexes.create.sql</literal> and an
+      <literal>.indexes.drop.sql</literal>.</para>
+    <para>What upstream's functions answer is a text the generator
+      cannot take apart to write it as a string of Scaly. So
+      <filename>tools/schema.sh</filename>, the last step of
+      <filename>tools/generate.sh</filename>, does that with
+      <command>awk</command>: it writes
+      <filename role="made">server/fire/Schema.scaly</filename>, a
+      procedure <literal>schema_write</literal> that appends each script
+      to the text of the model as a record with the key
+      <literal>=:</literal> and the file's name without its ending
+      (<literal>@@=:sqlite.schema</literal>). A script that is empty
+      gets no record. At run time
+      <function>database_script_named</function> puts the name of the
+      database in use before what is asked for and has
+      <function>model_value</function> find the record.</para>
+    <para><indexterm><primary>tables of a resource type</primary></indexterm>What the schema holds for a type, here for
+      <literal>Patient</literal> on PostgreSQL:</para>
+    <informaltable>
+      <tgroup cols="2">
+        <thead>
+          <row>
+            <entry>Table</entry>
+            <entry>What it holds</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry><literal>"Patient"</literal> (in <literal>public</literal>)</entry>
+            <entry>the current version of each resource: <literal>id</literal>, <literal>version_id</literal>, <literal>last_updated</literal>, <literal>content</literal>, and the columns the type keeps beside its content (<literal>active</literal>, <literal>gender</literal>)</entry>
+          </row>
+          <row>
+            <entry><literal>"Patient".resource_history</literal></entry>
+            <entry>every version that was replaced or deleted: the same columns, <literal>history_operation</literal> (<literal>UPDATE</literal> or <literal>DELETE</literal>) and <literal>history_timestamp</literal>, which the database sets; the key is id and version</entry>
+          </row>
+          <row>
+            <entry><literal>"Patient".search_family</literal> and one for each other search parameter that has a table</entry>
+            <entry>the rows a search looks in: <literal>id</literal> (a number counted from 0 for each resource), <literal>resource_id</literal>, which refers to the current row with <literal>ON DELETE CASCADE</literal>, and the values</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>On SQL Server the names are the same in brackets. On SQLite,
+      which has no schemas, the tables are
+      <literal>Patient_resource_history</literal> and
+      <literal>Patient_search_family</literal>, and the table of the
+      version is <literal>fire_meta_dbinfo</literal>. The types of the
+      columns are each database's: the content is
+      <literal>BYTEA</literal>, <literal>BLOB</literal> or
+      <literal>VARBINARY(MAX)</literal>, a time
+      <literal>TIMESTAMPTZ</literal>, <literal>TEXT</literal> or
+      <literal>DATETIME2</literal>, a boolean
+      <literal>BOOLEAN</literal>, <literal>INTEGER</literal> or
+      <literal>BIT</literal>.</para>
+    <para><indexterm><primary><function>run_schema</function></primary></indexterm>The schema script is not sent as one statement.
+      <function>run_schema</function> cuts it before every line that
+      begins the part of a resource type
+      (<function>schema_header</function>) and sends the parts one after
+      the other: as one statement the script is one transaction, and
+      PostgreSQL keeps a lock for every table and index made in a
+      transaction until its end. On SQL Server
+      <methodname>DbConn.run_script</methodname> cuts further, at every
+      semicolon, and passes over an error that only says an object, an
+      index or a key is there already (the numbers 2714, 1913 and 1779):
+      upstream's scripts for that database have no
+      <literal>IF NOT EXISTS</literal>, and upstream's provider runs them
+      the same way.</para>
+  </section>
+
+  <section xml:id="dev-storage-writes">
+    <title>What a Write Writes</title>
+    <para><indexterm><primary>write (of a resource)</primary></indexterm>The operations answer a <classname>StoreResult</classname>: a
+      status, the version written or found, and the second it is from.
+      The statuses are constants of
+      <filename>packages/fhir/0.1.0/fhir/Resource.scaly</filename>:
+      <constant>STORED</constant>, <constant>NOT_FOUND</constant>
+      (no such resource; of a rollback also a version that is not the
+      current one, of a search table to drop a parameter that has none
+      because it is a column), <constant>CONFLICT</constant> (the version an
+      <literal>If-Match</literal> named is not the current one; of a
+      rollback the only version there is, of a search table to make one
+      that holds rows already),
+      <constant>FAILED</constant> (the database did not answer or
+      refused), <constant>UNREADABLE</constant> (the data of a
+      <literal>Binary</literal> is no base64),
+      <constant>REFUSED</constant> and <constant>BROKEN</constant> (a
+      search upstream refuses, or fails on; <constant>REFUSED</constant>
+      also a search parameter the type has not).</para>
+    <variablelist>
+      <varlistentry>
+        <term><function>sql_create</function><indexterm><primary><function>sql_create</function></primary></indexterm></term>
+        <listitem>
+          <para>The version is 1 -- or, for an id the client chose
+            (<literal>after_delete</literal>) on a type with a history,
+            one more than the highest version the history holds of that
+            id. <function>write_version</function> writes the bytes that
+            are stored, and -- but for a <literal>Binary</literal> on
+            PostgreSQL, see below -- the same bytes are the answer:
+            <function>write_resource</function> sets
+            <literal>id</literal>, <literal>meta.versionId</literal> and
+            <literal>meta.lastUpdated</literal>, each in its place where
+            the member is there and else as the last, and writes the
+            JSON as .NET's <literal>System.Text.Json</literal> writes it.
+            Then the row is inserted, and the search rows are
+            written.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><function>sql_update</function><indexterm><primary><function>sql_update</function></primary></indexterm></term>
+        <listitem>
+          <para><function>lock_current</function> reads the current
+            version with the row locked. No row is
+            <constant>NOT_FOUND</constant>; a version other than the one
+            <literal>if_match</literal> names is
+            <constant>CONFLICT</constant>. Then
+            <function>keep_history</function> copies the current row to
+            the history with the operation <literal>UPDATE</literal>,
+            the row is updated to the version one higher, and the search
+            rows are written anew.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><function>sql_delete</function><indexterm><primary><function>sql_delete</function></primary></indexterm></term>
+        <listitem>
+          <para>The row is locked, copied to the history with the
+            operation <literal>DELETE</literal>, and deleted. No version
+            is written for the deletion: the history's last row of the
+            resource is the version that was current, marked. The search
+            rows are not deleted by a statement of the runtime; they go
+            by the foreign key.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><function>sql_select</function><indexterm><primary><function>sql_select</function></primary></indexterm></term>
+        <listitem>
+          <para>A read is one statement on the type's table. A read of a
+            version asks the current row for that version first and then
+            the history. <function>select_row</function> has the
+            database answer the second the version is from, by an
+            expression that is each database's own.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><function>sql_history</function><indexterm><primary><function>sql_history</function></primary></indexterm></term>
+        <listitem>
+          <para>Two statements: a count and a page. The page is a union
+            of the current row (as <literal>CURRENT</literal>), every row
+            of the history, and for every deletion a second row,
+            <literal>TOMBSTONE</literal>, newest first. That is how
+            upstream lists a history.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>A type that keeps no history
+      (<function>type_versioned</function> is false: the model says
+      <literal>history="false"</literal>) has no history table. Nothing
+      is copied there, and a delete leaves nothing.</para>
+    <para>The rest of the file serves the maintenance routes and the
+      upgrade steps: <function>sql_rollback</function>,
+      <function>sql_purge</function>,
+      <function>sql_deleted_ids</function>,
+      <function>sql_truncate</function>,
+      <function>sql_create_search</function> and
+      <function>sql_drop_search</function>,
+      <function>sql_script</function>,
+      <function>sql_version</function>,
+      <function>sql_ready</function>. Most say in the comment over them
+      which routine of upstream they follow.</para>
+
+    <section xml:id="dev-storage-rows">
+      <title>The Rows of a Create, an Update and a Delete</title>
+      <para>A <literal>Patient</literal> was put under the id
+        <literal>berta</literal> and put again with another family name
+        and <literal>active</literal> false, on a server with SQLite and
+        on one with a PostgreSQL 18. The current row on SQLite:</para>
+      <programlisting language="sh">sqlite3 fire.db "select id, version_id, last_updated, cast(content as text), active, gender
+  from Patient where id = 'berta'"</programlisting>
+      <screen>berta|2|2026-12-29 12:24:31.741372|{"resourceType":"Patient","id":"berta","active":false,"name":[{"family":"Meyer-Schulz","given":["Anna"]}],"gender":"female","birthDate":"1980-05-17","meta":{"versionId":"2","lastUpdated":"2026-12-29T12:24:31.741\u002B00:00"}}|0|female</screen>
+      <para>And on PostgreSQL:</para>
+      <programlisting language="sh">psql -h 127.0.0.1 -p <replaceable>port</replaceable> -U postgres -d Fire -At -c "select id, version_id, last_updated,
+  convert_from(content, 'UTF8'), active, gender from \"Patient\" where id = 'berta'"</programlisting>
+      <screen>berta|2|2026-12-29 12:24:31.819751+00|{"resourceType":"Patient","id":"berta","active":false,"name":[{"family":"Meyer-Schulz","given":["Anna"]}],"gender":"female","birthDate":"1980-05-17","meta":{"versionId":"2","lastUpdated":"2026-12-29T12:24:31.819\u002B00:00"}}|f|female</screen>
+      <para>The two rows differ in the time, which is each server's own
+        moment, and in how the database shows a time and a boolean. The
+        content is the same bytes but for the time in it. Three things in
+        it are upstream's and not what a writer of JSON would do by
+        itself: <literal>meta</literal> stands last because the resource
+        came without one, the time in the content is cut to
+        milliseconds while the column has the microseconds, and the plus
+        sign is written <literal>\u002B</literal>.</para>
+      <para>The history holds the first version, and the search tables
+        the rows of the second (on SQLite; the same queries on
+        PostgreSQL answered the same search rows, with
+        <literal>+00</literal> behind each time):</para>
+      <programlisting language="sh">sqlite3 fire.db "select id, version_id, last_updated, length(content), active, gender,
+    history_operation, history_timestamp from Patient_resource_history where id = 'berta';
+  select 'family', * from Patient_search_family where resource_id = 'berta';
+  select 'name', * from Patient_search_name where resource_id = 'berta';
+  select 'birthdate', * from Patient_search_birthdate where resource_id = 'berta'"</programlisting>
+      <screen>berta|1|2026-12-29 12:24:31.723343|217|1|female|UPDATE|2026-12-29 12:24:31
+family|0|berta|Meyer-Schulz
+name|0|berta|Meyer-Schulz
+name|1|berta|Anna
+birthdate|0|berta|1980-05-17 00:00:00|1980-05-17 23:59:59.999</screen>
+      <para>After a <literal>DELETE</literal> of the resource the type's
+        table has no row of it, the search table of the names has none,
+        and the history has two, in both databases:</para>
+      <programlisting language="sh">sqlite3 fire.db "select version_id, history_operation from Patient_resource_history where id = 'berta'"</programlisting>
+      <screen>1|UPDATE
+2|DELETE</screen>
+      <para>The same resource put once more under that id is answered
+        with <literal>"versionId":"3"</literal> on both databases: the
+        create goes on from the history.</para>
+    </section>
+
+    <section xml:id="dev-storage-transactions">
+      <title>Transactions</title>
+      <para><indexterm significance="preferred"><primary>database transaction</primary></indexterm>Each of the writing operations begins with
+        <function>begin</function> and ends with
+        <function>end_transaction</function>, which commits when
+        everything went well, rolls back when not, and gives the
+        connection back. <function>begin</function> sends
+        <literal>BEGIN</literal> to PostgreSQL,
+        <literal>BEGIN TRANSACTION</literal> to SQL Server and
+        <literal>BEGIN IMMEDIATE</literal> to SQLite, which takes the
+        write lock at once, so that two writers wait for each other
+        instead of failing when both go on to write.</para>
+      <para>A transaction over several operations has a
+        <literal>scope</literal>. <function>transaction_begin</function>
+        (<function>sql_begin</function>) takes a connection, begins, and
+        answers what the transaction is known by
+        (<function>scope_of</function>): the address of the pooled
+        connection, or 1 on SQLite, where the thread has one connection
+        anyway. The operations on a resource take a scope as their first
+        argument. Within one, <function>connection</function> hands out
+        the transaction's connection, and <function>begin</function> and
+        <function>end_transaction</function> do nothing: what failed
+        fails the scope, and <function>transaction_end</function>
+        (<function>sql_end</function>) commits or rolls back and gives
+        the connection back. Two things use it: a Bundle of the type
+        <literal>transaction</literal>
+        (<filename>packages/fhir/0.1.0/fhir/Bundle.scaly</filename>) and
+        an upgrade step.</para>
+    </section>
+
+    <section xml:id="dev-storage-search-rows">
+      <title>The Search Rows of a Write</title>
+      <para><indexterm significance="preferred"><primary><function>write_searches</function></primary></indexterm><indexterm><primary>search rows</primary><secondary>how a write sends them</secondary></indexterm>A create and an update end with
+        <function>write_searches</function>, inside their transaction.
+        It calls <function>delete_searches</function> when the resource
+        had rows before (an update), which sends one
+        <literal>DELETE</literal> for each search table of the type, and
+        <function>insert_searches</function>, which has
+        <function>search_rows</function> of
+        <filename>packages/fhir/0.1.0/fhir/Search.scaly</filename> find
+        the values of each table in the resource and sends one
+        <literal>INSERT</literal> for each row
+        (<function>insert_search</function>). Which values those are is
+        the subject of <xref linkend="dev-search"/>.</para>
+      <para>For an update of a <literal>Patient</literal> that is twenty
+        statements to delete and a handful to insert, and each would be
+        an exchange with the server of its own. So
+        <function>write_searches</function> puts them between
+        <methodname>DbConn.begin_batch</methodname> and
+        <methodname>DbConn.send_batch</methodname>: on PostgreSQL the
+        connection gathers every prepare, start, parameter and run that
+        follows and sends them in one exchange, with one answer to read.
+        The statements are the ones that would have been sent one by
+        one, in the same order. On SQLite, which runs in the process,
+        and on SQL Server the two methods do nothing and each statement
+        goes by itself.</para>
+    </section>
+
+    <section xml:id="dev-storage-binary">
+      <title>The Data of a Binary</title>
+      <para><indexterm><primary><literal>Binary</literal></primary><secondary>where its data is stored</secondary></indexterm>On PostgreSQL the payload of a <literal>Binary</literal> is not
+        kept in its content. <function>keeps_data_apart</function> says
+        so for that type and that database alone.
+        <function>take_data</function> decodes the base64 of
+        <literal>data</literal>; the content is stored with
+        <literal>"data":null</literal> in its place
+        (<function>write_version</function>), and the bytes go into
+        <literal>"Binary".resource_data</literal> under the id and the
+        version (<function>insert_data</function>). A read puts them
+        back, encoded anew (<function>restore_data</function>). On
+        SQLite and SQL Server upstream has no such table, and the
+        content is stored as it came. The row of a
+        <literal>Binary</literal> put under the id
+        <literal>b1</literal>, read as the rows above, first from SQLite
+        and then from PostgreSQL:</para>
+      <screen>b1|1|{"resourceType":"Binary","contentType":"text/plain","data":"SGVsbG8=","id":"b1","meta":{"versionId":"1","lastUpdated":"2026-12-29T12:19:41.997\u002B00:00"}}</screen>
+      <screen>b1|1|{"resourceType":"Binary","contentType":"text/plain","data":null,"id":"b1","meta":{"versionId":"1","lastUpdated":"2026-12-29T12:19:42.066\u002B00:00"}}</screen>
+      <para>The data table of PostgreSQL held
+        <literal>\x48656c6c6f</literal> for it.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-storage-differs">
+    <title>What Differs Between the Databases</title>
+    <para><indexterm><primary>PostgreSQL</primary><secondary>what the runtime does for it alone</secondary></indexterm><indexterm><primary>SQLite</primary><secondary>what the runtime does for it alone</secondary></indexterm><indexterm><primary>SQL Server</primary><secondary>what the runtime does for it alone</secondary></indexterm>Beside the letters of the SQL
+      (<xref linkend="dev-storage-rendering"/>) and the scripts of the
+      schema, this is what the files of this chapter do differently for
+      a database:</para>
+    <informaltable>
+      <tgroup cols="4">
+        <thead>
+          <row>
+            <entry>What</entry>
+            <entry>PostgreSQL</entry>
+            <entry>SQLite</entry>
+            <entry>SQL Server</entry>
+          </row>
+        </thead>
+        <tbody>
+          <row>
+            <entry>a database that is not there</entry>
+            <entry>made, asked of <literal>postgres</literal></entry>
+            <entry>the file is made by the library</entry>
+            <entry>made, asked of <literal>master</literal></entry>
+          </row>
+          <row>
+            <entry>connections</entry>
+            <entry>a bounded pool for each thread</entry>
+            <entry>one for each thread</entry>
+            <entry>a pool for each thread, without a bound</entry>
+          </row>
+          <row>
+            <entry>"is there a schema" (<function>prepare_schema</function>)</entry>
+            <entry><literal>information_schema.schemata</literal></entry>
+            <entry><literal>sqlite_master</literal>, tables named <literal>fire_meta_...</literal></entry>
+            <entry><literal>sys.schemas</literal></entry>
+          </row>
+          <row>
+            <entry>a script of the model</entry>
+            <entry>sent as it is; the schema a type at a time</entry>
+            <entry>the same</entry>
+            <entry>cut at every semicolon, "is there already" passed over</entry>
+          </row>
+          <row>
+            <entry>a transaction begins (<function>begin</function>)</entry>
+            <entry><literal>BEGIN</literal></entry>
+            <entry><literal>BEGIN IMMEDIATE</literal></entry>
+            <entry><literal>BEGIN TRANSACTION</literal></entry>
+          </row>
+          <row>
+            <entry>the current row locked (<function>lock_current</function>)</entry>
+            <entry><literal>FOR UPDATE</literal></entry>
+            <entry>nothing: the transaction holds the database</entry>
+            <entry><literal>WITH (UPDLOCK, ROWLOCK)</literal> behind the table</entry>
+          </row>
+          <row>
+            <entry>a time as a parameter</entry>
+            <entry>with its zone, six digits</entry>
+            <entry>UTC without a zone, up to seven digits</entry>
+            <entry>as for SQLite</entry>
+          </row>
+          <row>
+            <entry>a boolean as a parameter</entry>
+            <entry><literal>t</literal>, <literal>f</literal></entry>
+            <entry>1, 0</entry>
+            <entry>1, 0</entry>
+          </row>
+          <row>
+            <entry>an instant that cannot be read (<function>instants_readable</function>)</entry>
+            <entry>the database refuses the statement</entry>
+            <entry>looked at before the write</entry>
+            <entry>looked at before the write</entry>
+          </row>
+          <row>
+            <entry>the data of a <literal>Binary</literal></entry>
+            <entry>a table of its own</entry>
+            <entry>in the content</entry>
+            <entry>in the content</entry>
+          </row>
+          <row>
+            <entry>the second of a version (<function>select_row</function>), the times of a history (<function>sql_history</function>)</entry>
+            <entry><literal>EXTRACT(EPOCH ...)</literal>, <literal>to_char</literal></entry>
+            <entry><literal>strftime</literal>, <literal>substr</literal></entry>
+            <entry><literal>DATEDIFF_BIG</literal>, <literal>FORMAT</literal></entry>
+          </row>
+          <row>
+            <entry>a search table made at run time (<function>put_search_table</function>)</entry>
+            <entry><literal>VARCHAR(64)</literal>, <literal>TEXT</literal>, <literal>TIMESTAMPTZ</literal>, <literal>DECIMAL</literal></entry>
+            <entry><literal>TEXT</literal>, <literal>REAL</literal></entry>
+            <entry><literal>VARCHAR(64)</literal>, <literal>NVARCHAR(450)</literal>, <literal>NVARCHAR(MAX)</literal>, <literal>DATETIME2</literal>, <literal>DECIMAL(18,6)</literal>; no <literal>IF NOT EXISTS</literal></entry>
+          </row>
+          <row>
+            <entry>the bound of a purge (<function>sql_purge</function>)</entry>
+            <entry>read by the database</entry>
+            <entry>read by the runtime</entry>
+            <entry>read by the runtime</entry>
+          </row>
+          <row>
+            <entry>a query made for a request (<methodname>DbConn.begin_query</methodname>)</entry>
+            <entry>prepared under a name made of its text</entry>
+            <entry>the unnamed statement</entry>
+            <entry>the unnamed statement</entry>
+          </row>
+          <row>
+            <entry>the search rows of a write</entry>
+            <entry>one exchange</entry>
+            <entry>calls into the library</entry>
+            <entry>an exchange a statement</entry>
+          </row>
+        </tbody>
+      </tgroup>
+    </informaltable>
+    <para>What a search asks differently of each database is in
+      <xref linkend="dev-search"/>.</para>
+  </section>
+
+  <section xml:id="dev-storage-upgrade">
+    <title>Upgrade Steps</title>
+    <para><indexterm significance="preferred"><primary>upgrade steps</primary></indexterm><indexterm><primary><function>upgrade_database</function></primary></indexterm>A model may say how a database of an older version of it becomes
+      one of its own: an element <tag>upgrades</tag> with an
+      <tag>upgrade</tag> for each step, whose attribute
+      <tag class="attribute">to</tag> is the version the step leads to
+      (<filename>model/fire.dtd</filename>). The model of the repository
+      has none. The generator makes two things of a step: its SQL, by
+      upstream's <function>upgrade-step-sql</function>, as a script
+      <literal>upgrade.</literal> and the version for each database, and
+      a record of the kind <literal>U</literal> with what the server
+      does beside the SQL, a line an action
+      (<function>scaly-upgrades</function>). The record
+      <literal>=:upgrades</literal> lists the versions of the steps in
+      the model's order.</para>
+    <para><function>upgrade_database</function> reads the version of the
+      database once (<function>database_version</function>) and goes
+      through that list: every step whose version the database is behind
+      (<function>version_behind</function>) is run by
+      <function>upgrade_step</function>, and the first that fails ends
+      the start. A step is one transaction:</para>
+    <orderedlist>
+      <listitem>
+        <para><function>transaction_begin</function>;</para>
+      </listitem>
+      <listitem>
+        <para>the step's script, if it has one
+          (<function>database_script</function> with the scope);</para>
+      </listitem>
+      <listitem>
+        <para>its actions: <literal>newsearch</literal> with a type and
+          a parameter makes the parameter's table and fills it from
+          every stored resource, or fills the column where the parameter
+          is one (<function>search_table</function>,
+          <function>sql_create_search</function>); a table that is there
+          is filled when it is empty, and fails the step when it holds
+          rows;
+          <literal>newresource</literal> with a type puts the type's
+          seed data in (<function>seed_load</function>), and fails the
+          step where one of the resources failed;</para>
+      </listitem>
+      <listitem>
+        <para>the version written into <literal>dbinfo</literal>;</para>
+      </listitem>
+      <listitem>
+        <para><function>transaction_end</function>, which commits only
+          when all of it went well.</para>
+      </listitem>
+    </orderedlist>
+    <para>What a step drops or adds by SQL alone (upstream's
+      <tag>dropsearch</tag>, <tag>dropresource</tag>,
+      <tag>addhistory</tag>, <tag>keepbinarydata</tag>) is in its script
+      and needs no action. Two actions are written into the record and
+      refused when they are met: <literal>applybundle</literal>, with
+      the words that this server applies no upgrade bundles yet, and
+      <literal>datamigration</literal>, which names a class written by
+      hand in C# for the C# server. An action of any other name is
+      refused as one the server does not know. The server does not
+      start on a database that is behind such a step.</para>
+    <para><filename>tools/upgrade-test.sh</filename> gives the model two
+      steps (<filename>tools/upgrade/model.py</filename>) and has both
+      servers lift a copy of the same older database
+      (<xref linkend="dev-testing"/>). Its Scaly half was run by hand
+      for this chapter on SQLite: a database made by the server of the
+      model as it is, the linked resources of
+      <filename>tools/turns/linked/</filename> put in, set back by
+      <filename>tools/upgrade/before.sqlite.sql</filename>, and then the
+      server of the model with the steps started on it. It printed</para>
+    <screen>Upgrading database to 5.0.1...
+Database upgraded to 5.0.1.
+Upgrading database to 5.0.2...
+Database upgraded to 5.0.2.
+Now listening on: http://localhost:<replaceable>port</replaceable></screen>
+    <para>and left the version 5.0.2, the column
+      <literal>gender</literal> with its index on
+      <literal>Patient</literal> again, and the rows
+      <filename>tools/upgrade/rows.sqlite.sql</filename> asks for: five
+      genders, five family names, three periods. The script of the first
+      step for SQLite was three statements,</para>
+    <programlisting language="sql">ALTER TABLE "Patient" ADD COLUMN gender TEXT;
+ALTER TABLE Patient_resource_history ADD COLUMN gender TEXT;
+CREATE INDEX IF NOT EXISTS ix_Patient_gender ON "Patient" (gender);</programlisting>
+    <para>and its record two actions, <literal>newsearch Patient
+      gender</literal> and <literal>newsearch Patient family</literal>:
+      the first fills the column the script made, the second makes the
+      table <literal>Patient_search_family</literal> and fills it. A
+      second start of the same server printed the last line alone. The
+      C# half of the test, and with it the comparison of the two
+      databases, was not run for this chapter.</para>
+  </section>
+
+  <section xml:id="dev-storage-must">
+    <title>What Must Hold</title>
+
+    <section xml:id="dev-storage-same-rows">
+      <title>What a write leaves in the tables is what the C# server leaves there</title>
+      <para><indexterm><primary>rows the two servers write</primary></indexterm>The same request to either server leaves the same rows: the
+        same tables touched, the same columns filled, the same bytes of
+        content but for the id a server makes and the time. This is what
+        "either server can go on with a database the other one wrote"
+        stands on, and it reaches into details nobody would choose: the
+        place of <literal>meta</literal> in the content, the
+        milliseconds cut off there, the escapes of
+        <literal>System.Text.Json</literal>, a deletion that writes no
+        version, the numbering of search rows from 0, the form of a time
+        in a column of SQLite. A change that stores "the same resource"
+        in another form is read by the other server as something else,
+        or answered by it with other bytes. So a change to
+        <function>write_resource</function>,
+        <function>version_params</function>,
+        <function>column_param</function>,
+        <function>keep_history</function>,
+        <function>put_database_time</function> or to the order of the
+        steps in a write is held against upstream's repository first,
+        and where upstream does something it should not, the same is
+        done here as long as a row would differ otherwise.</para>
+      <para>Held by <command>tools/measure.sh turns</command>
+        (<xref linkend="dev-testing"/>), on each of the three databases
+        (<envar>FIRE_DATABASE</envar>): the two servers take turns on
+        one database. For a <literal>Patient</literal> written by both
+        in turn the rows of its table and its history are held against
+        the expected ones, by version, columns, length of the content
+        and operation (<function>rows_of</function>); for
+        <literal>Binary</literal>, <literal>Observation</literal>,
+        <literal>Practitioner</literal> and
+        <literal>Provenance</literal> what each server wrote must be
+        equal in every column but the id, the times and the content,
+        which is compared by its length
+        (<function>other_rows</function>); the rows of the search
+        tables are dumped for both and must be equal
+        (<function>search_dump</function>); and the bytes of the content
+        are held through the answers, since each server reads what the
+        other wrote and must answer the same bytes.</para>
+    </section>
+
+    <section xml:id="dev-storage-schema-upstream">
+      <title>The schema is upstream's text, generated, and never written by hand</title>
+      <para><indexterm><primary>schema of the database</primary></indexterm>Every table and index a start makes comes out of
+        <function>schema-sql</function> of
+        <filename>upstream/codegen/migration.scm</filename>, the function
+        the C# generator calls for its own server. A table added by a
+        statement in the runtime, or a script edited after it was
+        generated, makes a database the C# server did not make: it would
+        go on with it and miss the table, or find one it does not
+        expect. A change to the schema is therefore a change to the
+        model or to upstream's generator, and both servers get it. The
+        one place where the runtime writes a
+        <literal>CREATE TABLE</literal> for a resource type itself is
+        <function>put_search_table</function>, for a search table an
+        upgrade step or a maintenance route makes at run time; it says
+        the words of upstream's schema for each database, and a change
+        to the search tables in upstream's generator is made there
+        too.</para>
+      <para><filename>tools/schema.sh</filename> ends with an error when
+        the scripts hold no schema for PostgreSQL.
+        <filename>tools/variant-test.sh</filename> and
+        <filename>tools/upgrade-test.sh</filename> hold the schema
+        itself: each has both servers make or lift a database of a
+        changed model and compares what the two databases say of their
+        tables (<command>pg_dump</command> with
+        <option>--schema-only</option>, <literal>.schema</literal> of
+        <command>sqlite3</command>, the system tables of SQL Server).
+        The upgrade test thereby holds
+        <function>put_search_table</function> on each database for the
+        kinds of table its steps make.</para>
+    </section>
+
+    <section xml:id="dev-storage-schema-parts">
+      <title>The schema script is cut where upstream's header lines are</title>
+      <para><function>run_schema</function> knows the beginning of a
+        type's part by the comment line upstream's
+        <function>migration-header</function> writes before it:
+        <literal>-- </literal>, the model's name,
+        <literal> FHIR Server - </literal>, the type and
+        <literal> Schema</literal>
+        (<function>schema_header</function>). If that line is worded
+        otherwise one day, nothing is cut any more, and the script goes
+        to the database as one statement and one transaction. The
+        comment over <function>run_schema</function> says what that
+        does on PostgreSQL to a model with many resource types: it ends
+        in "out of shared memory", because a lock is kept for every
+        table and index made in the transaction. The two places change
+        together. No test names this rule; every script that starts the
+        Scaly server on an empty PostgreSQL runs the cut script.</para>
+    </section>
+
+    <section xml:id="dev-storage-one-sql">
+      <title>SQL goes to a database through DbConn alone, written as PostgreSQL reads it</title>
+      <para><indexterm><primary>dialect of SQL</primary></indexterm>A statement is written once, in PostgreSQL's letters, and
+        handed to <methodname>DbConn.prepare</methodname>,
+        <methodname>DbConn.prepare_unnamed</methodname>,
+        <methodname>DbConn.begin_query</methodname> or
+        <methodname>DbConn.execute</methodname>, which render it. A new
+        statement that needs something the renderers do not know gets a
+        line in <function>put_for_sqlite</function> and
+        <function>put_for_sqlserver</function>, or, where the meaning
+        differs, a question for the kind at its place. The renderers
+        read letters, not SQL, and a new statement has to fit what they
+        take for what:</para>
+      <itemizedlist>
+        <listitem>
+          <para>for SQLite a quoted name with a dot behind it is a
+            type's schema; a quoted name without one is a column, unless
+            it begins with a capital letter, and then it is a type's
+            table. A column whose name begins with a capital would keep
+            its quotes there;</para>
+        </listitem>
+        <listitem>
+          <para>a cast is two colons and the letters behind them. A type
+            with something in parentheses would leave the parentheses
+            behind;</para>
+        </listitem>
+        <listitem>
+          <para><literal> FOR UPDATE</literal>,
+            <literal>substr(</literal>, <literal>SELECT </literal> and
+            <literal> LIMIT </literal> are found by exactly these
+            letters, with these blanks and in this case;</para>
+        </listitem>
+        <listitem>
+          <para>for SQL Server a <literal>LIMIT 1</literal> must stand
+            at the end of the statement or right before a closing
+            parenthesis to become <literal>TOP 1</literal>; any other
+            limit becomes <literal>OFFSET ... ROWS</literal>, which that
+            database takes only behind an
+            <literal>ORDER BY</literal>.</para>
+        </listitem>
+      </itemizedlist>
+      <para>A statement sent past <classname>DbConn</classname>, on the
+        connection of a package, works on the database it was tried on
+        and fails on the others. The exceptions are in the providers,
+        before there is a connection of the server: the statements that
+        look for the database and make it, each written for its own
+        database; and <function>prepare_schema</function> and the
+        expressions over times choose a text by the kind. No test is
+        about the renderers by themselves;
+        <command>tools/measure.sh</command> with
+        <envar>FIRE_DATABASE</envar> set to each database sends the
+        statements of the runtime through them.</para>
+    </section>
+
+    <section xml:id="dev-storage-prepared">
+      <title>A statement sent again and again is prepared under a name, and the name is the statement</title>
+      <para><indexterm significance="preferred"><primary>prepared statements</primary></indexterm><indexterm><primary><function>statement_name</function></primary></indexterm>Every statement whose text depends on the type alone is prepared
+        under the type, an underscore and what it does
+        (<function>statement_name</function>):
+        <literal>Patient_lock</literal>, <literal>Patient_keep</literal>,
+        <literal>Patient_update</literal>,
+        <literal>Patient_insert</literal>,
+        <literal>Patient_select</literal>, for a search table its name
+        (<literal>Patient_search_family</literal>) and the same with
+        <literal>_clear</literal> for the statement that empties it. The
+        operations call <methodname>DbConn.prepare</methodname> every
+        time, with the text made anew; the connection of each package
+        answers true at once when it has the name, and sends nothing. So
+        PostgreSQL parses and plans a statement once for a connection,
+        and SQLite compiles it once. On SQL Server the connection keeps
+        the text under the name and runs it through
+        <literal>sp_executesql</literal>.</para>
+      <para>What follows from "the name is the statement": two different
+        texts under one name are the first text, silently, for as long
+        as the connection lives. That is why
+        <function>sql_select</function> names its three texts
+        <literal>select</literal>, <literal>version</literal> and
+        <literal>history</literal>, and why a statement whose text
+        depends on anything but the type -- a column chosen at run time,
+        a condition that is there or not -- needs that in its name, or
+        is no named statement at all
+        (<methodname>DbConn.prepare_unnamed</methodname>,
+        <methodname>DbConn.begin_query</methodname>). And a text made
+        for one request that is prepared under a name of its own stays
+        on the connection though it is never run again.</para>
+      <para>No test holds it. It can be seen: with
+        <literal>log_min_duration_statement</literal> set to 0,
+        PostgreSQL logs every parse, bind and execute with the
+        statement's name. Three updates of one
+        <literal>Patient</literal> were sent over one connection to the
+        server, and two single updates over others; counted by the
+        server process of PostgreSQL that ran them:</para>
+      <programlisting language="sh">docker logs <replaceable>container</replaceable> 2>&amp;1 | grep -E ' (parse|execute) Patient_update:' |
+  sed -E 's/^.*UTC \[([0-9]+)\] LOG:  duration: [0-9.]+ ms  (parse|execute) .*/backend \1 \2/' |
+  sort | uniq -c</programlisting>
+      <screen>   3 backend 104 execute
+   1 backend 104 parse
+   1 backend 119 execute
+   1 backend 119 parse
+   1 backend 96 execute
+   1 backend 96 parse</screen>
+    </section>
+
+    <section xml:id="dev-storage-one-transaction">
+      <title>A write is one transaction, and the version it replaces goes to the history first</title>
+      <para><indexterm><primary>database transaction</primary></indexterm>The history row, the new current row, the data of a
+        <literal>Binary</literal> and the search rows of a write are
+        committed together or not at all. Each step sets
+        <literal>ok</literal>, each later step runs only while it is
+        true, and <function>end_transaction</function> is the one place
+        that commits. A new step of a write goes between
+        <function>begin</function> and
+        <function>end_transaction</function> and into that chain; a
+        return between the two leaves a transaction open on a
+        connection that is never given back, or on the thread's own.
+        The order inside is upstream's too:
+        <function>keep_history</function> copies the row that is
+        current, so it runs before the row is changed.</para>
+      <para>An operation that is called with a scope must not end
+        anything. That is why every operation asks the scope in
+        <function>begin</function>,
+        <function>end_transaction</function> and
+        <function>give_back</function> and never commits or releases by
+        itself: an entry of a Bundle's transaction that gave the
+        connection back would hand it to another request while the
+        transaction is still open on it.</para>
+      <para>The turns send a Bundle whose transaction fails
+        (<filename>tools/turns/bundles/transaction-fails.json</filename>)
+        to both servers, which must answer alike
+        (<xref linkend="dev-testing"/>). No test makes a single write
+        fail between two of its statements.</para>
+    </section>
+
+    <section xml:id="dev-storage-locked">
+      <title>An update and a delete look at the current version with the row locked</title>
+      <para><function>lock_current</function> is the first statement of
+        an update, a delete and a rollback, inside the transaction. The
+        next version is the one it read and one more, and
+        <literal>If-Match</literal> is compared with what it read. Read
+        without the lock, two updates of one resource at the same moment
+        would both read version 2 and both go on to write a version 3.
+        The lock is said three ways: the words
+        <literal>FOR UPDATE</literal> behind the statement, the hint
+        behind the table for SQL Server, and for SQLite the transaction
+        itself, which is begun with <literal>BEGIN IMMEDIATE</literal>.
+        A new operation that changes a row it read first begins the same
+        way. No test sends two writes of one resource at once.</para>
+    </section>
+
+    <section xml:id="dev-storage-batch-writes">
+      <title>The search rows of a write are one exchange, and only statements that write go into a batch</title>
+      <para><indexterm><primary><methodname>DbConn.begin_batch</methodname></primary></indexterm><indexterm><primary>round trips to the database</primary></indexterm><indexterm><primary>PostgreSQL</primary><secondary>the search rows of a write in one exchange</secondary></indexterm>Between <methodname>DbConn.begin_batch</methodname> and
+        <methodname>DbConn.send_batch</methodname> nothing is sent on
+        PostgreSQL and <methodname>DbConn.run</methodname> answers true
+        at once, whatever the server will say. So nothing in a batch may
+        read: there are no rows to ask for, and a statement prepared
+        there is taken to answer none. The outcome of all of it is
+        <methodname>DbConn.send_batch</methodname>'s answer, which
+        <function>write_searches</function> hands on beside its own; a
+        caller that drops it commits a write whose search rows the
+        server refused. A refused batch leaves the transaction to be
+        rolled back, which <function>end_transaction</function> does
+        when it is handed false.</para>
+      <para>The batch must not change what is stored: the same
+        statements, in the order they had one by one, inside the
+        transaction that is open. Taking the search rows out of the
+        batch again costs nothing but time; putting a statement into it
+        whose answer the operation needs before it goes on -- the lock,
+        the highest version of a history -- loses that answer. The turns
+        hold that the rows are the same
+        (<xref linkend="dev-storage-same-rows"/>); that it is one
+        exchange is held by no test.</para>
+    </section>
+
+    <section xml:id="dev-storage-foreign-keys">
+      <title>On SQLite every connection turns the foreign keys on</title>
+      <para><indexterm><primary>SQLite</primary><secondary>foreign keys</secondary></indexterm><indexterm><primary>search rows</primary><secondary>of a deleted resource</secondary></indexterm>A delete sends no statement for the search tables. The rows of
+        the resource go because every search table refers to the type's
+        table with <literal>ON DELETE CASCADE</literal>. SQLite keeps
+        such a key only on a connection that has the foreign keys on,
+        and a build of the library may have them on or off by itself:
+        the comment in the provider says that the library upstream ships
+        has them on and the system's own has not. So
+        <methodname>SqliteProvider.initialize</methodname> hands
+        <literal>PRAGMA foreign_keys = ON</literal> to
+        <function>configure</function> as the script every connection
+        runs when it is opened. A connection opened another way would
+        leave the search rows of deleted resources behind, and a
+        resource created again under the id would meet them: a search
+        table's key is the number of the row and the id of the resource.
+        The run in <xref linkend="dev-storage-rows"/> shows the rows
+        gone after a delete on SQLite; the turns with
+        <envar>FIRE_DATABASE</envar> set to <literal>sqlite</literal>
+        compare the search rows of both servers there.</para>
+    </section>
+
+    <section xml:id="dev-storage-refused-alike">
+      <title>What PostgreSQL refuses, the runtime refuses for the databases that would take it</title>
+      <para>PostgreSQL reads a time into a
+        <literal>TIMESTAMPTZ</literal> and refuses a statement with one
+        it cannot read; the write fails. SQLite stores any text in a
+        column of text. A resource whose instant in a column of its own
+        is nonsense would be stored there, and whatever reads that
+        column later would meet it. So a create and an update ask
+        <function>instants_readable</function> first where the database
+        is not PostgreSQL, and fail as PostgreSQL makes them fail. The
+        same thought is in <function>sql_purge</function>, which reads
+        the bound itself where the database would not. A new column or
+        parameter of a type the lenient database does not check gets its
+        check here. The steps of the turns
+        (<filename>tools/turns/steps.txt</filename>) have a write whose
+        <literal>Provenance</literal> is recorded at
+        <literal>nonsense</literal>, sent to both servers on each
+        database.</para>
+    </section>
+
+    <section xml:id="dev-storage-kind-shared">
+      <title>Which database is in use is stored once, before the threads are there, in a shared cell</title>
+      <para><indexterm><primary><function>database_in_use</function></primary></indexterm><function>initialize</function> stores the kind in
+        <literal>database_kind</literal>, a
+        <literal>shared atomic</literal> of
+        <filename>packages/fhir/0.1.0/fhir/Database.scaly</filename>,
+        through <literal>scaly_atomic_store_u64</literal>, and
+        <function>database_in_use</function> loads it. An ordinary
+        global of Scaly is each thread's own, as the comment there says:
+        stored by the thread that starts the server, it would not be
+        what the threads that serve requests read, and every operation
+        of
+        <filename>packages/fhir/0.1.0/fhir/Repository.scaly</filename>
+        answers <constant>FAILED</constant> for a kind of 0. The same
+        holds for <literal>database_fresh</literal> and for the model's
+        index (<function>model_install</function>), and it is why the
+        packages are told where to connect
+        (<function>configure</function>,
+        <function>tds_configure</function>) before the first request and
+        keep that in a shared cell of their own. A new thing all threads
+        must know goes the same way. Any request to a started server
+        that reaches the database holds it.</para>
+    </section>
+
+    <section xml:id="dev-storage-version-last">
+      <title>An upgrade step is one transaction that ends with the version, and the steps run in the model's order</title>
+      <para><indexterm><primary>upgrade steps</primary></indexterm><indexterm><primary>version of the database</primary></indexterm>The version in <literal>dbinfo</literal> says which steps a
+        database has behind it, and nothing else does. So the version is
+        written by the step, as the last thing in the step's
+        transaction: a step that fails is rolled back with its version,
+        and the next start runs it again. A version written before the
+        step's work, or outside its transaction, would let a start that
+        broke off pass over the step for good.</para>
+      <para><function>upgrade_database</function> reads the version once
+        and compares every step with that one reading, so the steps must
+        stand in the model in rising order: a step that comes behind a
+        higher one would be run after it and write a lower version over
+        the higher. So must the last of them not go beyond the model's
+        own version, or the database it leaves would be newer than the
+        software that made it, and refused at the next start.
+        <function>upgrade_database</function> looks at both before the
+        first step and at every start, says <literal>Nothing is
+        upgraded</literal> with the versions that are wrong, and the
+        server does not start. And a database
+        newer than the software is refused before any of it
+        (<function>prepare_schema</function>): the server does not know
+        the steps such a database has behind it. What is not looked for
+        is the opposite: a database that is behind the model, and no
+        step that lifts it, is served as it is, without a word.</para>
+      <para>Held by <filename>tools/upgrade-test.sh</filename> on each
+        database: two steps, the version both servers leave, the schema,
+        the rows the steps wrote, and the lines both servers print for
+        each step must be the same. What makes a start fail is held by
+        <filename>tools/checks/start.sh</filename>, on SQLite: servers
+        built with steps out of order, with one beyond the model's
+        version, with seed data that do not go in, and a database that
+        is newer.</para>
+    </section>
+
+    <section xml:id="dev-storage-unbuilt-actions">
+      <title>An upgrade action the server cannot do fails the step by its name</title>
+      <para>The generator writes <literal>applybundle</literal> and
+        <literal>datamigration</literal> into a step's record though the
+        runtime does neither, and <function>upgrade_step</function>
+        prints which one it met and fails. That is on purpose. Left out
+        of the record, such a step would run its SQL, write its version
+        and leave a database that says it is at a version whose data was
+        never moved. An action that is added to upstream's generator is
+        added to <function>scaly-upgrade-action</function> in
+        <filename>codegen/model.scm</filename> in the same change: as
+        something <function>upgrade_step</function> does, or as
+        something it refuses by name. Where that is forgotten, the last
+        branch of <function>upgrade_step</function> refuses it all the
+        same, as an action that is not known to this server; it stays
+        the last branch, behind every action the server
+        does.</para>
+      <para>Held by <filename>tools/checks/start.sh</filename>, which
+        builds a server whose model has a step with an action nobody
+        knows, and starts it: status 3, and the action named. That
+        <literal>applybundle</literal> and
+        <literal>datamigration</literal> are refused is read from the
+        code.</para>
+    </section>
+  </section>
+
+  <section xml:id="dev-storage-tests">
+    <title>The Scripts That Hold It</title>
+    <para>They are described in <xref linkend="dev-testing"/>. The first
+      three put the two servers side by side; each takes
+      <envar>FIRE_DATABASE</envar> with <literal>postgresql</literal>,
+      <literal>sqlite</literal> or <literal>sqlserver</literal>. The
+      last asks the Scaly server alone.</para>
+    <variablelist>
+      <varlistentry>
+        <term><command>tools/measure.sh turns</command><indexterm><primary><filename>tools/measure.sh</filename></primary></indexterm></term>
+        <listitem>
+          <para>the rows either server writes, the search rows, and each
+            server reading what the other wrote.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>tools/variant-test.sh</filename><indexterm><primary><filename>tools/variant-test.sh</filename></primary></indexterm></term>
+        <listitem>
+          <para>a changed model
+            (<filename>tools/variants/nohistory/</filename>: two types
+            that keep no history): the schema both servers make, the
+            answers, and the rows.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>tools/upgrade-test.sh</filename><indexterm><primary><filename>tools/upgrade-test.sh</filename></primary></indexterm></term>
+        <listitem>
+          <para>a database lifted by two upgrade steps: version,
+            schema, rows, and the lines printed.</para>
+        </listitem>
+      </varlistentry>
+      <varlistentry>
+        <term><filename>tools/checks/start.sh</filename><indexterm><primary><filename>tools/checks/start.sh</filename></primary></indexterm></term>
+        <listitem>
+          <para>what a start refuses, with the status and the line of
+            each: connection strings, files that cannot be written,
+            seed data, upgrade steps. The cases with a PostgreSQL that
+            is there run where <envar>FIRE_CHECK_PG</envar> names
+            one.</para>
+        </listitem>
+      </varlistentry>
+    </variablelist>
+    <para>A change to a file of this chapter owes the turns on all three
+      databases: nearly every line here is said three ways, and only one
+      of them is in front of the one who writes it. Without the C#
+      server at hand, the smallest honest look is the one this chapter
+      took: a server on SQLite and one on PostgreSQL, the same requests
+      to both, and the rows read with <command>sqlite3</command> and
+      <command>psql</command>.</para>
+  </section>
+</chapter>

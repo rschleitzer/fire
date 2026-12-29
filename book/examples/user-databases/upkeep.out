@@ -1,0 +1,58 @@
+== before
+history|p1|1|UPDATE
+current|p1|2|
+current|p2|1|
+current|p3|1|
+== the current version of p1 taken back
+{"resourceType":"Patient","id":"p1","name":[{"family":"Chalmers","given":["Peter"]}],"meta":{"versionId":"1","lastUpdated":"<time>"}}
+current|p1|1|
+current|p2|1|
+current|p3|1|
+== a version that is not the current one
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-found","diagnostics":"Patient/p1 rollback failed"}]}
+== the only version taken back
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"Patient/p1 has no earlier version to roll back to"}]} 409
+200
+current|p1|1|
+current|p2|1|
+current|p3|1|
+== p2 and p3 deleted, p2 brought back
+{"resourceType":"Patient","id":"p2","name":[{"family":"Windsor","given":["Mary"]}],"meta":{"versionId":"2","lastUpdated":"<time>"}}
+current|p1|1|
+history|p2|1|DELETE
+current|p2|2|
+history|p3|1|DELETE
+== all deleted Patients brought back
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"1 Patient resource(s) restored"}]}
+current|p1|1|
+history|p2|1|DELETE
+current|p2|2|
+history|p3|1|DELETE
+current|p3|2|
+== p3 deleted again, the deleted purged
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Purge completed for Patient: 1 resource(s) removed"}]}
+current|p1|1|
+history|p2|1|DELETE
+current|p2|2|
+404
+== the indexes
+2552
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Indexes dropped"}]}
+17
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Indexes created"}]}
+2552
+== a search table dropped
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Search table \u0027family\u0027 dropped for Patient"}]}
+503
+503
+== and made again
+{"resourceType":"OperationOutcome","issue":[{"severity":"information","code":"informational","diagnostics":"Search table \u0027family\u0027 created for Patient"}]}
+0|p1|Chalmers
+0|p2|Windsor
+200
+== made a second time
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"Search table \u0027family\u0027 exists already for Patient"}]} 409
+== what the routes refuse
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Search parameter \u0027gender\u0027 has no search table"}]} 400
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Unknown search parameter: nonsense"}]} 400
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"not-supported","diagnostics":"Unknown resource type Nonsense"}]} 400

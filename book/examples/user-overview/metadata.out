@@ -1,0 +1,20 @@
+== its head
+HTTP/1.1 200 OK
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 123917
+
+== how it begins
+{"resourceType":"CapabilityStatement","status":"active","kind":"instance","fhirVersion":"5.0.0","format":["json","xml"],"rest":[{"mode":"server","resource":[
+== the types it names
+146
+== what it says of a type
+{"type":"Patient","interaction":[{"code":"read"},{"code":"vread"},{"code":"update"},{"code":"patch"},{"code":"delete"},{"code":"create"},{"code":"search-type"},{"code":"history-instance"},{"code":"history-type"}],"versioning":"versioned","conditionalCreate":true,"conditionalUpdate":true,"conditionalDelete":"multiple","searchParam":[{"name":"_id","type":"token"},{"name":"_lastUpdated","type":"date"}
+== the search parameters of that type
+24
+== how it ends
+"interaction":[{"code":"transaction"},{"code":"batch"},{"code":"history-system"}]}]}
+
+== in XML
+Content-Type: application/fhir+xml

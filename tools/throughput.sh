@@ -26,6 +26,12 @@
 #   FIRE_SCALY_HOME a Scaly checkout to build the Scaly server with
 #   FIRE_LOAD (thousands of resources of each type, 1 to 9: 2)
 #   FIRE_SECONDS (10 a scenario)   FIRE_CONNECTIONS (64)
+#   FIRE_HTTP_PORT (the server under load: 5585)
+#   FIRE_PG_PORT (the throwaway PostgreSQL: 55438)
+#   FIRE_MEASURE (reports and logs, in throughput below it: ~/.cache/fire-measure)
+# The C# server is the generated one under upstream/server. Only the server
+# and the container a run started are stopped, and a port that is taken
+# ends it.
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WHAT=${1:-both}
@@ -34,25 +40,37 @@ THOUSANDS=${FIRE_LOAD:-2} SECONDS_EACH=${FIRE_SECONDS:-10} CONNECTIONS=${FIRE_CO
 N=$((THOUSANDS * 1000))
 # a random id of the loaded, as oha makes a URL from a pattern
 ANY="[0-$((THOUSANDS - 1))][0-9]{3}"
-PG_NAME=fire-throughput-pg PG_PORT=55438 PG_PASSWORD=throwaway PORT=5585
+PG_NAME="fire-throughput-pg-$$" PG_PORT="${FIRE_PG_PORT:-55438}" PG_PASSWORD=throwaway PORT="${FIRE_HTTP_PORT:-5585}"
 # (the address by number: the Scaly server listens on 127.0.0.1, and a load
 # generator that tries ::1 for `localhost` counts refused connections)
 BASE="http://127.0.0.1:$PORT"
 SCENARIOS=${FIRE_SCENARIOS:-"metadata read search reference update create"}
 die() { echo "throughput: $*" >&2; exit 1; }
+case "$WHAT" in postgresql|sqlite) DATABASES=$WHAT ;; both) DATABASES="postgresql sqlite" ;; *) die "usage: tools/throughput.sh [postgresql|sqlite|both]" ;; esac
 command -v oha > /dev/null || die "oha is not on the PATH (brew install oha)"
-SERVER_PID=""
+[ -f "$ROOT/upstream/server/Fire.csproj" ] || die "upstream/server is not generated -- run upstream/fire.sh first"
+SERVER_PID="" PG_ID=""
 stop_server() {
-  [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null && wait "$SERVER_PID" 2>/dev/null
+  [ -z "$SERVER_PID" ] || { kill "$SERVER_PID" 2>/dev/null; wait "$SERVER_PID" 2>/dev/null; }
   SERVER_PID=""
-  local left; left=$(lsof -nP -t -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null)
-  [ -z "$left" ] || { kill $left 2>/dev/null; sleep 1; }
 }
-trap 'stop_server; docker rm -f -v "$PG_NAME" > /dev/null 2>&1' EXIT
+stop_database() {
+  [ -z "$PG_ID" ] || docker rm -f -v "$PG_ID" > /dev/null 2>&1
+  PG_ID=""
+}
+trap 'stop_server; stop_database' EXIT
+trap 'exit 130' INT TERM
+listening() { lsof -nP -iTCP:"$1" -sTCP:LISTEN > /dev/null 2>&1; }
+ports_free() {
+  ! listening "$PORT" || die "port $PORT is taken (FIRE_HTTP_PORT names another)"
+  [ "$1" = sqlite ] || ! listening "$PG_PORT" || die "port $PG_PORT is taken (FIRE_PG_PORT names another)"
+}
+for d in $DATABASES; do ports_free "$d"; done
 mkdir -p "$WORK"
 
 echo "throughput: building both servers for release"
-"$ROOT/tools/generate.sh" > "$WORK/generate.log" 2>&1 || die "tools/generate.sh"
+"$ROOT/tools/generate.sh" > "$WORK/generate.log" 2>&1 || { cat "$WORK/generate.log" >&2; die "tools/generate.sh"; }
+mkdir -p "$ROOT/server/build"
 # (FIRE_SCALY_HOME: a Scaly checkout to build it with, as tools/measure.sh)
 if [ -n "${FIRE_SCALY_HOME:-}" ]; then
   (cd "$ROOT" && SCALY_HOME="$FIRE_SCALY_HOME" "$FIRE_SCALY_HOME/scalyc/build/scaly" build server/fire.scaly -o server/build/fire-release --release) > "$WORK/build.s.log" 2>&1 || { cat "$WORK/build.s.log" >&2; die "the Scaly server does not build"; }
@@ -79,11 +97,11 @@ scenario() {
 # measure <database> <server>
 measure() {
   local database=$1 server=$2 kind connection out="$WORK/$1.$2"
+  ports_free "$database"
   if [ "$database" = sqlite ]; then
     rm -rf "$out.db"*; kind=Sqlite connection="Data Source=$out.db"
   else
-    docker rm -f -v "$PG_NAME" > /dev/null 2>&1
-    docker run -d --rm --name "$PG_NAME" -e POSTGRES_PASSWORD="$PG_PASSWORD" -e POSTGRES_DB=Fire -p "127.0.0.1:$PG_PORT:5432" postgres:18 > /dev/null || die "no PostgreSQL"
+    PG_ID=$(docker run -d --rm --name "$PG_NAME" -e POSTGRES_PASSWORD="$PG_PASSWORD" -e POSTGRES_DB=Fire -p "127.0.0.1:$PG_PORT:5432" postgres:18) || die "no PostgreSQL"
     until docker exec "$PG_NAME" pg_isready -q -h 127.0.0.1 -U postgres -d Fire 2> /dev/null; do sleep 0.5; done
     kind=PostgreSql connection="Host=localhost;Port=$PG_PORT;Database=Fire;Username=postgres;Password=$PG_PASSWORD"
   fi
@@ -101,8 +119,7 @@ measure() {
     i=$((i+1)); [ $i -lt 240 ] || die "the $server server does not answer"; sleep 0.5
   done
   python3 "$ROOT/tools/throughput/load.py" "$BASE" "$N" > "$out.load" 2>&1 || { cat "$out.load" >&2; die "the load on $server, $database"; }
-  local s pid before
-  pid=$(lsof -nP -t -iTCP:"$PORT" -sTCP:LISTEN | head -1)
+  local s pid=$SERVER_PID before
   for s in $SCENARIOS; do
     # a short run first, not counted: connections, statements, the JIT
     scenario "$s" 3s > /dev/null 2>&1
@@ -116,7 +133,7 @@ measure() {
   done
   ps -o rss= -p "$pid" | tr -d ' ' > "$out.rss"
   stop_server
-  [ "$database" = sqlite ] || docker rm -f -v "$PG_NAME" > /dev/null 2>&1
+  stop_database
 }
 
 # instructions <oha report>: thousands of instructions a request, and the share of the
@@ -162,7 +179,6 @@ print('%.0f %.2f %s %s %d' % (r['summary']['requestsPerSec'], cores, ms(lat.get(
 PY
 }
 
-case "$WHAT" in postgresql|sqlite) DATABASES=$WHAT ;; both) DATABASES="postgresql sqlite" ;; *) die "usage: tools/throughput.sh [postgresql|sqlite|both]" ;; esac
 for d in $DATABASES; do
   for s in scaly csharp; do
     echo "throughput: $s on $d"
