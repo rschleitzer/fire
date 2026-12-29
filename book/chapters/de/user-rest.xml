@@ -718,16 +718,24 @@ Content-Length: 273
 "code":"invalid",
 "diagnostics":"Resource ID in body (other) does not match the resource found (38ef176b-2f05-4857-8781-3a29201560fb)"}]}</screen>
       <para>Ein <literal>If-Match</literal> wird wie bei einer
-        Aktualisierung an der Version der gefundenen Ressource geprüft;
-        findet die Suche nichts, so wird es nicht beachtet.</para>
-      <para>Findet die Suche nichts, so wird die Ressource angelegt: unter
+        Aktualisierung an der Version der gefundenen Ressource geprüft.
+        Nennt es eine Version und findet die Suche nichts, so wird nichts
+        angelegt:</para>
+      <programlisting language="sh">curl -i -X PUT -H "$JSON" -H 'If-Match: W/"2"' -d \
+  '{"resourceType":"Patient","gender":"female"}' \
+  "$BASE/Patient?identifier=urn:example:mrn|00000"</programlisting>
+      <screen>HTTP/1.1 412 Unknown
+...
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"conflict",
+"diagnostics":"If-Match names version 2, but no Patient matches the search"}]}</screen>
+      <para>Ist keine solche Version genannt und findet die Suche nichts,
+        so wird die Ressource angelegt: unter
         der ID, die der Rumpf nennt, wenn er eine nennt, sonst unter einer
         neuen UUID. (Eine ID, die nicht die Form hat, die für die ID einer
         Aktualisierung gilt, wird hier mit Status 400 und
         <literal>Invalid resource ID format</literal> – ungültige Form der
-        ID – abgelehnt. Eine ID, die eine Ressource des Typs schon hat, wird
-        mit Status 503 beantwortet, obwohl der Datenbank nichts fehlt, und
-        nichts wird geschrieben.) In beiden Fällen antwortet der Server mit
+        ID – abgelehnt.) In beiden Fällen antwortet der Server mit
         Status 201 und einer <literal>Location</literal>:</para>
       <programlisting language="sh">curl -i -X PUT -H "$JSON" -d '{"resourceType":"Patient","id":"seven",
 "identifier":[{"system":"urn:example:mrn","value":"77777"}],
@@ -737,6 +745,15 @@ Date: Tue, 29 Dec 2026 12:26:54 GMT
 Location: http://localhost:5830/fire/Patient/seven/_history/1
 ETag: W/"1"
 ...</screen>
+      <para>Nennt der Rumpf die ID einer Ressource, die da ist, und hat die
+        Suche nichts gefunden, so verlangt er zweierlei zugleich: Diese
+        Ressource ist nicht die gesuchte, und ihre ID ist nicht frei. Das
+        wird abgelehnt, und die Ressource bleibt, wie sie ist:</para>
+      <screen>HTTP/1.1 409 Unknown
+...
+{"resourceType":"OperationOutcome","issue":[{"severity":"error",
+"code":"conflict",
+"diagnostics":"Patient/seven is there, but does not match the search"}]}</screen>
       <para>Mehr als ein Treffer wird abgelehnt, und ebenso ein
         <literal>PUT</literal> an den Typ ohne Query-String:</para>
       <screen>HTTP/1.1 412 Unknown
@@ -998,18 +1015,19 @@ Content-Length: 149
         weniger Ressourcen passen. Bei einem zusammengesetzten Parameter zählen die
         Ressourcen mit seinem Code, und zwar die, die nach den übrigen
         Kriterien noch bleiben.</para>
-      <para>Ein bedingtes Löschen wird auch bei einem
-        <literal>:not</literal> abgelehnt, dessen Wert keine Ressource des
+      <para>Ein bedingtes Löschen und ein bedingtes Aktualisieren werden auch
+        bei einem <literal>:not</literal> abgelehnt, dessen Wert keine Ressource des
         Typs hat: <computeroutput>Criterion 'status:not' cannot be applied:
         nothing has the value it excludes</computeroutput> (nichts hat den
         Wert, den es ausschließt). Ein solches <literal>:not</literal>
         trifft auf jede Ressource zu, und ein Wert, in dem ein Fehler
         steckt, sieht aus wie der richtige. Die Regel trifft auch ein
         Löschen, das genau so gemeint ist: das der Tasks, die nicht
-        abgeschlossen sind, solange kein Task abgeschlossen ist. Löschen
-        Sie nach dem, was die Ressourcen sind, oder sorgen Sie dafür, dass
-        es den Wert gibt, der ausgeschlossen werden soll. Beim bedingten Anlegen und
-        Aktualisieren wird das nicht geprüft.</para>
+        abgeschlossen sind, solange kein Task abgeschlossen ist. Nennen
+        Sie, was die Ressourcen sind, oder sorgen Sie dafür, dass es den
+        Wert gibt, der ausgeschlossen werden soll. Beim bedingten Anlegen
+        wird das nicht geprüft: Was es findet, lässt es, wie es
+        ist.</para>
       <para>Was schon eine Suche ablehnt – einen Parameter, den der Typ
         nicht hat, ein <literal>_lastUpdated</literal>, das kein Datum
         ist –, behält den Wortlaut der Suche (<literal>Unknown search

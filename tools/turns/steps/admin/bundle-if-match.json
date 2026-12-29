@@ -1,0 +1,5 @@
+{"resourceType":"Bundle","type":"batch","entry":[
+ {"request":{"method":"PUT","url":"Patient/zz{S}-im1","ifMatch":"W/\"3\""},"resource":{"resourceType":"Patient","id":"zz{S}-im1"}},
+ {"request":{"method":"PUT","url":"Patient/zz{S}-im2","ifMatch":"*"},"resource":{"resourceType":"Patient","id":"zz{S}-im2"}},
+ {"request":{"method":"PUT","url":"Patient/zz{S}-im2","ifMatch":"W/\"1\""},"resource":{"resourceType":"Patient","id":"zz{S}-im2","gender":"male"}},
+ {"request":{"method":"PUT","url":"Patient/zz{S}-im2","ifMatch":"W/\"1\""},"resource":{"resourceType":"Patient","id":"zz{S}-im2"}}]}

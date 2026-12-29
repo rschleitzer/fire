@@ -585,8 +585,11 @@ dazzle:I: maximum number of errors (200) reached; change with -E option</screen>
       <function>search-is-served?</function>: alle mit einer Spalte oder
       mit einer Tabelle für einen der sieben einfachen Typen, dazu
       <literal>_lastUpdated</literal> und von den zusammengesetzten vier,
-      die mit Namen genannt sind. Wie eine Tabelle gefüllt und abgefragt
-      wird, sagt <xref linkend="dev-search"/>.</para>
+      die mit Namen genannt sind. <function>search-is-cast?</function> und, bei einem Datum,
+      <function>search-is-date-list?</function> sagen, welche Suchen gelesen
+      werden, indem ihre Pfade durchlaufen werden, darunter die meisten,
+      deren Pfad durch andere Elemente führt
+      (<xref linkend="dev-search-one-or-list"/>). Wie eine Tabelle gefüllt und abgefragt wird, sagt <xref linkend="dev-search"/>.</para>
     <para>Zweierlei wird geschrieben und nicht gelesen. Die Komponenten
       eines zusammengesetzten Parameters stehen im Modell für alle bis auf
       einige wenige der zusammengesetzten Parameter, die HL7 definiert,

@@ -701,7 +701,7 @@ s search_family each name family
 s search_given eachlist name given
 t search_deceased variant deceasedBoolean:b deceasedDateTime:t
 d search_birthdate date birthDate
-r search_link refin link other</screen>
+r search_link reach link.other:r</screen>
     <para>The first line is of a parameter that is a column and has no
       table: its kind is <literal>i</literal>, the name is the one its
       table would have, and behind the word <literal>inline</literal>

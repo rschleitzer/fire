@@ -186,7 +186,8 @@
               (<literal>W/"3"</literal> oder die Nummer allein) geschieht das
               nur, wenn die genannte Version die aktuelle ist; sonst 409,
               <computeroutput>Version conflict</computeroutput>
-              (Versionskonflikt).</entry>
+              (Versionskonflikt), oder 412, wenn es die Ressource nicht
+              gibt.</entry>
           </row>
           <row>
             <entry><literal>DELETE <replaceable>Typ</replaceable>/<replaceable>ID</replaceable></literal></entry>
@@ -270,10 +271,13 @@
       </listitem>
       <listitem>
         <para>Ein <literal>ifMatch</literal> wird an der Ressource geprüft,
-          die da ist. Ist keine da, legt der Eintrag die Ressource an; ein
-          <literal>PUT</literal>, das für sich allein gesendet wird, wird in
-          diesem Fall abgelehnt
-          (<xref linkend="user-rest-if-match"/>).</para>
+          die da ist. Ist keine da, scheitert der Eintrag mit 412 und legt
+          nichts an, wie ein <literal>PUT</literal>, das für sich allein
+          gesendet wird (<xref linkend="user-rest-if-match"/>):
+          <computeroutput>If-Match names version 3, but there is no
+          Patient/nobody</computeroutput> (If-Match nennt Version 3, aber
+          es gibt keinen Patient/nobody). Eine Transaktion mit einem
+          solchen Eintrag wird als Ganzes abgelehnt.</para>
       </listitem>
       <listitem>
         <para><indexterm><primary>Bundle</primary><secondary>Suche in einem Eintrag</secondary></indexterm>Eine

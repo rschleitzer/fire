@@ -121,7 +121,7 @@ for the C# server and, for the first, a checkout of
 | | |
 |---|---|
 | `tools/measure.sh both` | pyrtest, 259 black-box tests over HTTP, against each server |
-| `tools/measure.sh turns` | the servers take turns on ONE database: more than 460 requests and 353 writing steps must be answered alike (status, content type, body), and every row either writes must be the same |
+| `tools/measure.sh turns` | the servers take turns on ONE database: more than 460 requests and 369 writing steps must be answered alike (status, content type, body), and every row either writes must be the same |
 | `tools/measure.sh client` | the client's test against each server, and each server's orderly end on SIGTERM |
 | `tools/measure.sh checks` | `tools/checks/`: what the Scaly server alone must hold |
 | `tools/variant-test.sh nohistory`, `tools/upgrade-test.sh` | the same comparison for a changed model, and for a database lifted by upgrade steps |

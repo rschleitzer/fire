@@ -927,7 +927,7 @@ client: csharp ended in order on SIGTERM</screen>
           </row>
           <row>
             <entry><filename>tools/checks/writes.sh</filename></entry>
-            <entry>a version taken in and a PUT inside a Bundle are of the type and under the id their address names; the rollback of an only version is refused</entry>
+            <entry>a version taken in and a PUT inside a Bundle are of the type and under the id their address names; the rollback of an only version is refused; a write that names a version creates nothing where there is none, and a conditional update leaves alone what its search did not find</entry>
           </row>
           <row>
             <entry><filename>tools/checks/small.sh</filename></entry>
@@ -961,6 +961,10 @@ client: csharp ended in order on SIGTERM</screen>
             <entry><filename>tools/checks/binary.sh</filename></entry>
             <entry>a Binary read as its bytes goes out as it came in, with the header fields that keep a browser from running it</entry>
           </row>
+          <row>
+            <entry><filename>tools/checks/parameters.sh</filename></entry>
+            <entry>every search parameter of every type finds a resource that has what it asks for, but for those listed with a reason in <filename>tools/checks/parameters.txt</filename>; a type, or a type and a parameter, behind the script's name asks for them alone (<xref linkend="dev-search-one-or-list"/>)</entry>
+          </row>
         </tbody>
       </tgroup>
     </informaltable>
@@ -972,7 +976,7 @@ client: csharp ended in order on SIGTERM</screen>
 alive: passed -- 4 checks
 admin: passed -- 217 checks
 origin: passed -- 112 checks
-writes: passed -- 43 checks
+writes: passed -- 74 checks
 checks: passed -- 4 scripts</screen>
     <para>A check that fails says a line for each thing that was not so
       and goes on, and the run ends with status 1. This is what
@@ -981,7 +985,7 @@ checks: passed -- 4 scripts</screen>
       out:</para>
     <screen>writes: FAIL -- an Observation taken in as a Patient: expected 400, got 200
 ...
-writes: FAILED -- 32 of 43 checks
+writes: FAILED -- 53 of 74 checks
 checks: FAILED -- 1 of 1 scripts</screen>
     <para><indexterm><primary><envar>FIRE_SERVER</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PORT</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PG</envar></primary></indexterm>Four
       variables choose what is checked. <envar>FIRE_SERVER</envar> names
@@ -1066,7 +1070,14 @@ finish</programlisting>
         there. A new case of a criterion is a line of
         <filename>tools/checks/criteria.txt</filename>, with tabs
         between the request, the status, the number of resources left
-        and the words of the refusal.</para>
+        and the words of the refusal. A line of
+        <filename>tools/checks/parameters.txt</filename> names a type, a
+        parameter with the number of its path, and the question that is
+        not answered (<literal>*</literal> for all of them), under a comment with the reason. It is taken out
+        when the server answers it, or the check fails.
+        <command>tools/checks/parameters.sh rows</command> and the names
+        of two databases compares the rows of their search
+        tables.</para>
     </section>
 
     <section xml:id="dev-testing-pages">

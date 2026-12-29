@@ -155,7 +155,7 @@ t search_identifier identifier identifier
 t search_phone telecom telecom phone
 d search_birthdate date birthDate
 r search_general_practitioner ref generalPractitioner
-r search_link refin link other</screen>
+r search_link reach link.other:r</screen>
     <para>Das erste Feld ist die Art der Tabelle: <literal>s</literal>
       String, <literal>t</literal> Token, <literal>d</literal> Datum,
       <literal>r</literal> Referenz, <literal>n</literal> Zahl,
@@ -165,9 +165,9 @@ r search_link refin link other</screen>
       gelesen wird; dahinter stehen die Member, die zu lesen sind.
       <literal>each name family</literal> heißt „von jedem Element des
       Arrays <literal>name</literal> der Member
-      <literal>family</literal>“, <literal>refin link other</literal> heißt
-      „die Referenz <literal>other</literal> jedes Elements von
-      <literal>link</literal>“. Der Kopf von
+      <literal>family</literal>“, <literal>reach link.other:r</literal> heißt
+      „was der Pfad <literal>link.other</literal> erreicht, als Referenz
+      gelesen“. Der Kopf von
       <filename>codegen/search.scm</filename> führt alle Gestalten mit ihrer
       Bedeutung auf. Der Generator wählt eine Gestalt mit den Prädikaten des
       C#-Generators, dessen Dateien er liest
@@ -295,14 +295,16 @@ r search_link refin link other</screen>
       <function>row_width</function>.</para>
     <para>Die Routine verzweigt nach der Gestalt. Die einfachen Gestalten
       lesen einen Member der Ressource und sind damit fertig; die Gestalten,
-      die ein Array durchlaufen (<literal>names</literal>,
+      die die Elemente eines Members durchlaufen (<literal>names</literal>,
       <literal>each</literal>, <literal>identifier</literal>,
-      <literal>telecom</literal>, <literal>ccin</literal>,
-      <literal>refin</literal> und ihre Verwandten), teilen sich die
-      Schleife am Ende der Routine. Zwei Gestalten folgen Pfaden:
+      <literal>telecom</literal>, <literal>concept</literal> und ihre
+      Verwandten), teilen sich die Schleife am Ende der Routine; sie nimmt
+      einen Member, der ein einzelner Wert ist, als Liste aus einem
+      (<function>item_count</function>, <function>item_at</function>). Zwei Gestalten folgen Pfaden:
       <literal>reach</literal> (<function>reached_rows</function>: ein Pfad
       wie <literal>component.valueCodeableConcept</literal>, bei dem Arrays
-      unterwegs Element für Element genommen werden, und ein Buchstabe, der
+      unterwegs Element für Element genommen werden und einzelne Werte, wie
+      sie sind, und ein Buchstabe, der
       sagt, wie das Ende gelesen wird) und <literal>quantity</literal>
       (<function>quantity_rows</function>). Für eine Gestalt, zu der die
       Routine keinen Fall hat, schreibt sie keine Zeile und meldet
@@ -548,8 +550,8 @@ r search_link refin link other</screen>
       Suchparameter), und ruft <function>search_matches</function> mit
       eingeschaltetem <varname>strict</varname> auf; dann wird jedes Paar als
       Kriterium gelesen, das die Suche einschränken muss
-      (<xref linkend="dev-search-strict"/>). Bei einem Löschen prüft sie
-      danach, ob irgendetwas den Wert hat, den ein <literal>:not</literal>
+      (<xref linkend="dev-search-strict"/>). Bei einem Löschen und
+      bei einem Aktualisieren prüft sie danach, ob irgendetwas den Wert hat, den ein <literal>:not</literal>
       ausschließt.
       <function>search_matches</function> nimmt auch den
       <varname>scope</varname> einer Transaktion entgegen: Eine Suche
@@ -1330,22 +1332,25 @@ LIMIT $4 OFFSET $5</programlisting>
         <filename>tools/checks/limits.sh</filename> sichert das für eine
         Kette und eine umgekehrte Kette, nicht aber für einen
         zusammengesetzten Parameter.</para>
-      <para>Eine Regel gilt nur für das bedingte Löschen, und sie steht in
-        <function>conditional_matches</function>. Ein
+      <para>Eine Regel gilt nur für die Interaktionen, die wegnehmen, was
+        sie finden, das bedingte Löschen und das bedingte Aktualisieren,
+        und sie steht in <function>conditional_matches</function>. Ein
         <literal>:not</literal>, dessen Wert nichts hat, trifft auf jede
         Ressource zu, und ein solcher Wert ist auch einer, der nur aussieht
         wie ein gespeicherter; keine Liste von Zeichen erfasst alle
         solchen Werte. Deshalb wird im Anschluss an die strenge Suche nach
         jedem Kriterium der Anfrage, das auf <literal>:not</literal> endet,
         einmal für sich allein und ohne das <literal>:not</literal> gesucht,
-        mit einer gewöhnlichen Suche. Findet sie nichts, wird das Löschen abgelehnt, mit
+        mit einer gewöhnlichen Suche. Findet sie nichts, wird die Anfrage abgelehnt, mit
         <literal>: nothing has the value it excludes</literal> (nichts hat
         den Wert, den es ausschließt) hinter dem üblichen Wortlaut, und mit
         dem üblichen Wortlaut allein, wenn schon diese Suche abgelehnt wird
         oder scheitert.
         Die übrigen Kriterien werden dabei nicht beachtet, und auch ein
         Löschen, das genau so gemeint ist, wird abgelehnt.
-        <filename>tools/checks/criteria.txt</filename> sichert das.</para>
+        <filename>tools/checks/criteria.txt</filename> sichert das für das
+        Löschen, <filename>tools/checks/writes.sh</filename> für das
+        Aktualisieren.</para>
       <para>Die IDs einer umgekehrten Kette werden als ein einziger Wert
         weitergereicht, durch Kommas getrennt; eine gespeicherte Referenz
         <literal>Patient/a,b</literal> würde deshalb die Patienten
@@ -1462,7 +1467,7 @@ LIMIT $4 OFFSET $5</programlisting>
         Gestalten nur durch deren Namen und durch nichts sonst.
         <function>search_rows</function> beschwert sich nicht über eine
         Gestalt, die sie nicht kennt: Die Zeile gelangt bis zur Schleife
-        über ein Array, kein Fall passt, und die Tabelle bleibt bei jeder
+        über die Elemente, kein Fall passt, und die Tabelle bleibt bei jeder
         Ressource leer. Der Server startet, schreibt und antwortet, und der
         Parameter findet nichts. Kommt in
         <filename>codegen/search.scm</filename> eine Gestalt hinzu, so kommt
@@ -1471,8 +1476,49 @@ LIMIT $4 OFFSET $5</programlisting>
         am Kopf von <filename>codegen/search.scm</filename>. Der Vergleich
         der Zeilen bemerkt einen fehlenden Fall nur bei einem Typ und einem
         Member, die in einer der Dateien aus
-        <filename>tools/turns/search/</filename> vorkommen; kein Test geht
-        alle Gestalten des Modells durch.</para>
+        <filename>tools/turns/search/</filename> vorkommen; <filename>tools/checks/parameters.sh</filename> bemerkt ihn bei jedem
+        Parameter des Modells.</para>
+    </section>
+
+    <section xml:id="dev-search-one-or-list">
+      <title>Ein Element auf dem Weg zu einem Wert kann eines sein oder eine Liste</title>
+      <para><indexterm significance="preferred"><primary><function>item_at</function></primary></indexterm><indexterm><primary>Pfad eines Suchparameters</primary></indexterm>Ein
+        Pfad des Modells nennt die Member von der Ressource bis zum Wert und
+        sagt nicht, wie viele es jeweils sein dürfen: Der Member
+        <literal>link</literal> eines Patienten ist eine Liste, der Member
+        <literal>medication</literal> eines MedicationRequest ein einzelner
+        Wert. In JSON ist das eine ein Array und das andere nicht. Eine
+        Routine, die nach den Elementen einer Liste fragt und einen
+        einzelnen Wert bekommt, findet kein Element: Die Ressource wird
+        gespeichert, ihre Tabelle bleibt leer, und der Parameter findet
+        nichts. Im C#-Server führt derselbe Fehler zu einer Exception, und
+        eine richtige Ressource wird abgelehnt. Deshalb wird nichts auf dem
+        Weg als Liste oder als einzelner Wert genommen, weil es bei dem
+        Typ, um den es gerade geht, so ist: Ein Suchparameter der Typen
+        String, Token, Referenz und Datum mit einem Pfad aus mehr als
+        einem Member hat die Gestalt <literal>reach</literal>, deren Durchlauf beides
+        nimmt, außer bei den Teilen eines Namens und einer Adresse und bei
+        einem ContactPoint, die eigene Gestalten haben; eine Gestalt, die eine Schleife durchläuft, fragt
+        <function>item_count</function> und <function>item_at</function>,
+        nie die Länge des Arrays; und die Extraktoren in C# fragen
+        <function>Items</function> und <function>Reach</function>
+        (<filename>upstream/codegen/models.scm</filename>). Welche Suchen
+        so gelesen werden, wird an einer Stelle gefragt, mit
+        <function>search-is-cast?</function> und
+        <function>search-is-date-list?</function>, für beide
+        Server.</para>
+      <para>Das sichert <filename>tools/checks/parameters.sh</filename>. Das
+        Skript erzeugt allein aus dem Modell für jeden Pfad jedes
+        Suchparameters jedes Typs die kleinste gültige Ressource, speichert
+        sie und fragt nach ihr mit dem Parameter, mit
+        <literal>:missing</literal> und in <literal>_sort</literal>, bei
+        einer Referenz auch in einer Kette, in <literal>_has</literal> und
+        in <literal>_include</literal>; zusammengesetzte Parameter sind
+        ausgenommen. Was mit Absicht nicht beantwortet wird,
+        steht mit seinem Grund in
+        <filename>tools/checks/parameters.txt</filename>, und auch eine
+        Zeile dort, die nicht stimmt, lässt die Prüfung
+        fehlschlagen.</para>
     </section>
 
     <section xml:id="dev-search-reference-parts">

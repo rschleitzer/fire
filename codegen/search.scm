@@ -3,11 +3,11 @@
 ;   kind table shape arguments
 ; kind is the table's (s string, t token, d date, r reference, n number,
 ; q quantity, u uri), shape names the way upstream's extractor for that table
-; reads the resource -- chosen here as models.scm chooses it, with its own
+; reads the resource (where it reads a list, one alone is taken for a list
+; of one) -- chosen here as models.scm chooses it, with its own
 ; predicates --, and fhir/Search.scaly has one routine per shape:
 ;   names F            every part of every name of the array F
 ;   each F p           of every item of the array F its member at p (a.b)
-;   each2 F s p        of every item of the array s of every item of F, p
 ;   eachlist F p       of every item of F every string of its array p
 ;   address F          every address of F, its parts joined
 ;   addressin F a      the address a of every item of F, its parts joined
@@ -15,28 +15,23 @@
 ;   value F            the string F
 ;   identifier F       system and value of every item of F
 ;   telecom F x        system and value of every item of F (x: of system x)
-;   cc F               the codings of the concept F
-;   cclist F           ... of every concept of the array F
-;   ccpath F p         the array of codings at F.p
-;   ccin F p           the codings of the concept p of every item of F
+;   concept F          the codings of the concept F, or of every one of a list
 ;   variant k:m ...    the first member k that is there, by m (b a boolean,
 ;                      t the word true, v its text; for a date d the value,
 ;                      p a period from its start to its end)
 ;   date F             the date F
 ;   period F           the period F, from its start to its end
-;   dates F p          the date at p of every item of the array F
-;   periods F p        the period p of every item of F, from start to end
-;   path F p           the date at F.p
-;   pathperiod F p     the period at F.p, from its start to its end
 ;   ref F              the reference F, or every one of the array F
-;   refin F p          the reference p of every item of F
-;   refin2 F s p       the reference p of every item of s of every item of F
 ;   number F           the number F, or every one of the array F
 ;   quantity p ...     every quantity the paths p (a.b) reach
 ;   reach p:k ...      what the paths p (a.b) reach, each read as k says
 ;                      (s a string, r a reference, c a concept's codings,
-;                      g a coding, v a plain value) -- a search on one type
-;                      of a choice (models.scm, search-is-cast?)
+;                      g a coding, i system and value of an identifier
+;                      or a contact point (i:x of system x alone),
+;                      v a plain value, d a date, p a period from its start
+;                      to its end) -- a search on one type of a choice, or
+;                      with a path through other elements (models.scm,
+;                      search-is-cast? and search-is-date-list?)
 ;   none               nothing (upstream writes none either)
 ; A parameter that is a column of the resource's own table has a line too,
 ;   i table inline column kind
@@ -97,23 +92,13 @@
                        (last (search-property-last s)))
                     ($ "each " (scaly-part-name first-parts 0 "") " "
                        (scaly-part-name first-parts 1 "") "." (if last (% "name" last) ""))))
-            ((> (length parts) 1)
-                (let ((prop (search-property s))
-                      (last (search-property-last s)))
-                    ($ "each " (if prop (% "name" prop) sn) " "
-                       (scaly-joined (append (map part-field-name (path-middle-parts parts))
-                                             (list (if last (% "name" last) sn)))))))
             ((search-is-collection? s) ($ "list " (or (search-fhir-field-name s) sn)))
             (else ($ "value " (or (search-fhir-field-name s) sn))))))
 
 ; The shape of a token search (token-category and its extractors).
 (define (scaly-token-shape s contactpoints)
-    (let* ((parts (search-path-parts s))
-           (sn (% "name" s))
-           (category (token-category s))
-           (first-prop (if (null? parts) #f (scaly-part-prop (car parts))))
-           (first-field (if first-prop (% "name" first-prop) sn))
-           (first-coll (if first-prop (true? "iscollection" first-prop) #f)))
+    (let* ((sn (% "name" s))
+           (category (token-category s)))
         (cond
             ; repo-token-index-line asks for a ContactPoint before anything else
             ((search-is-contactpoint? s)
@@ -122,16 +107,7 @@
                    (if (string=? "telecom" sn) "-" sn)))
             ((string=? "identifier" category) ($ "identifier " (search-fhir-field-name s)))
             ((string=? "codeableconcept" category)
-                (let* ((multi (> (length parts) 1))
-                       (last-prop (if multi (scaly-part-prop (cadr parts)) #f))
-                       (last-field (if last-prop (% "name" last-prop) sn))
-                       (last-coding (if last-prop
-                           (let ((r (% "ref" last-prop))) (if r (string=? "coding" r) #f)) #f)))
-                    (cond
-                        ((and (not multi) (not first-coll)) ($ "cc " first-field))
-                        ((not multi) ($ "cclist " first-field))
-                        ((and (not first-coll) last-coding) ($ "ccpath " first-field " " last-field))
-                        (else ($ "ccin " first-field " " last-field)))))
+                ($ "concept " (or (search-fhir-field-name s) sn)))
             ((string=? "variant" category)
                 (let ((prop (search-property s)))
                     ($ "variant"
@@ -140,40 +116,16 @@
                                ($ " " (if prop (% "name" prop) sn) (first-letter-upcase vtype) ":"
                                   (case vtype (("boolean") "b") (("dateTime") "t") (else "v")))))
                            (node-list->list (if prop (property-variants prop) (empty-node-list))))))))
-            ((string=? "code-thru-coll" category)
-                (let* ((count (length parts))
-                       (second-prop (if (> count 1) (scaly-part-prop (cadr parts)) #f))
-                       (second-field (if second-prop (% "name" second-prop) sn))
-                       (second-coll (if second-prop (true? "iscollection" second-prop) #f)))
-                    (if (>= count 3)
-                        (let ((third (scaly-part-name parts 2 sn)))
-                            (if second-coll
-                                ($ "each2 " (if first-prop first-field "") " " second-field " " third)
-                                ($ "each " (if first-prop first-field "") " " second-field "." third)))
-                        ($ "each " (if first-prop first-field "") " " second-field))))
             ((search-is-collection? s) ($ "list " (or (search-fhir-field-name s) sn)))
             (else ($ "value " (or (search-fhir-field-name s) sn))))))
 
 ; The shape of a date search (model-date-section).
 (define (scaly-date-shape s)
-    (let* ((parts (search-path-parts s))
-           (sn (% "name" s))
+    (let* ((sn (% "name" s))
            (prop (search-property s))
            (field (if prop (% "name" prop) sn)))
         (cond
-            ((> (length parts) 1)
-                (let* ((first-prop (scaly-part-prop (car parts)))
-                       (first-field (if first-prop (% "name" first-prop) sn))
-                       (first-coll (if first-prop (true? "iscollection" first-prop) #f))
-                       (last-prop (scaly-part-prop (cadr parts)))
-                       (last-field (if last-prop (% "name" last-prop) sn))
-                       (last-ref (if last-prop (% "ref" last-prop) #f))
-                       (period (and last-ref (string=? "period" last-ref))))
-                    ($ (cond ((and first-coll period) "periods ")
-                             (first-coll "dates ")
-                             (period "pathperiod ")
-                             (else "path "))
-                       first-field " " last-field)))
+            ((search-is-date-list? s) (scaly-cast-shape s))
             ((and prop (property-has-variants? prop))
                 ($ "variant"
                    (apply $ (map (lambda (v)
@@ -192,14 +144,7 @@
 
 ; The shape of a reference search (model-ref-section, repo-reference-index-line).
 (define (scaly-reference-shape s)
-    (let* ((parts (search-path-parts s))
-           (sn (% "name" s))
-           (prop (search-property s)))
-        (cond
-            ((<= (length parts) 1) ($ "ref " (if prop (% "name" prop) sn)))
-            ((>= (length parts) 3)
-                ($ "refin2 " (scaly-part-name parts 0 sn) " " (scaly-part-name parts 1 "") " " (scaly-part-name parts 2 "")))
-            (else ($ "refin " (scaly-part-name parts 0 sn) " " (scaly-part-name parts 1 ""))))))
+    ($ "ref " (or (search-fhir-field-name s) (% "name" s))))
 
 (define (scaly-number-shape s)
     (let ((prop (search-property s)))
@@ -217,19 +162,25 @@
                    (let ((path (scaly-joined (quantity-path-keys (car ps)))))
                        (loop (cdr ps) (if (member path seen) seen (cons path seen)))))))))
 
-; The shape of a search on one type of a choice (model-cast-section): its
-; paths, each once, with what stands at their end.
+; The shape of a search read by its paths (model-cast-section): the paths,
+; each once, with what stands at their end.
 (define (scaly-cast-shape s)
     ($ "reach"
-       (let loop ((ps (search-path-nodes s)) (seen '()))
+       (let loop ((ps (search-walked-paths s)) (seen '()))
            (if (null? ps) (apply $ (map (lambda (p) ($ " " p)) (reverse seen)))
                (let ((path ($ (scaly-joined (cast-path-keys (car ps))) ":"
-                              (case (cast-path-adder s (car ps))
+                              (case (if (string=? "date" (% "type" s))
+                                        (if (string=? "period" (downcase-string (cast-path-leaf (car ps)))) "p" "d")
+                                        (cast-path-adder s (car ps)))
+                                  (("d") "d")
+                                  (("p") "p")
                                   (("AddReachedText") "s")
                                   (("AddReachedReference") "r")
                                   (("AddReachedConcept") "c")
                                   (("AddReachedCoding") "g")
-                                  (else "v")))))
+                                  (("AddReachedIdentifier") "i")
+                                  (else "v"))
+                              (let ((system (path-telecom-system (car ps)))) (if system ($ ":" system) "")))))
                    (loop (cdr ps) (if (member path seen) seen (cons path seen))))))))
 
 ; The lines of a resource's search tables.
@@ -269,7 +220,7 @@
 ; A resource's reference parameters, one a line: its name, the path of the
 ; reference in the resource (a.b) and the active types it may point to --
 ; what upstream's SearchHelper answers as GetReferencePropertyName and
-; GetActiveTargetTypes (boilerplate.scm: search-dot-path,
+; GetActiveTargetTypes (boilerplate.scm: search-reference-path,
 ; search-helper-target-case).
 (define (scaly-dot-path parts)
     (if (null? parts) #f
@@ -286,7 +237,7 @@
            (targets-node (if first-path (select-children "targets" first-path) (empty-node-list)))
            (targets (if (node-list-empty? targets-node) '()
                         (node-list->list (children (node-list-first targets-node)))))
-           (path (scaly-dot-path (search-path-parts s))))
+           (path (search-reference-path s)))
         ($ (% "name" s) " " (if path path "-")
            (apply $ (map (lambda (t)
                (if (member (% "resource" t) active-names) ($ " " (% "resource" t)) ""))

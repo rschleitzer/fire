@@ -67,6 +67,51 @@ scaly build server/fire.scaly -o server/build/fire</programlisting>
       browser needs no change.</para>
   </section>
 
+  <section xml:id="install-updating-searchtables">
+    <title>Search Tables an Older Server Left Without Rows</title>
+    <para><indexterm><primary>search table</primary></indexterm>A search
+      asks the rows that were written when a resource was stored. An older
+      fire does not write them for some two hundred search parameters,
+      most of them those whose value lies behind an element that is not
+      a list: the
+      <literal>medication</literal> and the <literal>code</literal> of a
+      MedicationRequest, the <literal>source</literal> of an AuditEvent.
+      Its Scaly server stores such a resource and does not find it by the
+      parameter; its C# server refuses many of these resources with 400.
+      A new server writes the rows for whatever it stores, and adds none to
+      what is there: no start does that. The tables of a type are filled
+      from its resources with the two requests of
+      <xref linkend="user-databases-searchtables"/>, here for every
+      parameter the type has:</para>
+    <programlisting language="sh">for parameter in $(curl -s "http://localhost:5080/fire/SearchParameter?base=MedicationRequest" |
+    grep -o '"code":"[^"]*"' | cut -d'"' -f4); do
+  curl -s -o /dev/null -X POST "http://localhost:5080/admin/dropsearch/MedicationRequest/$parameter"
+  curl -s -o /dev/null -w "$parameter %{http_code}\n" -X POST "http://localhost:5080/admin/createsearch/MedicationRequest/$parameter"
+done</programlisting>
+    <caution>
+      <para>Do this before anybody writes to the database again. Where some
+        resources of a type have their rows and others have none, a
+        conditional delete or update by what something is not
+        (<literal>context-type:not=...</literal>) or by
+        <literal>:missing=true</literal> takes a resource without rows for
+        one that lacks the value, and deletes or replaces it.</para>
+    </caution>
+    <para>A parameter that has no table, such as <literal>status</literal>,
+      refuses the first request with 400; one that is made of others,
+      and <literal>_lastUpdated</literal>, refuse both. That does no
+      harm. The loop prints the status of the second request
+      for each parameter. Where
+      it is not 200 for a parameter that has a table, the table is
+      missing or not filled to the end, on PostgreSQL for instance
+      because a date in one of the stored resources is none: find out
+      why before anybody writes. While a table is gone, the
+      type takes no update and may take no create, so do this when nobody
+      writes, and for the types you have resources of. The example
+      <filename>book/examples/install-updating/searchtables.sh</filename>
+      takes the rows of one table away and does this: the search finds one
+      MedicationRequest, then none, and afterwards one again.</para>
+  </section>
+
   <section xml:id="install-updating-version">
     <title>The Version of a Database</title>
     <para><indexterm significance="preferred"><primary>version</primary><secondary>of the model</secondary></indexterm><indexterm><primary>version</primary><secondary>of a database</secondary></indexterm>The

@@ -248,8 +248,8 @@
           (<xref linkend="user-not-here-search"/>).</para>
       </listitem>
       <listitem>
-        <para>Ein bedingtes Löschen mit <literal>:not</literal> wird mit
-          400 abgelehnt, wenn keine Ressource des Typs den Wert hat, der
+        <para>Ein bedingtes Löschen oder Aktualisieren mit
+          <literal>:not</literal> wird mit 400 abgelehnt, wenn keine Ressource des Typs den Wert hat, der
           ausgeschlossen wird, auch wenn es so gemeint ist: Die Tasks,
           die nicht abgeschlossen sind, lassen sich auf diesem Weg erst
           löschen, wenn einer abgeschlossen ist
@@ -272,10 +272,10 @@
       </listitem>
       <listitem>
         <para>Ein bedingtes Aktualisieren, das nichts findet und dessen
-          Rumpf die ID einer vorhandenen Ressource nennt, wird mit 503
-          beantwortet und mit der Meldung, der Datenspeicher sei nicht
-          verfügbar. Geschrieben wird nichts, und ein neuer Versuch hilft
-          nicht.</para>
+          Rumpf die ID einer vorhandenen Ressource nennt, wird mit 409
+          abgelehnt: Die Suche hat diese Ressource nicht gefunden, und
+          geschrieben wird nichts
+          (<xref linkend="user-rest-conditional-update"/>).</para>
       </listitem>
       <listitem>
         <para><literal>_summary</literal>,
@@ -356,7 +356,8 @@
         <para><literal>_sort</literal> nimmt nur an, wofür das Modell
           eine Sortierung hat: Ein ganzer Name
           (<literal>name</literal>) und <literal>_id</literal> werden
-          abgelehnt, ebenso <literal>_sort:desc</literal>; absteigend
+          abgelehnt, ebenso eine URI, eine Quantity und
+          <literal>_sort:desc</literal>; absteigend
           sortiert das Minuszeichen.</para>
       </listitem>
       <listitem>
@@ -432,11 +433,31 @@
           <literal>v</literal> aus jedem System.</para>
       </listitem>
       <listitem>
-        <para>Der Parameter <literal>probability</literal> von
-          RiskAssessment findet nichts: Der Server liest den Wert dafür
-          nicht, und so findet
+        <para>Eine Zahl hinter anderen Elementen wird nicht gelesen. Deshalb
+          findet der Parameter <literal>probability</literal> von
+          RiskAssessment nichts, ebenso wenig
+          <literal>recruitment-actual</literal> und
+          <literal>recruitment-target</literal> von ResearchStudy und
+          <literal>factor-override</literal> von ChargeItem; und so
+          findet
           <literal>probability:missing=true</literal> auch die
           RiskAssessments, die eine Wahrscheinlichkeit haben.</para>
+      </listitem>
+      <listitem>
+        <para>Manche Werte, die FHIR einem Parameter gibt, werden für ihn
+          nicht gelesen, und eine Ressource, die nur solche hat, wird
+          nicht gefunden. Von einem Parameter mit mehreren Pfaden wird in
+          den meisten Fällen nur der erste gelesen: Der Parameter
+          <literal>name</literal> einer Organization oder einer Location
+          findet deren Aliasnamen nicht. Ein Datum, das als Timing
+          angegeben ist, wird nicht gelesen, ebenso wenig ein Alter, ein
+          Bereich oder Messreihen, wo nach einer Quantity gefragt wird.
+          Und <literal>composed-of</literal>,
+          <literal>depends-on</literal>, <literal>derived-from</literal>,
+          <literal>predecessor</literal> und
+          <literal>successor</literal> finden nichts über ein verwandtes
+          Artefakt. Die ganze Liste, jede Zeile mit ihrem Grund, ist
+          <filename>tools/checks/parameters.txt</filename>.</para>
       </listitem>
       <listitem>
         <para><literal>phonetic</literal> sucht nicht nach dem Klang. Es
@@ -599,10 +620,7 @@
           neben sich, legt er diese Ressource an.</para>
       </listitem>
       <listitem>
-        <para><literal>ifMatch</literal> eines Eintrags wird nicht
-          beachtet, wenn es die Ressource nicht gibt: Sie wird angelegt,
-          während eine für sich allein gesendete Aktualisierung mit 412
-          beantwortet wird. <literal>ifNoneMatch</literal> wird nicht
+        <para><literal>ifNoneMatch</literal> eines Eintrags wird nicht
           gelesen.</para>
       </listitem>
       <listitem>

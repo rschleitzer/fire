@@ -729,10 +729,10 @@ Content-Length: 298
           <row><entry>400</entry><entry><literal>required</literal></entry><entry><literal>$autocomplete</literal> without a search parameter</entry></row>
           <row><entry>404</entry><entry><literal>not-found</literal></entry><entry>no such resource or version; nothing to bring back or to roll back</entry></row>
           <row><entry>405</entry><entry><literal>invalid</literal></entry><entry><literal>POST</literal> to a resource's own address</entry></row>
-          <row><entry>409</entry><entry><literal>conflict</literal></entry><entry>the version an <literal>If-Match</literal> names is not the current one; a rollback of the only version</entry></row>
+          <row><entry>409</entry><entry><literal>conflict</literal></entry><entry>the version an <literal>If-Match</literal> names is not the current one; a rollback of the only version; a conditional update without a match whose body names a resource that is there</entry></row>
           <row><entry>410</entry><entry><literal>deleted</literal></entry><entry>a read of a resource that was deleted</entry></row>
           <row><entry>412</entry><entry><literal>duplicate</literal>, <literal>multiple-matches</literal></entry><entry>more than one match for a conditional create, or for a conditional update</entry></row>
-          <row><entry>412</entry><entry><literal>conflict</literal></entry><entry>a <literal>PUT</literal> whose <literal>If-Match</literal> names a version of a resource that is not there</entry></row>
+          <row><entry>412</entry><entry><literal>conflict</literal></entry><entry>a <literal>PUT</literal> whose <literal>If-Match</literal> names a version of a resource that is not there, or, with criteria, that is not found</entry></row>
           <row><entry>500</entry><entry><literal>exception</literal></entry><entry>what upstream lets fail without an answer of its own; the words are <literal>An unexpected internal error occurred.</literal>, but for a version taken in with data that is no base64, where they are .NET's sentence about that</entry></row>
           <row><entry>503</entry><entry><literal>transient</literal></entry><entry>the database did not answer</entry></row>
         </tbody>
@@ -1489,13 +1489,47 @@ Content-Length: 447
         (<xref linkend="dev-runtime-reading"/>), and so is a kinder
         status: where upstream lets something fail without an answer
         of its own, the handler answers the unexpected error with 500
-        and the comment over it says so -- the conditional update is
-        the example. A change to a message is made in the C# generator
+        as well. A change to a message is made in the C# generator
         and here together, or not at all
         (<xref linkend="dev-upstream"/>). The steps of
         <filename>tools/turns/steps.txt</filename> and the resources
         of <filename>tools/turns/refused/</filename> are sent to both
         servers, and status and body must be alike.</para>
+    </section>
+
+    <section xml:id="dev-runtime-store-fault">
+      <title>An error of the driver is not the client's</title>
+      <para><indexterm><primary>errors</primary><secondary>of the database</secondary></indexterm><indexterm><primary><function>send_unavailable</function></primary></indexterm>Status
+        400 with a message says that the request is wrong and that the
+        client must change it. It is for what is wrong in the request, such
+        as what the reading of the content refuses, and for nothing else. That the connection broke, that the
+        driver met a message it did not expect or that a statement failed
+        is no fault of a resource that is right: a client told 400 does not
+        send it again, and the driver's text tells a stranger about the
+        database. On the Scaly side the two never meet, because a store
+        operation answers a status and not a text:
+        <constant>UNREADABLE</constant> is the content's,
+        <constant>FAILED</constant> and <constant>BROKEN</constant> are
+        not, and a handler that asks one of them asks the others too. An
+        entry of a batch has no 503: <function>failed_entry</function>
+        answers 400 and the words of the 503, that the data store is
+        unavailable.</para>
+      <para>On the C# side both are exceptions, and there the rule is kept
+        by a class of its own: what reads a content runs inside
+        <function>ContentException.Reading</function>, and a write handler
+        answers 400 with the message of a
+        <classname>ContentException</classname> and of nothing else that
+        writing throws. A
+        <literal>catch (Exception)</literal> that answers
+        <literal>ex.Message</literal> is what must not come back;
+        everything else goes on to the middleware, which answers 503 or
+        500 without the text, and an entry of a batch answers as the Scaly
+        server's does. A new step that reads a content is wrapped so, or
+        its refusal becomes status 500. The words of the refusals are held
+        by the resources of <filename>tools/turns/refused/</filename>. No
+        script makes a driver fail; that a store which cannot answer is
+        503 is seen where a search table is missing, in
+        <filename>book/examples/user-databases/upkeep.sh</filename>.</para>
     </section>
 
     <section xml:id="dev-runtime-form-order">

@@ -1,0 +1,1 @@
+{"resourceType":"AuditEvent","code":{"coding":[{"code":"rest"}]},"recorded":"2024-03-05T10:00:00Z","outcome":{"code":{"system":"urn:turns:outcome","code":"0"}},"agent":[{"who":{"reference":"Practitioner/a"}}],"source":{"observer":{"reference":"Device/d1/_history/2"}}}

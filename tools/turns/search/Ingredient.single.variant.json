@@ -1,0 +1,1 @@
+{"resourceType":"Ingredient","status":"active","role":{"text":"active"},"manufacturer":[{"manufacturer":{"reference":"Organization/o1"}}],"substance":{"code":{"concept":{"coding":[{"system":"urn:turns:substance","code":"s1"}]},"reference":{"reference":"SubstanceDefinition/s1"}}}}

@@ -538,9 +538,9 @@ b1|1|Hello, fire!</screen>
       gleich sein, und ebenso die Zeilen, die sie für die Ressourcen des
       Tests schreiben. Der Test braucht dotnet und, außer bei SQLite,
       Docker. Zwei Läufe für dieses Buch, einer mit SQLite und einer mit
-      PostgreSQL, sind gelungen: Ein Patient ging durch vier Züge, die 223
+      PostgreSQL, sind gelungen: Ein Patient ging durch vier Züge, die 238
       Zeilen der Suchtabellen waren gleich, mehr als 460 Suchen, Historien
-      und Bundles beantworteten beide Server gleich, und ebenso 353
+      und Bundles beantworteten beide Server gleich, und ebenso 369
       schreibende Schritte. Mit SQL Server wurde der Test nicht ausgeführt.
       Beschrieben ist der Test in <xref linkend="dev-testing"/>, das Messen
       insgesamt in <xref linkend="user-measuring"/>. Manches tut der
@@ -814,7 +814,10 @@ sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql
         genannt, wie eine Suche ihn nennt
         (<literal>address-city</literal>). Nützlich ist das bei einer
         Tabelle, die fehlt oder deren Zeilen zweifelhaft sind: Entfernen
-        Sie sie, und legen Sie sie neu an.</para>
+        Sie sie, und legen Sie sie neu an. Wenn ein
+        älteres fire durch ein neueres ersetzt ist, ist das für manche
+        Parameter nötig
+        (<xref linkend="install-updating-searchtables"/>).</para>
       <programlisting language="sh">curl -s -X POST http://localhost:5080/admin/dropsearch/Patient/family
 curl -s -X POST http://localhost:5080/admin/createsearch/Patient/family
 sqlite3 fire.db "SELECT * FROM Patient_search_family"</programlisting>

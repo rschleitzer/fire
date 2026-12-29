@@ -190,10 +190,7 @@ namespace " (project-name) ".Handlers;
         {
             resource = await repo.CreateAsync(content);
         }
-        catch (System.Data.Common.DbException) { throw; }
-        catch (System.Net.Sockets.SocketException) { throw; }
-        catch (TimeoutException) { throw; }
-        catch (Exception ex)
+        catch (ContentException ex)
         {
             return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400);
         }
@@ -462,10 +459,7 @@ namespace " (project-name) ".Handlers;
             return FhirResult.Error(ctx, \"error\", \"conflict\", \"Version conflict\", 409);
         }
         // what the repository refuses of the content is the client's, as on a create
-        catch (System.Data.Common.DbException) { throw; }
-        catch (System.Net.Sockets.SocketException) { throw; }
-        catch (TimeoutException) { throw; }
-        catch (Exception ex)
+        catch (ContentException ex)
         {
             return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400);
         }
@@ -532,10 +526,7 @@ namespace " (project-name) ".Handlers;
             return await HandlePrefer(ctx, resource.content, 200);
         }
         // what the repository refuses of the content is the client's, as on a create
-        catch (System.Data.Common.DbException) { throw; }
-        catch (System.Net.Sockets.SocketException) { throw; }
-        catch (TimeoutException) { throw; }
-        catch (Exception ex)
+        catch (ContentException ex)
         {
             return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400);
         }
@@ -593,11 +584,15 @@ namespace " (project-name) ".Handlers;
 
         List<""string> ids;
         int total;
-        try { (_, ids, total) = await SearchHelper.ConditionalAsync(ctx.RequestServices, "(h-name rn)", ctx.Request.Query, 2, \"Conditional update\"); }
+        try { (ids, total) = await SearchHelper.UpdatedAsync(ctx.RequestServices, "(h-name rn)", ctx.Request.Query); }
         catch (ArgumentException ex) { return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400); }
 
         if (total > 1)
             return FhirResult.Error(ctx, \"error\", \"multiple-matches\", \"Multiple matches found for conditional update\", 412);
+
+        // a version was asked for, and there is none to match
+        if (total == 0 && ifMatchVersion != null)
+            return FhirResult.Error(ctx, \"error\", \"conflict\", $\"If-Match names version {ifMatchVersion}, but no "(h-in rn)" matches the search\", 412);
 
         // The resource says the id of the one that is found, or none
         if (total == 1 && content[\"id\"] is JsonValue idValue && idValue.TryGetValue<""string>(out var bodyId) && bodyId != ids[0])
@@ -616,15 +611,31 @@ namespace " (project-name) ".Handlers;
             {
                 return FhirResult.Error(ctx, \"error\", \"conflict\", \"Version conflict\", 409);
             }
+            // what the repository refuses of the content is the client's, as on a create
+            catch (ContentException ex)
+            {
+                return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400);
+            }
         }
 
         // No match - create
         var id = content[\"id\"]?.GetValue<""string>();
         if (id != null && (id.Length is 0 or > 64 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '.')))
             return FhirResult.Error(ctx, \"error\", \"invalid\", \"Invalid resource ID format\", 400);
-        var created = id != null
-            ? await repo.CreateAsync(content, id)
-            : await repo.CreateAsync(content);
+        // the id is taken by a resource the search does not find: it is not the one that is meant
+        if (id != null && await repo.ReadAsync(id) != null)
+            return FhirResult.Error(ctx, \"error\", \"conflict\", $\""(h-in rn)"/{id} is there, but does not match the search\", 409);
+        "(h-res rn)" created;
+        try
+        {
+            created = id != null
+                ? await repo.CreateAsync(content, id)
+                : await repo.CreateAsync(content);
+        }
+        catch (ContentException ex)
+        {
+            return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400);
+        }
         var baseUrl = GetBaseUrl(ctx);
         ctx.Response.Headers[\"Location\"] = $\"{baseUrl}/"(h-in rn)"/{created.id}/_history/{created.versionId}\";
         ctx.Response.Headers[\"ETag\"] = $\"W/\\\"{created.versionId}\\\"\";
@@ -666,7 +677,7 @@ namespace " (project-name) ".Handlers;
         (handler-model-validation rn)
 "        List<""string> ids;
         int total;
-        try { (_, ids, total) = await SearchHelper.ConditionalAsync(ctx.RequestServices, "(h-name rn)", ctx.Request.Query, 2, \"Conditional update\"); }
+        try { (ids, total) = await SearchHelper.UpdatedAsync(ctx.RequestServices, "(h-name rn)", ctx.Request.Query); }
         catch (ArgumentException ex) { return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400); }
 
         if (total > 1)
@@ -678,19 +689,38 @@ namespace " (project-name) ".Handlers;
 
         if (total == 1)
         {
-            var resource = await repo.UpdateAsync(ids[0], content);
-            ctx.Response.Headers[\"ETag\"] = $\"W/\\\"{resource!.versionId}\\\"\";
-            ctx.Response.Headers[\"Last-Modified\"] = resource.lastUpdated.ToUniversalTime().ToString(\"R\");
-            return await HandlePrefer(ctx, resource.content, 200);
+            try
+            {
+                var resource = await repo.UpdateAsync(ids[0], content);
+                ctx.Response.Headers[\"ETag\"] = $\"W/\\\"{resource!.versionId}\\\"\";
+                ctx.Response.Headers[\"Last-Modified\"] = resource.lastUpdated.ToUniversalTime().ToString(\"R\");
+                return await HandlePrefer(ctx, resource.content, 200);
+            }
+            // what the repository refuses of the content is the client's, as on a create
+            catch (ContentException ex)
+            {
+                return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400);
+            }
         }
 
         // No match - create
         var id = content[\"id\"]?.GetValue<""string>();
         if (id != null && (id.Length is 0 or > 64 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '-' && c != '.')))
             return FhirResult.Error(ctx, \"error\", \"invalid\", \"Invalid resource ID format\", 400);
-        var created = id != null
-            ? await repo.CreateAsync(content, id)
-            : await repo.CreateAsync(content);
+        // the id is taken by a resource the search does not find: it is not the one that is meant
+        if (id != null && await repo.ReadAsync(id) != null)
+            return FhirResult.Error(ctx, \"error\", \"conflict\", $\""(h-in rn)"/{id} is there, but does not match the search\", 409);
+        "(h-res rn)" created;
+        try
+        {
+            created = id != null
+                ? await repo.CreateAsync(content, id)
+                : await repo.CreateAsync(content);
+        }
+        catch (ContentException ex)
+        {
+            return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400);
+        }
         var baseUrl = GetBaseUrl(ctx);
         ctx.Response.Headers[\"Location\"] = $\"{baseUrl}/"(h-in rn)"/{created.id}/_history/{created.versionId}\";
         ctx.Response.Headers[\"ETag\"] = $\"W/\\\"{created.versionId}\\\"\";
@@ -743,10 +773,7 @@ namespace " (project-name) ".Handlers;
             return FhirResult.Error(ctx, \"error\", \"conflict\",
                 $\"Version conflict: current version is {ex.CurrentVersion}\", 409);
         }
-        catch (System.Data.Common.DbException) { throw; }
-        catch (System.Net.Sockets.SocketException) { throw; }
-        catch (TimeoutException) { throw; }
-        catch (Exception ex)
+        catch (ContentException ex)
         {
             return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400);
         }
@@ -783,10 +810,7 @@ namespace " (project-name) ".Handlers;
         {
             resource = await repo.PatchAsync(id, patchOps);
         }
-        catch (System.Data.Common.DbException) { throw; }
-        catch (System.Net.Sockets.SocketException) { throw; }
-        catch (TimeoutException) { throw; }
-        catch (Exception ex)
+        catch (ContentException ex)
         {
             return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400);
         }
@@ -1281,6 +1305,8 @@ namespace " (project-name) ".Handlers;
 "    public static async Task<""IResult> CreateSearch(string parameter, HttpContext ctx, "(h-repo rn)" repo)
     {
         try { await repo.CreateSearchAsync(parameter); }
+        // (a stored content that the parameter cannot be read from)
+        catch (ContentException ex) { return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400); }
         catch (ArgumentException ex) { return FhirResult.Error(ctx, \"error\", \"invalid\", ex.Message, 400); }
         catch (System.Data.DuplicateNameException ex) { return FhirResult.Error(ctx, \"error\", \"conflict\", ex.Message, 409); }
         return FhirResult.Error(ctx, \"information\", \"informational\", $\"Search table '{parameter}' created for "(h-in rn)"\", 200);
@@ -1369,10 +1395,7 @@ namespace " (project-name) ".Handlers;
             else
                 await repo.UpdateAsync(id, content);
         }
-        catch (System.Data.Common.DbException) { throw; }
-        catch (System.Net.Sockets.SocketException) { throw; }
-        catch (TimeoutException) { throw; }
-        catch (Exception ex)
+        catch (ContentException ex)
         {
             return FhirResult.Error(ctx, \"error\", \"exception\", ex.Message, 500);
         }

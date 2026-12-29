@@ -72,6 +72,56 @@ scaly build server/fire.scaly -o server/build/fire</programlisting>
       das kein Browser ist, braucht keine Änderung.</para>
   </section>
 
+  <section xml:id="install-updating-searchtables">
+    <title>Suchtabellen, die ein älterer Server ohne Zeilen gelassen hat</title>
+    <para><indexterm><primary>Suchtabelle</primary></indexterm>Eine Suche
+      fragt die Zeilen ab, die geschrieben wurden, als eine Ressource
+      gespeichert wurde. Ein älteres fire schreibt sie für etwa zweihundert
+      Suchparameter nicht, meist für solche, deren Wert hinter einem Element
+      liegt, das keine Liste ist: für
+      <literal>medication</literal> und <literal>code</literal> eines
+      MedicationRequest, für <literal>source</literal> eines AuditEvent.
+      Sein Scaly-Server speichert eine solche Ressource und findet sie mit
+      dem Parameter nicht; sein C#-Server lehnt viele dieser Ressourcen
+      mit 400 ab. Ein neuer Server schreibt die Zeilen für alles, was er
+      speichert, und ergänzt sie nicht für das, was schon da ist: Das tut
+      kein Start. Gefüllt werden die Tabellen eines Typs aus seinen
+      Ressourcen mit den beiden Anfragen aus
+      <xref linkend="user-databases-searchtables"/>, hier für jeden
+      Parameter, den der Typ hat:</para>
+    <programlisting language="sh">for parameter in $(curl -s "http://localhost:5080/fire/SearchParameter?base=MedicationRequest" |
+    grep -o '"code":"[^"]*"' | cut -d'"' -f4); do
+  curl -s -o /dev/null -X POST "http://localhost:5080/admin/dropsearch/MedicationRequest/$parameter"
+  curl -s -o /dev/null -w "$parameter %{http_code}\n" -X POST "http://localhost:5080/admin/createsearch/MedicationRequest/$parameter"
+done</programlisting>
+    <caution>
+      <para>Tun Sie das, bevor wieder jemand in die Datenbank schreibt.
+        Haben manche Ressourcen eines Typs ihre Zeilen und andere keine, so
+        hält ein bedingtes Löschen oder Aktualisieren nach dem, was etwas nicht ist
+        (<literal>context-type:not=...</literal>), oder nach
+        <literal>:missing=true</literal> eine Ressource ohne Zeilen für
+        eine, der der Wert fehlt, und löscht oder ersetzt sie.</para>
+    </caution>
+    <para>Ein Parameter ohne Tabelle, zum Beispiel
+      <literal>status</literal>, lehnt die erste Anfrage mit 400 ab;
+      einer, der aus anderen zusammengesetzt ist, und
+      <literal>_lastUpdated</literal> lehnen beide ab. Das schadet
+      nicht. Die Schleife gibt für jeden Parameter den Status der
+      zweiten Anfrage aus.
+      Ist er bei einem Parameter, der eine Tabelle hat, nicht 200, so
+      fehlt die Tabelle oder ist nicht bis zum Ende gefüllt, bei
+      PostgreSQL zum Beispiel, weil ein Datum in einer der gespeicherten
+      Ressourcen keines ist: Klären Sie den Grund, bevor jemand
+      schreibt. Solange eine Tabelle fehlt, nimmt der Typ
+      keine Aktualisierung an und unter Umständen kein Anlegen; tun Sie das
+      also, wenn niemand schreibt, und für die Typen, von denen Sie
+      Ressourcen haben. Das Beispiel
+      <filename>book/examples/install-updating/searchtables.sh</filename>
+      nimmt einer Tabelle ihre Zeilen weg und tut genau das: Die Suche
+      findet einen MedicationRequest, dann keinen und danach wieder
+      einen.</para>
+  </section>
+
   <section xml:id="install-updating-version">
     <title>Die Version einer Datenbank</title>
     <para><indexterm significance="preferred"><primary>Version</primary><secondary>des Modells</secondary></indexterm><indexterm><primary>Version</primary><secondary>einer Datenbank</secondary></indexterm>Das

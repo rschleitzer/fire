@@ -51,6 +51,15 @@ echo '== a resource that is not the one the address names'
 fire_curl -X POST -H "$json" --data @other.json "$BASE"; echo
 fire_curl "$BASE/Patient/anna"; echo
 
+cat > version.json <<'EOF'
+{"resourceType":"Bundle","type":"batch","entry":[
+ {"request":{"method":"PUT","url":"Patient/nobody","ifMatch":"W/\"3\""},
+  "resource":{"resourceType":"Patient","id":"nobody"}}
+]}
+EOF
+echo '== a version of a resource that is not there'
+fire_curl -X POST -H "$json" --data @version.json "$BASE"; echo
+
 cat > reads.json <<'EOF'
 {"resourceType":"Bundle","type":"batch","entry":[
  {"request":{"method":"GET","url":"Patient/anna/_history/1"}},

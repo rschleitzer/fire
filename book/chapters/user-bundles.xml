@@ -177,7 +177,8 @@
               <literal>request.ifMatch</literal>
               (<literal>W/"3"</literal>, or the number alone) only when
               the current version is the one named; else 409,
-              <computeroutput>Version conflict</computeroutput>.</entry>
+              <computeroutput>Version conflict</computeroutput>, or 412
+              when there is no such resource.</entry>
           </row>
           <row>
             <entry><literal>DELETE <replaceable>Type</replaceable>/<replaceable>id</replaceable></literal></entry>
@@ -256,9 +257,12 @@
       </listitem>
       <listitem>
         <para>An <literal>ifMatch</literal> is held against the resource
-          that is there. Where there is none, the entry creates the
-          resource; a <literal>PUT</literal> sent by itself is refused
-          then (<xref linkend="user-rest-if-match"/>).</para>
+          that is there. Where there is none, the entry fails with 412 and
+          creates nothing, as a <literal>PUT</literal> sent by itself
+          does (<xref linkend="user-rest-if-match"/>):
+          <computeroutput>If-Match names version 3, but there is no
+          Patient/nobody</computeroutput>. A transaction with such an
+          entry is refused as a whole.</para>
       </listitem>
       <listitem>
         <para><indexterm><primary>Bundle</primary><secondary>search in an entry</secondary></indexterm>A

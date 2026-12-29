@@ -1,0 +1,179 @@
+# What tools/checks/parameters.sh asks and no server answers, by name and with
+# its reason: <Type> <parameter>[@<path>] <question>. A line of which nothing
+# fails any more fails the check: it is to be taken out.
+
+# the address of a related artifact (relatedArtifact.resource): the model's path ends at the element, which holds no reference
+ActivityDefinition composed-of@1 *
+ActivityDefinition depends-on@1 *
+ActivityDefinition derived-from@1 *
+ActivityDefinition predecessor@1 *
+ActivityDefinition successor@1 *
+CodeSystem derived-from@1 *
+CodeSystem predecessor@1 *
+EventDefinition composed-of@1 *
+EventDefinition depends-on@1 *
+EventDefinition derived-from@1 *
+EventDefinition predecessor@1 *
+EventDefinition successor@1 *
+EvidenceVariable composed-of@1 *
+EvidenceVariable depends-on@1 *
+EvidenceVariable derived-from@1 *
+EvidenceVariable predecessor@1 *
+EvidenceVariable successor@1 *
+Library composed-of@1 *
+Library depends-on@1 *
+Library derived-from@1 *
+Library predecessor@1 *
+Library successor@1 *
+Measure composed-of@1 *
+Measure depends-on@1 *
+Measure derived-from@1 *
+Measure predecessor@1 *
+Measure successor@1 *
+NamingSystem derived-from@1 *
+NamingSystem predecessor@1 *
+PlanDefinition composed-of@1 *
+PlanDefinition depends-on@1 *
+PlanDefinition derived-from@1 *
+PlanDefinition predecessor@1 *
+PlanDefinition successor@1 *
+ValueSet derived-from@1 *
+ValueSet predecessor@1 *
+
+# of the paths of a parameter the first alone is read (but for a choice, and for tokens whose paths all end at concepts)
+ActivityDefinition depends-on@2 *
+Appointment group@2 *
+Appointment patient@2 *
+Device device-name@2 *
+Device device-name@3 *
+Device serial-number@2 *
+DeviceDefinition device-name@2 *
+DeviceDefinition device-name@3 *
+ImagingStudy endpoint@2 *
+InsurancePlan name@2 *
+Location name@2 *
+Measure depends-on@2 *
+Organization identifier@2 *
+Organization name@2 *
+PlanDefinition depends-on@2 *
+Practitioner identifier@2 *
+StructureDefinition base-path@2 *
+StructureDefinition path@2 *
+ValueSet code@2 *
+
+# a Timing is not indexed: a date is a date, a time or a period
+AdverseEvent date@3 *
+ChargeItem occurrence@3 *
+Observation date@3 *
+Procedure date@3 *
+ServiceRequest occurrence@3 *
+
+# a number behind other elements is not indexed
+ChargeItem factor-override@1 *
+ResearchStudy recruitment-actual@1 *
+ResearchStudy recruitment-target@1 *
+RiskAssessment probability@1 *
+
+# of a choice the Quantity alone is indexed: no Age, Range or SampledData
+Condition abatement-age@1 *
+Condition abatement-age@2 *
+Condition onset-age@1 *
+Condition onset-age@2 *
+Observation combo-value-quantity@2 *
+Observation combo-value-quantity@4 *
+Observation component-value-quantity@2 *
+Observation value-quantity@2 *
+
+# the model gives the path a type the choice does not have, or one no such parameter reads
+MedicinalProductDefinition characteristic@1 *
+Observation component-value-canonical@1 *
+Observation value-canonical@1 *
+Observation value-markdown@1 *
+
+# a ContactPoint that is not named telecom, phone or email is read with the parameter's name as its system
+Subscription contact@1 *
+
+# the reference of an extension: the model's path ends at the item, which holds none
+QuestionnaireResponse item-subject@1 *
+
+# the results are not ordered by a uri
+ActivityDefinition url@1 sort
+ActorDefinition url@1 sort
+AuditEvent policy@1 sort
+CarePlan instantiates-uri@1 sort
+ChargeItemDefinition url@1 sort
+Citation url@1 sort
+CodeSystem system@1 sort
+CodeSystem url@1 sort
+Communication instantiates-uri@1 sort
+Composition url@1 sort
+ConditionDefinition url@1 sort
+Contract instantiates@1 sort
+Contract url@1 sort
+Device url@1 sort
+DeviceRequest instantiates-uri@1 sort
+DocumentReference location@1 sort
+EventDefinition url@1 sort
+Evidence url@1 sort
+EvidenceReport url@1 sort
+EvidenceVariable url@1 sort
+ExampleScenario url@1 sort
+FamilyMemberHistory instantiates-uri@1 sort
+GraphDefinition url@1 sort
+ImplementationGuide url@1 sort
+Library url@1 sort
+Measure url@1 sort
+MessageDefinition url@1 sort
+NamingSystem url@1 sort
+ObservationDefinition url@1 sort
+PlanDefinition url@1 sort
+Procedure instantiates-uri@1 sort
+Questionnaire definition@1 sort
+Questionnaire url@1 sort
+RequestOrchestration instantiates-uri@1 sort
+Requirements url@1 sort
+ServiceRequest instantiates-uri@1 sort
+SpecimenDefinition url@1 sort
+StructureDefinition type@1 sort
+StructureDefinition url@1 sort
+StructureMap url@1 sort
+Subscription topic@1 sort
+Subscription url@1 sort
+SubscriptionTopic derived-or-self@1 sort
+SubscriptionTopic derived-or-self@2 sort
+SubscriptionTopic resource@1 sort
+SubscriptionTopic resource@2 sort
+SubscriptionTopic resource@3 sort
+SubscriptionTopic resource@4 sort
+SubscriptionTopic url@1 sort
+TerminologyCapabilities url@1 sort
+TestPlan url@1 sort
+TestReport participant@1 sort
+TestScript url@1 sort
+ValueSet expansion@1 sort
+ValueSet reference@1 sort
+ValueSet url@1 sort
+
+# the results are not ordered by a quantity
+ChargeItem price-override@1 sort
+ChargeItem quantity@1 sort
+Encounter length@1 sort
+Ingredient strength-concentration-quantity@1 sort
+Ingredient strength-presentation-quantity@1 sort
+Invoice totalgross@1 sort
+Invoice totalnet@1 sort
+Observation combo-value-quantity@1 sort
+Observation combo-value-quantity@3 sort
+Observation component-value-quantity@1 sort
+Observation value-quantity@1 sort
+Substance quantity@1 sort
+
+# the results are not ordered by it
+Patient name@1 sort
+Patient phonetic@1 sort
+Person name@1 sort
+Person phonetic@1 sort
+Practitioner name@1 sort
+Practitioner phonetic@1 sort
+RelatedPerson name@1 sort
+RelatedPerson phonetic@1 sort

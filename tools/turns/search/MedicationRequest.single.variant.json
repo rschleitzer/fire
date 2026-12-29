@@ -1,0 +1,1 @@
+{"resourceType":"MedicationRequest","status":"active","intent":"order","subject":{"reference":"Patient/p1"},"medication":{"concept":{"coding":[{"system":"urn:turns:medication","code":"m1"},{"code":"m2"}]},"reference":{"reference":"Medication/m1"}},"dispenseRequest":{"dispenser":{"reference":"Organization/o1"}},"groupIdentifier":{"system":"urn:turns:group","value":"g1"}}

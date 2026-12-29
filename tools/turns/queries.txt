@@ -508,3 +508,10 @@ GET Patient?gender:contains=_ale
 GET Patient?identifier:contains=_
 GET Patient/$autocomplete?family=_
 GET Patient/$autocomplete?family=%25&_autocomplete=_id
+
+# Parameters whose path goes through a single element (one Medication, one source)
+GET MedicationRequest?medication=Medication/m1
+GET MedicationRequest?code=urn:turns:medication|m1&_sort=code
+GET MedicationRequest?code:missing=false
+GET AuditEvent?source=Device/d1
+GET Ingredient?substance=SubstanceDefinition/s1

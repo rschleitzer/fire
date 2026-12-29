@@ -69,30 +69,13 @@
            (part-nodes (if first-parts (select-children "part" first-parts) (empty-node-list))))
         (node-list->list part-nodes)))
 
-; The parts between the first (the iterated array) and the last (the value).
-; Provenance.agent.who.display has "who" here; two-part paths have none.
-(define (path-middle-parts parts)
-    (if (< (length parts) 3) '()
-        (reverse (cdr (reverse (cdr parts))))))
-
-(define (part-field-name part)
-    (let ((ref (% "ref" part)))
-        (if ref
-            (let ((prop (element-with-id ref)))
-                (if prop (% "name" prop) ""))
-            "")))
-
-; JSON accessors for the middle parts, e.g. ["who"]? - empty for two-part paths.
-(define (path-middle-access parts)
-    (apply $ (map (lambda (part) ($ "[\"" (part-field-name part) "\"]?")) (path-middle-parts parts))))
-
 ; -------------------------------------------------------------------
 ; A search on ONE type of a choice property: its expression narrows
 ; value[x] by ofType, which the model keeps as the cast of the path.
 ; String, token and reference searches of that kind are read by walking
-; every path (model-cast-section), and so is a token search with several
-; paths to a concept; the predicates are here because the repository asks
-; them too.
+; every path (model-cast-section), and so are a token search with several
+; paths to a concept and every search whose path goes through other
+; elements; the predicates are here because the repository asks them too.
 ; -------------------------------------------------------------------
 
 (define (search-path-nodes search)
@@ -129,32 +112,48 @@
                    (else (loop (cdr ps)))))))
 
 (define (search-is-cast? search)
+    (or (search-reads-every-path? search)
+        (search-goes-through-elements? search)
+        (search-has-lone-code? search)))
+
+(define (search-reads-every-path? search)
     (or (string=? "uri" (% "type" search))   ; a uri search is always read by its paths
         (and (member (% "type" search) '("string" "token" "reference"))
              (let loop ((ps (search-path-nodes search)))
                  (cond ((null? ps) #f)
                        ((path-is-cast? (car ps)) #t)
                        (else (loop (cdr ps))))))
-        (search-has-concept-paths? search)
-        (search-ends-in-concept-list? search)))
+        (search-has-concept-paths? search)))
 
-; A token search through a backbone LIST to a LIST of concepts or codings
-; (Provenance.agent.role, Provenance.signature.type): walked as well --
-; the extractor by category takes the inner list for one concept. (A list
-; of codings below a single element, meta.security, it reads rightly.)
-(define (search-ends-in-concept-list? search)
+; The paths the walk reads: every one for the searches above, the first
+; for the others.
+(define (search-walked-paths search)
+    (let ((paths (search-path-nodes search)))
+        (if (or (search-reads-every-path? search) (string=? "date" (% "type" search)) (null? paths))
+            paths
+            (list (car paths)))))
+
+; A string, token or reference search whose path goes through other
+; elements (MedicationRequest.medication.reference): walked, because each
+; element on the way may be one or a list, and the way may have any length.
+; (The parts of a name and of an address have extractors of their own.)
+(define (search-goes-through-elements? search)
+    (and (member (% "type" search) '("string" "token" "reference"))
+         (> (length (search-path-parts search)) 1)
+         (not (search-is-humanname? search))
+         (not (search-is-contactpoint? search))
+         (not (and (string=? "string" (% "type" search))
+                   (or (search-is-address? search) (search-is-address-through-backbone? search))))))
+
+; A token search on ONE identifier (Specimen.accessionIdentifier), or on a
+; Coding or a list of them (StructureDefinition.keyword): the extractors by
+; category read a list of identifiers, and a coding as a concept.
+(define (search-has-lone-code? search)
     (and (string=? "token" (% "type" search))
-         (let* ((paths (search-path-nodes search))
-                (parts (if (null? paths) '() (path-part-nodes (car paths))))
-                (first-prop (if (null? parts) #f (part-property (car parts))))
-                (last-prop (if (null? parts) #f (part-property (car (reverse parts))))))
-             (and (> (length parts) 1)
-                  first-prop
-                  (true? "iscollection" first-prop)
-                  last-prop
-                  (true? "iscollection" last-prop)
-                  (member (downcase-string (cast-path-leaf (car paths))) '("codeableconcept" "coding"))
-                  #t))))
+         (= 1 (length (search-path-parts search)))
+         (let ((leaf (downcase-string (cast-path-leaf (car (search-path-nodes search))))))
+             (or (string=? "coding" leaf)
+                 (and (string=? "identifier" leaf) (not (search-is-collection? search)))))))
 
 ; A token search with SEVERAL paths, each ending at a CodeableConcept or a
 ; Coding (Observation.code | Observation.component.code): read the same
@@ -167,14 +166,13 @@
                    (else (let ((keys (cast-path-keys (car ps))))
                              (loop (cdr ps) (if (member keys seen) seen (cons keys seen)))))))))
 
-; A date search through a LIST
-; (Practitioner.qualification.period): every item that has one is indexed,
-; a row each. (Only the first was; the repository asks this too.)
+; A date search whose path goes through other elements
+; (Practitioner.qualification.period, Medication.batch.expirationDate):
+; walked, and every date or period reached is indexed, a row each. (The
+; repository asks this too.)
 (define (search-is-date-list? search)
     (and (string=? "date" (% "type" search))
-         (let* ((parts (search-path-parts search))
-                (first-prop (if (null? parts) #f (part-property (car parts)))))
-             (and (> (length parts) 1) first-prop (true? "iscollection" first-prop) #t))))
+         (> (length (search-path-parts search)) 1)))
 
 ; The JSON keys of a path, first to last; a choice property under its name
 ; for the type the path is cast to (value[x] as CodeableConcept:
@@ -473,7 +471,7 @@ namespace " (project-name) ".Search;
 
 ; ===================================================================
 ; TOKEN SECTION — ordered: Identifier, ContactPoint (once),
-;                          CodeableConcept, code-thru-collection, variant, simple
+;                          CodeableConcept, variant, simple
 ; ===================================================================
 
 ; Classify a token search into one category (priority cascade).
@@ -485,7 +483,6 @@ namespace " (project-name) ".Search;
          (if (string=? "telecom" (% "name" s)) "contactpoint" "skip"))
         ((or (search-is-codeableconcept? s) (search-last-is-codeableconcept? s)) "codeableconcept")
         ((search-has-variants? s) "variant")
-        ((> (length (search-path-parts s)) 1) "code-thru-coll")
         (else "simple")))
 
 (define (model-token-section rn searches)
@@ -493,7 +490,6 @@ namespace " (project-name) ".Search;
         (let* ((identifiers      (filter (lambda (s) (string=? "identifier"      (token-category s))) searches))
                (contactpoints    (filter (lambda (s) (string=? "contactpoint"    (token-category s))) searches))
                (codeableconcepts (filter (lambda (s) (string=? "codeableconcept" (token-category s))) searches))
-               (code-thru-coll   (filter (lambda (s) (string=? "code-thru-coll"  (token-category s))) searches))
                (variants         (filter (lambda (s) (string=? "variant"         (token-category s))) searches))
                (simple-values    (filter (lambda (s) (string=? "simple"          (token-category s))) searches)))
             ($"    // -- Token search params --
@@ -520,12 +516,6 @@ namespace " (project-name) ".Search;
                            (method-name ($ "Extract" (kebab-to-pascal sn))))
                         (model-codeableconcept-extract rn sn method-name s)))
                     codeableconcepts))
-                ; Code through collection
-                (apply $ (map (lambda (s)
-                    (let* ((sn (% "name" s))
-                           (method-name ($ "Extract" (kebab-to-pascal sn))))
-                        (model-code-through-collection-extract rn sn method-name s)))
-                    code-thru-coll))
                 ; Variant
                 (apply $ (map (lambda (s)
                     (let* ((sn (% "name" s))
@@ -565,40 +555,22 @@ namespace " (project-name) ".Search;
                            (model-date-period-extract rn sn method-name fhir-field))
                           (else
                            (model-date-extract rn sn method-name fhir-field)))))
-                searches)))))
+                searches))
+            (if (null? (filter search-is-date-list? searches)) "" (model-date-walk-helpers)))))
 
 ; ===================================================================
-; REFERENCE SECTION — ordered: direct (once), backbone (per-param)
+; REFERENCE SECTION — the direct ones (a longer path is walked: search-is-cast?)
 ; ===================================================================
 
 (define (model-ref-section rn searches)
     (if (null? searches) ""
-        (let* ((direct (filter (lambda (s) (<= (length (search-path-parts s)) 1)) searches))
-               (backbone (filter (lambda (s) (> (length (search-path-parts s)) 1)) searches)))
+        (let* ((direct (filter (lambda (s) (<= (length (search-path-parts s)) 1)) searches)))
             ($"    // -- Reference search params --
 
 "
                 ; Direct references — generate ExtractReference once
                 (if (null? direct) ""
                     (model-direct-ref-extract rn))
-                ; Backbone references — per-param
-                (apply $ (map (lambda (s)
-                    (let* ((sn (% "name" s))
-                           (method-name ($ "Extract" (kebab-to-pascal sn)))
-                           (parts (search-path-parts s))
-                           (part-count (length parts))
-                           (first-prop (if (not (null? parts))
-                               (let ((r (% "ref" (car parts)))) (if r (element-with-id r) #f)) #f))
-                           (fhir-field (if first-prop (% "name" first-prop) sn))
-                           (second-prop (if (> part-count 1)
-                               (let ((r (% "ref" (cadr parts)))) (if r (element-with-id r) #f)) #f))
-                           (second-field (if second-prop (% "name" second-prop) "")))
-                        (if (>= part-count 3)
-                            (let* ((third-prop (let ((r (% "ref" (caddr parts)))) (if r (element-with-id r) #f)))
-                                   (third-field (if third-prop (% "name" third-prop) "")))
-                                (model-backbone-ref-extract-3 rn sn method-name fhir-field second-field third-field))
-                            (model-backbone-ref-extract rn sn method-name fhir-field second-field))))
-                    backbone))
             ))))
 
 ; ===================================================================
@@ -611,8 +583,7 @@ namespace " (project-name) ".Search;
 "    public static List<""string> "method-name"(JsonNode content)
     {
         var results = new List<""string>();
-        var names = content[\""fhir-field"\"]?.AsArray();
-        if (names == null) return results;
+        var names = Items(content[\""fhir-field"\"]);
         foreach (var name in names)
         {
             if (name == null) continue;
@@ -620,17 +591,14 @@ namespace " (project-name) ".Search;
             if (text != null) results.Add(text);
             var family = name[\"family\"]?.GetValue<""string>();
             if (family != null) results.Add(family);
-            var given = name[\"given\"]?.AsArray();
-            if (given != null)
-                foreach (var g in given)
+            var given = Items(name[\"given\"]);
+            foreach (var g in given)
                     if (g != null) results.Add(g.GetValue<""string>());
-            var prefix = name[\"prefix\"]?.AsArray();
-            if (prefix != null)
-                foreach (var p in prefix)
+            var prefix = Items(name[\"prefix\"]);
+            foreach (var p in prefix)
                     if (p != null) results.Add(p.GetValue<""string>());
-            var suffix = name[\"suffix\"]?.AsArray();
-            if (suffix != null)
-                foreach (var s in suffix)
+            var suffix = Items(name[\"suffix\"]);
+            foreach (var s in suffix)
                     if (s != null) results.Add(s.GetValue<""string>());
         }
         return results;
@@ -646,12 +614,10 @@ namespace " (project-name) ".Search;
 "    public static List<""string> "method-name"(JsonNode content)
     {
         var results = new List<""string>();
-        var names = content[\""fhir-field"\"]?.AsArray();
-        if (names == null) return results;
+        var names = Items(content[\""fhir-field"\"]);
         foreach (var name in names)
         {
-            var "field" = name?[\""field"\"]?.AsArray();
-            if ("field" == null) continue;
+            var "field" = Items(name?[\""field"\"]);
             foreach (var g in "field")
                 if (g != null) results.Add(g.GetValue<""string>());
         }
@@ -663,8 +629,7 @@ namespace " (project-name) ".Search;
 "    public static List<""string> "method-name"(JsonNode content)
     {
         var results = new List<""string>();
-        var names = content[\""fhir-field"\"]?.AsArray();
-        if (names == null) return results;
+        var names = Items(content[\""fhir-field"\"]);
         foreach (var name in names)
         {
             var "field" = name?[\""field"\"]?.GetValue<""string>();
@@ -684,15 +649,13 @@ namespace " (project-name) ".Search;
 "    public static List<""string> "method-name"(JsonNode content)
     {
         var results = new List<""string>();
-        var addresses = content[\""fhir-field"\"]?.AsArray();
-        if (addresses == null) return results;
+        var addresses = Items(content[\""fhir-field"\"]);
         foreach (var addr in addresses)
         {
             if (addr == null) continue;
             var parts = new List<""string>();
-            var lines = addr[\"line\"]?.AsArray();
-            if (lines != null)
-                foreach (var l in lines)
+            var lines = Items(addr[\"line\"]);
+            foreach (var l in lines)
                     if (l != null) parts.Add(l.GetValue<""string>());
             AddIfPresent(parts, addr, \"city\");
             AddIfPresent(parts, addr, \"state\");
@@ -712,8 +675,7 @@ namespace " (project-name) ".Search;
 "    public static List<""string> ExtractAddressField(JsonNode content, string fieldName)
     {
         var results = new List<""string>();
-        var addresses = content[\""fhir-field"\"]?.AsArray();
-        if (addresses == null) return results;
+        var addresses = Items(content[\""fhir-field"\"]);
         foreach (var addr in addresses)
         {
             var val = addr?[fieldName]?.GetValue<""string>();
@@ -730,17 +692,15 @@ namespace " (project-name) ".Search;
 "    public static List<""string> "method-name"(JsonNode content)
     {
         var results = new List<""string>();
-        var containers = content[\""bb-field"\"]?.AsArray();
-        if (containers == null) return results;
+        var containers = Items(content[\""bb-field"\"]);
         foreach (var container in containers)
         {
             if (container == null) continue;
             var addr = container[\""addr-field"\"];
             if (addr == null) continue;
             var parts = new List<""string>();
-            var lines = addr[\"line\"]?.AsArray();
-            if (lines != null)
-                foreach (var l in lines)
+            var lines = Items(addr[\"line\"]);
+            foreach (var l in lines)
                     if (l != null) parts.Add(l.GetValue<""string>());
             AddIfPresent(parts, addr, \"city\");
             AddIfPresent(parts, addr, \"state\");
@@ -760,8 +720,7 @@ namespace " (project-name) ".Search;
 "    public static List<""string> ExtractAddressFieldThroughBackbone(JsonNode content, string fieldName)
     {
         var results = new List<""string>();
-        var containers = content[\""bb-field"\"]?.AsArray();
-        if (containers == null) return results;
+        var containers = Items(content[\""bb-field"\"]);
         foreach (var container in containers)
         {
             var val = container?[\""addr-field"\"]?[fieldName]?.GetValue<""string>();
@@ -773,47 +732,24 @@ namespace " (project-name) ".Search;
 "))
 
 ; --- Simple string ---
-; Handles: simple single-value, collection arrays, and multi-part backbone strings
+; A single value or a list of them (a longer path is walked: search-is-cast?).
 (define (model-simple-string-extract rn sn method-name search)
-    (let* ((parts (search-path-parts search))
-           (is-multi-part (> (length parts) 1))
-           (prop (search-property search))
+    (let* ((prop (search-property search))
            (fhir-field (if prop (% "name" prop) sn))
            (is-coll (search-is-collection? search)))
         (cond
-            ; Multi-part: iterate backbone array, access nested field
-            (is-multi-part
-                (let* ((last-prop (search-property-last search))
-                       (last-field (if last-prop (% "name" last-prop) sn))
-                       (middle (path-middle-access parts)))
-                    ($
-"    public static List<""string> "method-name"(JsonNode content)
-    {
-        var results = new List<""string>();
-        var items = content[\""fhir-field"\"]?.AsArray();
-        if (items == null) return results;
-        foreach (var item in items)
-        {
-            var val = item?"middle"[\""last-field"\"]?.GetValue<""string>();
-            if (val != null) results.Add(val);
-        }
-        return results;
-    }
-
-")))
             ; Collection: iterate array of strings
             (is-coll
                 ($
 "    public static List<""string> "method-name"(JsonNode content)
     {
         var results = new List<""string>();
-        var arr = content[\""fhir-field"\"]?.AsArray();
-        if (arr != null)
-            foreach (var item in arr)
-            {
-                var val = item?.GetValue<""string>();
-                if (val != null) results.Add(val);
-            }
+        var arr = Items(content[\""fhir-field"\"]);
+        foreach (var item in arr)
+        {
+            var val = item?.GetValue<""string>();
+            if (val != null) results.Add(val);
+        }
         return results;
     }
 
@@ -837,8 +773,7 @@ namespace " (project-name) ".Search;
 "    public static List<""(string? system, string? value)> "method-name"(JsonNode content)
     {
         var results = new List<""(string?, string?)>();
-        var identifiers = content[\""fhir-field"\"]?.AsArray();
-        if (identifiers == null) return results;
+        var identifiers = Items(content[\""fhir-field"\"]);
         foreach (var id in identifiers)
         {
             if (id == null) continue;
@@ -855,8 +790,7 @@ namespace " (project-name) ".Search;
 "    public static List<""(string? system, string? value)> "method-name"(JsonNode content, string? filterSystem = null)
     {
         var results = new List<""(string?, string?)>();
-        var telecoms = content[\""fhir-field"\"]?.AsArray();
-        if (telecoms == null) return results;
+        var telecoms = Items(content[\""fhir-field"\"]);
         foreach (var tc in telecoms)
         {
             if (tc == null) continue;
@@ -870,171 +804,21 @@ namespace " (project-name) ".Search;
 "))
 
 ; --- CodeableConcept ---
-; Four cases:
-;   1. Single-part, NOT collection (e.g. Observation.code) → direct CC access
-;   2. Single-part, IS collection (e.g. Observation.category) → iterate array, each is CC
-;   3. Multi-part, first NOT collection, last is Coding (e.g. meta.security) → object nav + Coding array
-;   4. Multi-part (e.g. Patient communication.language) → iterate container, access nested CC
+; One concept (Observation.code) or a list of them (Observation.category);
+; a concept behind a longer path is walked (search-is-cast?).
 (define (model-codeableconcept-extract rn sn method-name search)
-    (let* ((parts (search-path-parts search))
-           (first-prop (if (not (null? parts))
-               (let ((r (% "ref" (car parts)))) (if r (element-with-id r) #f)) #f))
-           (first-field (if first-prop (% "name" first-prop) sn))
-           (is-collection (if first-prop (true? "iscollection" first-prop) #f))
-           (is-multi-part (> (length parts) 1))
-           (last-prop (if is-multi-part
-               (let ((r (% "ref" (cadr parts)))) (if r (element-with-id r) #f)) #f))
-           (last-field (if last-prop (% "name" last-prop) sn))
-           (last-is-coding (if last-prop
-               (let ((ref-attr (% "ref" last-prop)))
-                   (if ref-attr (string=? "coding" ref-attr) #f))
-               #f)))
-        (cond
-            ; Case 1: single CC (not collection, single-part path)
-            ((and (not is-multi-part) (not is-collection))
-                ($
+    ($
 "    public static List<""(string? system, string? value)> "method-name"(JsonNode content)
     {
         var results = new List<""(string?, string?)>();
-        var cc = content[\"" first-field "\"];
-        if (cc == null) return results;
-        var codings = cc[\"coding\"]?.AsArray();
-        if (codings != null)
-            foreach (var coding in codings)
+        foreach (var concept in Items(content[\"" (or (search-fhir-field-name search) sn) "\"]))
+            foreach (var coding in Items((concept as JsonObject)?[\"coding\"]))
                 if (coding != null)
                     results.Add((coding[\"system\"]?.GetValue<""string>(), coding[\"code\"]?.GetValue<""string>()));
         return results;
     }
 
 "))
-            ; Case 2: collection of CCs (single-part, iscollection=true)
-            ((and (not is-multi-part) is-collection)
-                ($
-"    public static List<""(string? system, string? value)> "method-name"(JsonNode content)
-    {
-        var results = new List<""(string?, string?)>();
-        var items = content[\"" first-field "\"]?.AsArray();
-        if (items == null) return results;
-        foreach (var item in items)
-        {
-            if (item == null) continue;
-            var codings = item[\"coding\"]?.AsArray();
-            if (codings != null)
-                foreach (var coding in codings)
-                    if (coding != null)
-                        results.Add((coding[\"system\"]?.GetValue<""string>(), coding[\"code\"]?.GetValue<""string>()));
-        }
-        return results;
-    }
-
-"))
-            ; Case 3: multi-part, object nav + Coding array (e.g. meta.security)
-            ((and is-multi-part (not is-collection) last-is-coding)
-                ($
-"    public static List<""(string? system, string? value)> "method-name"(JsonNode content)
-    {
-        var results = new List<""(string?, string?)>();
-        var codings = content[\"" first-field "\"]?[\"" last-field "\"]?.AsArray();
-        if (codings == null) return results;
-        foreach (var coding in codings)
-            if (coding != null)
-                results.Add((coding[\"system\"]?.GetValue<""string>(), coding[\"code\"]?.GetValue<""string>()));
-        return results;
-    }
-
-"))
-            ; Case 4: multi-part backbone (e.g. communication.language)
-            (else
-                ($
-"    public static List<""(string? system, string? value)> "method-name"(JsonNode content)
-    {
-        var results = new List<""(string?, string?)>();
-        var comms = content[\"" first-field "\"]?.AsArray();
-        if (comms == null) return results;
-        foreach (var comm in comms)
-        {
-            var lang = comm?[\"" last-field "\"];
-            if (lang == null) continue;
-            var codings = lang[\"coding\"]?.AsArray();
-            if (codings != null)
-                foreach (var coding in codings)
-                    if (coding != null)
-                        results.Add((coding[\"system\"]?.GetValue<""string>(), coding[\"code\"]?.GetValue<""string>()));
-        }
-        return results;
-    }
-
-")))))
-
-; --- Code through collection (e.g. address.use) ---
-(define (model-code-through-collection-extract rn sn method-name search)
-    (let* ((parts (search-path-parts search))
-           (part-count (length parts))
-           (first-prop (if (not (null? parts))
-               (let ((r (% "ref" (car parts)))) (if r (element-with-id r) #f)) #f))
-           (first-field (if first-prop (% "name" first-prop) ""))
-           (second-prop (if (> part-count 1)
-               (let ((r (% "ref" (cadr parts)))) (if r (element-with-id r) #f)) #f))
-           (second-field (if second-prop (% "name" second-prop) sn))
-           (second-is-coll (if second-prop (true? "iscollection" second-prop) #f)))
-        (if (>= part-count 3)
-            ; 3-part path: first[] → second (object or array) → third field
-            (let* ((third-prop (let ((r (% "ref" (caddr parts)))) (if r (element-with-id r) #f)))
-                   (third-field (if third-prop (% "name" third-prop) sn)))
-                (if second-is-coll
-                    ; Middle is collection: double iteration
-                    ($
-"    public static List<""(string? system, string? value)> "method-name"(JsonNode content)
-    {
-        var results = new List<""(string?, string?)>();
-        var items = content[\"" first-field "\"]?.AsArray();
-        if (items == null) return results;
-        foreach (var item in items)
-        {
-            var subs = item?[\"" second-field "\"]?.AsArray();
-            if (subs == null) continue;
-            foreach (var sub in subs)
-            {
-                var val = sub?[\"" third-field "\"]?.GetValue<""string>();
-                if (val != null) results.Add((null, val));
-            }
-        }
-        return results;
-    }
-
-")
-                    ; Middle is NOT collection: single iteration with nested access
-                    ($
-"    public static List<""(string? system, string? value)> "method-name"(JsonNode content)
-    {
-        var results = new List<""(string?, string?)>();
-        var items = content[\"" first-field "\"]?.AsArray();
-        if (items == null) return results;
-        foreach (var item in items)
-        {
-            var val = item?[\"" second-field "\"]?[\"" third-field "\"]?.GetValue<""string>();
-            if (val != null) results.Add((null, val));
-        }
-        return results;
-    }
-
-")))
-            ; 2-part path: first[] → second field (existing behavior)
-            ($
-"    public static List<""(string? system, string? value)> "method-name"(JsonNode content)
-    {
-        var results = new List<""(string?, string?)>();
-        var items = content[\"" first-field "\"]?.AsArray();
-        if (items == null) return results;
-        foreach (var item in items)
-        {
-            var val = item?[\"" second-field "\"]?.GetValue<""string>();
-            if (val != null) results.Add((null, val));
-        }
-        return results;
-    }
-
-"))))
 
 ; --- Simple value token (plain string/code property, single-part path) ---
 (define (model-simple-token-extract rn sn method-name search)
@@ -1046,8 +830,7 @@ namespace " (project-name) ".Search;
 "    public static List<""(string? system, string? value)> "method-name"(JsonNode content)
     {
         var results = new List<""(string?, string?)>();
-        var arr = content[\""fhir-field"\"]?.AsArray();
-        if (arr == null) return results;
+        var arr = Items(content[\""fhir-field"\"]);
         foreach (var item in arr)
         {
             var v = item?.GetValue<""string>();
@@ -1173,90 +956,48 @@ namespace " (project-name) ".Search;
 
 "))
 
-; --- Date extraction (backbone, e.g. qualification.period) ---
-; The first path part may be a collection (e.g. qualification, iterated
-; with AsArray) or a single element (accessed
-; directly). The last part may itself be a Period element (index its start) or a
-; plain date/dateTime field. All four combinations are handled below.
+; --- Date extraction (through other elements, e.g. qualification.period) ---
+; Every path walked, and a row for every date, or period from its start to
+; its end, that it reaches (search-is-date-list?).
+(define (date-path-statements search)
+    (let loop ((ps (search-walked-paths search)) (seen '()))
+        (if (null? ps) (reverse seen)
+            (let ((line ($"        foreach (var node in Reach(content, " (quantity-path-literal (cast-path-keys (car ps))) "))
+            " (if (string=? "period" (downcase-string (cast-path-leaf (car ps)))) "AddReachedPeriod" "AddReachedDate") "(results, node);
+")))
+                (loop (cdr ps) (if (member line seen) seen (cons line seen)))))))
+
 (define (model-date-backbone-extract rn sn method-name search)
-    (let* ((parts (search-path-parts search))
-           (first-prop (if (not (null? parts))
-               (let ((r (% "ref" (car parts)))) (if r (element-with-id r) #f)) #f))
-           (first-field (if first-prop (% "name" first-prop) sn))
-           (first-collection (if first-prop (true? "iscollection" first-prop) #f))
-           (last-prop (if (> (length parts) 1)
-               (let ((r (% "ref" (cadr parts)))) (if r (element-with-id r) #f)) #f))
-           (last-field (if last-prop (% "name" last-prop) sn))
-           (last-ref (if last-prop (% "ref" last-prop) #f))
-           (is-period (and last-ref (string=? "period" last-ref))))
-        (cond
-            ; Collection first part, Period last part: the period of every item,
-            ; from its start to its end (search-is-date-list?)
-            ((and first-collection is-period)
-            ($
+    ($
 "    public static List<""(DateTime low, DateTime high)> " method-name "(JsonNode content)
     {
         var results = new List<""(DateTime low, DateTime high)>();
-        var items = content[\"" first-field "\"]?.AsArray();
-        if (items == null) return results;
-        foreach (var item in items)
-        {
-            var period = item?[\"" last-field "\"];
-            if (period == null) continue;
-            var start = period[\"start\"]?.GetValue<""string>();
-            var end = period[\"end\"]?.GetValue<""string>();
-            if (start == null && end == null) continue;
-            results.Add((start != null ? FhirDateHelper.ParseFhirDateRange(start).low : DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc),
-                         end != null ? FhirDateHelper.ParseFhirDateRange(end).high : DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc)));
-        }
-        return results;
+"
+        (apply $ (date-path-statements search))
+"        return results;
     }
 
 "))
-            ; Collection first part, plain date last part: the date of every item
-            (first-collection
-            ($
-"    public static List<""(DateTime low, DateTime high)> " method-name "(JsonNode content)
+
+(define (model-date-walk-helpers)
+    ($
+"    private static void AddReachedDate(List<""(DateTime low, DateTime high)> results, JsonNode node)
     {
-        var results = new List<""(DateTime low, DateTime high)>();
-        var items = content[\"" first-field "\"]?.AsArray();
-        if (items == null) return results;
-        foreach (var item in items)
-        {
-            var bd = item?[\"" last-field "\"]?.GetValue<""string>();
-            if (bd != null) results.Add(FhirDateHelper.ParseFhirDateRange(bd));
-        }
-        return results;
+        var date = ReachedText(node);
+        if (date != null) results.Add(FhirDateHelper.ParseFhirDateRange(date));
+    }
+
+    private static void AddReachedPeriod(List<""(DateTime low, DateTime high)> results, JsonNode node)
+    {
+        if (node is not JsonObject period) return;
+        var start = ReachedText(period[\"start\"]);
+        var end = ReachedText(period[\"end\"]);
+        if (start == null && end == null) return;
+        results.Add((start != null ? FhirDateHelper.ParseFhirDateRange(start).low : DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc),
+                     end != null ? FhirDateHelper.ParseFhirDateRange(end).high : DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc)));
     }
 
 "))
-            ; Single first part, Period last part: the period from its start to its end
-            (is-period
-            ($
-"    public static (DateTime low, DateTime high)? " method-name "(JsonNode content)
-    {
-        var period = content[\"" first-field "\"]?[\"" last-field "\"];
-        if (period == null) return null;
-        var start = period[\"start\"]?.GetValue<""string>();
-        var end = period[\"end\"]?.GetValue<""string>();
-        if (start == null && end == null) return null;
-        var low = start != null ? FhirDateHelper.ParseFhirDateRange(start).low : DateTime.SpecifyKind(DateTime.MinValue, DateTimeKind.Utc);
-        var high = end != null ? FhirDateHelper.ParseFhirDateRange(end).high : DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
-        return (low, high);
-    }
-
-"))
-            ; Single first part, plain date last part: read nested field directly
-            (else
-            ($
-"    public static (DateTime low, DateTime high)? " method-name "(JsonNode content)
-    {
-        var bd = content[\"" first-field "\"]?[\"" last-field "\"]?.GetValue<""string>();
-        if (bd == null) return null;
-        return FhirDateHelper.ParseFhirDateRange(bd);
-    }
-
-")))))
 
 ; --- Direct reference (generic, generated once) ---
 (define (model-direct-ref-extract rn)
@@ -1272,47 +1013,6 @@ namespace " (project-name) ".Search;
         else
             AddReference(results, node);
 
-        return results;
-    }
-
-"))
-
-; --- Backbone reference (e.g. link.other) ---
-(define (model-backbone-ref-extract rn sn method-name fhir-field last-field)
-    ($
-"    public static List<""(string? type, string? id, string? version)> "method-name"(JsonNode content)
-    {
-        var results = new List<""(string?, string?, string?)>();
-        var links = content[\""fhir-field"\"]?.AsArray();
-        if (links == null) return results;
-        foreach (var link in links)
-        {
-            var other = link?[\"" last-field "\"];
-            if (other != null) AddReference(results, other);
-        }
-        return results;
-    }
-
-"))
-
-; --- Backbone reference 3-part (first.second.third) ---
-(define (model-backbone-ref-extract-3 rn sn method-name first-field second-field third-field)
-    ($
-"    public static List<""(string? type, string? id, string? version)> "method-name"(JsonNode content)
-    {
-        var results = new List<""(string?, string?, string?)>();
-        var items = content[\"" first-field "\"]?.AsArray();
-        if (items == null) return results;
-        foreach (var item in items)
-        {
-            var subs = item?[\"" second-field "\"]?.AsArray();
-            if (subs == null) continue;
-            foreach (var sub in subs)
-            {
-                var refNode = sub?[\"" third-field "\"];
-                if (refNode != null) AddReference(results, refNode);
-            }
-        }
         return results;
     }
 
@@ -1449,10 +1149,11 @@ namespace " (project-name) ".Search;
 ")))
 
 ; -------------------------------------------------------------------
-; Searches on one type of a choice property (search-is-cast?): every path
-; walked, backbone arrays flattened, and what stands at its end read as a
-; string, a reference, or a token -- the codings of a CodeableConcept, a
-; Coding, or a plain value.
+; Searches read by their paths (search-is-cast?): each path walked, an
+; element on the way taken as one or as a list, whichever the content has,
+; and what stands at its end read as a string, a reference, or a token --
+; the codings of a CodeableConcept, a Coding, system and value of an
+; Identifier or a ContactPoint, or a plain value.
 ; -------------------------------------------------------------------
 
 (define (cast-path-adder search path)
@@ -1462,14 +1163,24 @@ namespace " (project-name) ".Search;
             (("reference") "AddReachedReference")
             (else (cond ((string=? "codeableconcept" leaf) "AddReachedConcept")
                         ((string=? "coding" leaf) "AddReachedCoding")
+                        ((or (string=? "identifier" leaf) (string=? "contactpoint" leaf)) "AddReachedIdentifier")
                         (else "AddReachedCode"))))))
+
+; The system a path narrows its contact points to
+; (contact.telecom.where(system='phone')), or #f.
+(define (path-telecom-system path)
+    (let loop ((ps (path-part-nodes path)))
+        (cond ((null? ps) #f)
+              ((equal? "system" (% "property" (car ps))) (% "type" (car ps)))
+              (else (loop (cdr ps))))))
 
 ; The statements of a search, one for each path, each once.
 (define (cast-path-statements search)
-    (let loop ((ps (search-path-nodes search)) (seen '()))
+    (let loop ((ps (search-walked-paths search)) (seen '()))
         (if (null? ps) (reverse seen)
             (let ((line ($"        foreach (var node in Reach(content, " (quantity-path-literal (cast-path-keys (car ps))) "))
-            " (cast-path-adder search (car ps)) "(results, node);
+            " (cast-path-adder search (car ps)) "(results, node"
+                (let ((system (path-telecom-system (car ps)))) (if system ($ ", \"" system "\"") "")) ");
 ")))
                 (loop (cdr ps) (if (member line seen) seen (cons line seen)))))))
 
@@ -1483,7 +1194,7 @@ namespace " (project-name) ".Search;
 
 (define (model-cast-section rn searches)
     (if (null? searches) ""
-        ($"    // -- Search params on one type of a choice --
+        ($"    // -- Search params read by their paths --
 
 "
             (apply $ (map (lambda (s)
@@ -1500,7 +1211,58 @@ namespace " (project-name) ".Search;
 
 ")))
                 searches))
-"    private static List<""JsonNode> Reach(JsonNode? node, string[] path)
+"    private static void AddReachedText(List<""string> results, JsonNode node)
+    {
+        var text = ReachedText(node);
+        if (text != null) results.Add(text);
+    }
+
+    private static void AddReachedReference(List<""(string?, string?, string?)> results, JsonNode node)
+    {
+        AddReference(results, node);
+    }
+
+    private static void AddReachedConcept(List<""(string?, string?)> results, JsonNode node)
+    {
+        if (node is not JsonObject concept || concept[\"coding\"] is not JsonArray codings) return;
+        foreach (var coding in codings)
+            if (coding != null) AddReachedCoding(results, coding);
+    }
+
+    private static void AddReachedCoding(List<""(string?, string?)> results, JsonNode node)
+    {
+        if (node is JsonObject coding)
+            results.Add((ReachedText(coding[\"system\"]), ReachedText(coding[\"code\"])));
+    }
+
+    private static void AddReachedIdentifier(List<""(string?, string?)> results, JsonNode node, string? only = null)
+    {
+        if (node is JsonObject identifier && (only == null || ReachedText(identifier[\"system\"]) == only))
+            results.Add((ReachedText(identifier[\"system\"]), ReachedText(identifier[\"value\"])));
+    }
+
+    private static void AddReachedCode(List<""(string?, string?)> results, JsonNode node)
+    {
+        if (node is not JsonValue value) return;
+        if (value.TryGetValue(out string? text)) results.Add((null, text));
+        else if (value.TryGetValue(out bool flag)) results.Add((null, flag ? \"true\" : \"false\"));
+    }
+
+")))
+
+; ===================================================================
+; HELPERS (always emitted)
+; ===================================================================
+
+(define (model-helpers rn)
+    ($
+"    // -- Helpers --
+
+    // What stands under a name as items: those of a list, or the one there is.
+    private static IEnumerable<""JsonNode?> Items(JsonNode? node) =>
+        node is JsonArray list ? list : node == null ? Array.Empty<""JsonNode?>() : new[] { node };
+
+    private static List<""JsonNode> Reach(JsonNode? node, string[] path)
     {
         var found = new List<""JsonNode>();
         Reach(node, path, 0, found);
@@ -1528,53 +1290,13 @@ namespace " (project-name) ".Search;
     private static string? ReachedText(JsonNode? node) =>
         node is JsonValue text && text.TryGetValue(out string? s) ? s : null;
 
-    private static void AddReachedText(List<""string> results, JsonNode node)
-    {
-        var text = ReachedText(node);
-        if (text != null) results.Add(text);
-    }
-
-    private static void AddReachedReference(List<""(string?, string?, string?)> results, JsonNode node)
-    {
-        if (node is JsonObject) AddReference(results, node);
-    }
-
-    private static void AddReachedConcept(List<""(string?, string?)> results, JsonNode node)
-    {
-        if (node is not JsonObject concept || concept[\"coding\"] is not JsonArray codings) return;
-        foreach (var coding in codings)
-            if (coding != null) AddReachedCoding(results, coding);
-    }
-
-    private static void AddReachedCoding(List<""(string?, string?)> results, JsonNode node)
-    {
-        if (node is JsonObject coding)
-            results.Add((ReachedText(coding[\"system\"]), ReachedText(coding[\"code\"])));
-    }
-
-    private static void AddReachedCode(List<""(string?, string?)> results, JsonNode node)
-    {
-        if (node is not JsonValue value) return;
-        if (value.TryGetValue(out string? text)) results.Add((null, text));
-        else if (value.TryGetValue(out bool flag)) results.Add((null, flag ? \"true\" : \"false\"));
-    }
-
-")))
-
-; ===================================================================
-; HELPERS (always emitted)
-; ===================================================================
-
-(define (model-helpers rn)
-    ($
-"    // -- Helpers --
-
     // A reference by its LAST parts: Type/id, with what stands before them
     // (the base of an absolute URL) left out, and Type/id/_history/version
-    // with its version apart. One part alone is the id.
+    // with its version apart. One part alone is the id. A canonical is the
+    // address itself, without an object around it.
     private static void AddReference(List<""(string?, string?, string?)> results, JsonNode? refNode)
     {
-        var reference = refNode?[\"reference\"]?.GetValue<""string>();
+        var reference = ReachedText(refNode is JsonObject named ? named[\"reference\"] : refNode);
         if (reference == null) return;
         var parts = reference.Split('/');
         int n = parts.Length;

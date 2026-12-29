@@ -735,7 +735,7 @@ s search_family each name family
 s search_given eachlist name given
 t search_deceased variant deceasedBoolean:b deceasedDateTime:t
 d search_birthdate date birthDate
-r search_link refin link other</screen>
+r search_link reach link.other:r</screen>
     <para>Die erste Zeile gehört zu einem Parameter, der eine Spalte ist
       und keine Tabelle hat: Seine Art ist <literal>i</literal>, der Name
       ist der, den seine Tabelle hätte, und hinter dem Wort

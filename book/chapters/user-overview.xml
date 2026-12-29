@@ -651,7 +651,7 @@ Content-Length: 239
           <row>
             <entry>409<indexterm><primary>status</primary><secondary>409</secondary></indexterm></entry>
             <entry><literal>conflict</literal></entry>
-            <entry>the version <literal>If-Match</literal> names is not the current one; or the only version of a resource is to be rolled back, or a search table made that is there and has rows (<xref linkend="user-databases"/>)</entry>
+            <entry>the version <literal>If-Match</literal> names is not the current one; or the only version of a resource is to be rolled back, or a search table made that is there and has rows (<xref linkend="user-databases"/>); or a conditional update finds nothing and its body names a resource that is there</entry>
           </row>
           <row>
             <entry>410<indexterm><primary>status</primary><secondary>410</secondary></indexterm></entry>
@@ -661,7 +661,7 @@ Content-Length: 239
           <row>
             <entry>412<indexterm><primary>status</primary><secondary>412</secondary></indexterm></entry>
             <entry><literal>duplicate</literal>, <literal>multiple-matches</literal>, <literal>conflict</literal></entry>
-            <entry>a conditional create or update whose search finds more than one resource; <literal>conflict</literal>: an update with <literal>If-Match</literal> to an id that is not there</entry>
+            <entry>a conditional create or update whose search finds more than one resource; <literal>conflict</literal>: an update with <literal>If-Match</literal> to an id that is not there, or a conditional one whose search finds nothing</entry>
           </row>
           <row>
             <entry>500<indexterm><primary>status</primary><secondary>500</secondary></indexterm></entry>

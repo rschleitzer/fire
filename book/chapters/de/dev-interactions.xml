@@ -504,7 +504,7 @@
               Ressource mit dieser ID (200) oder wird unter ihr angelegt
               (201). <literal>ifMatch</literal> nennt die erwartete Version;
               eine falsche ergibt 409, und wenn es keine Ressource mit dieser
-              ID gibt, wird die Angabe nicht beachtet</entry>
+              ID gibt, ist es 412, und nichts wird angelegt</entry>
           </row>
           <row>
             <entry><literal>DELETE</literal></entry>
@@ -1160,6 +1160,38 @@ hello</screen>
         Version, nach dem die erste wieder die einzige ist.</para>
     </section>
 
+    <section xml:id="dev-interactions-unfound">
+      <title>Ein bedingtes Aktualisieren rührt nie an, was seine Suche nicht gefunden hat</title>
+      <para><indexterm significance="preferred"><primary><function>resource_put_conditional</function></primary></indexterm><indexterm><primary>bedingte Interaktionen</primary><secondary>was ein Aktualisieren überschreiben darf</secondary></indexterm>Ein
+        bedingtes Aktualisieren sagt mit seinen Kriterien, um welche
+        Ressource es geht. Ein einziger Treffer wird ersetzt; ohne einen
+        legt <function>resource_put_conditional</function> eine Ressource
+        an, und zweierlei, was ein Client gesagt haben kann, verbietet das.
+        Ein <literal>If-Match</literal>, das eine Version nennt, sagt, dass
+        etwas da ist: Ist nichts gefunden, ergibt das Status 412. Eine ID
+        im Rumpf kann die einer Ressource sein, die die Kriterien
+        ausgelassen haben: Sie zu überschreiben hieße ersetzen, was der
+        Client nicht verlangt hat, und unter ihr anzulegen ist unmöglich;
+        das ergibt also Status 409, und die Ressource bleibt. Die
+        Reihenfolge ist die der Antworten: die Kriterien, mehr als ein
+        Treffer, die Version, die Form der ID, die vergebene ID. Eine ID,
+        deren Ressource gelöscht wurde, ist frei.
+        <function>put_entry</function> prüft das Erste von beiden für den
+        Eintrag eines Bundles, dessen Adresse eine ID ist.</para>
+      <para>Die Kriterien selbst müssen die Ressource gefunden haben, und
+        nicht einfach alles: Ein <literal>:not</literal>, das nichts
+        ausschließt, wird beim Aktualisieren wie beim Löschen abgelehnt
+        (<xref linkend="dev-search-strict"/>). Eine neue Interaktion, die
+        überschreibt, was eine Suche findet, prüft all das. Ein Typ ohne
+        Historie hat keine Versionen, nach denen sich fragen ließe, und ein
+        <literal>If-Match</literal> ohne eine Zahl fragt nach keiner. Das
+        sichert <filename>tools/checks/writes.sh</filename>: Das Skript
+        sieht nach jeder Ablehnung nach, dass nichts angelegt wurde und
+        dass die andere Ressource ist, wie sie war. Für beide Server
+        sichern es die Zeilen von
+        <filename>tools/turns/steps.txt</filename>.</para>
+    </section>
+
     <section xml:id="dev-interactions-raw">
       <title>Was ein Client gespeichert hat, geht an einen Browser wie etwas Fremdes</title>
       <para><indexterm><primary><function>sandbox_fields</function></primary></indexterm>Die
@@ -1193,12 +1225,10 @@ hello</screen>
         (Füllzeichen) abgelehnt. Aus demselben Grund wird derselbe Fehler
         von Stelle zu Stelle verschieden beantwortet.
         <constant>UNREADABLE</constant> ergibt Status 400 mit dem Code
-        <literal>invalid</literal> beim Anlegen, beim Aktualisieren und bei
-        einem Patch, Status 400 in einem Eintrag eines Bundles, Status 500 mit
-        dem Code <literal>exception</literal> bei einer übernommenen Version
-        und Status 500 mit <literal>An unexpected internal error
-        occurred.</literal> (ein unerwarteter interner Fehler ist
-        aufgetreten) beim bedingten Aktualisieren. Ein Eintrag eines Bundles
+        <literal>invalid</literal> beim Anlegen, beim Aktualisieren, ob
+        bedingt oder nicht, und bei einem Patch, Status 400 in einem Eintrag
+        eines Bundles und Status 500 mit dem Code
+        <literal>exception</literal> bei einer übernommenen Version. Ein Eintrag eines Bundles
         meldet <literal>Entry missing request</literal> (dem Eintrag fehlt
         die Anfrage), die Vorprüfung einer Transaktion <literal>Bundle entry
         missing request</literal>. Eine Änderung, die das vereinheitlicht
@@ -1707,8 +1737,9 @@ hello</screen>
             <filename>tools/checks/conditional.sh</filename>: das bedingte
             Anlegen und die Suche in einem Eintrag eines Bundles.
             <filename>tools/checks/writes.sh</filename>: die übernommene
-            Version, das <literal>PUT</literal> eines Eintrags, der
-            Rollback. <filename>tools/checks/admin.sh</filename>: die
+            Version, das <literal>PUT</literal> eines Eintrags, ein
+            bedingtes Aktualisieren und eine genannte Version, wo nichts da
+            ist, der Rollback. <filename>tools/checks/admin.sh</filename>: die
             Methoden der Wartungsrouten.
             <filename>tools/checks/binary.sh</filename>: die rohe
             Antwort eines Binarys.

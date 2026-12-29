@@ -964,12 +964,12 @@ procedure conditional_matches(scope: u64, type: Slice[u8], text: Slice[u8], cell
         return StoreResult(REFUSED, 0, 0)
     }
     let matches search_matches(scope, type, criteria.as_slice(), criteria_cells.as_slice(), count, 0, true, found, rows, problem)
-    if matches.status <> STORED or what.equals("Conditional delete") = false
+    if matches.status <> STORED or what.equals("Conditional create")
         return matches
-    ; a delete by what something is NOT: where nothing has the value that
-    ; is excluded, the criterion is true of everything -- and a value that
-    ; only looks like a stored one excludes nothing. Each such criterion
-    ; is asked once without its :not
+    ; a delete or an update by what something is NOT: where nothing has the
+    ; value that is excluded, the criterion is true of everything -- and a
+    ; value that only looks like a stored one excludes nothing. Each such
+    ; criterion is asked once without its :not
     var n: size_t 0
     while n < pair_count(criteria_cells.as_slice())
     {

@@ -30,6 +30,15 @@ echo
 echo '== conditional update: nothing matches, no id'
 fire_curl -i -X PUT -H "$JSON" -d '{"resourceType":"Patient","identifier":[{"system":"urn:example:mrn","value":"99999"}],"gender":"female"}' "$BASE/Patient?identifier=urn:example:mrn|99999"
 echo
+echo '== conditional update: nothing matches, and a version is named'
+fire_curl -i -X PUT -H "$JSON" -H 'If-Match: W/"2"' -d '{"resourceType":"Patient","gender":"female"}' "$BASE/Patient?identifier=urn:example:mrn|00000"
+echo
+echo '== conditional update: nothing matches, the resource names the id of another'
+fire_curl -i -X PUT -H "$JSON" -d '{"resourceType":"Patient","id":"seven","gender":"female"}' "$BASE/Patient?identifier=urn:example:mrn|00000"
+echo
+echo '== conditional update: by a value nothing has'
+fire_curl -i -X PUT -H "$JSON" -d '{"resourceType":"Patient","gender":"female"}' "$BASE/Patient?gender:not=unknown"
+echo
 echo '== conditional update: more than one matches'
 fire_curl -i -X PUT -H "$JSON" -d "$LEVIN" "$BASE/Patient?gender=male"
 echo

@@ -965,7 +965,7 @@ client: csharp ended in order on SIGTERM</screen>
           </row>
           <row>
             <entry><filename>tools/checks/writes.sh</filename></entry>
-            <entry>eine übernommene Version und ein PUT in einem Bundle haben den Typ und die ID, die ihre Adresse nennt; der Rollback einer einzigen Version wird abgelehnt</entry>
+            <entry>eine übernommene Version und ein PUT in einem Bundle haben den Typ und die ID, die ihre Adresse nennt; der Rollback einer einzigen Version wird abgelehnt; ein Schreibvorgang, der eine Version nennt, legt nichts an, wo keine ist, und ein bedingtes Aktualisieren lässt unangetastet, was seine Suche nicht gefunden hat</entry>
           </row>
           <row>
             <entry><filename>tools/checks/small.sh</filename></entry>
@@ -999,6 +999,10 @@ client: csharp ended in order on SIGTERM</screen>
             <entry><filename>tools/checks/binary.sh</filename></entry>
             <entry>ein Binary, das als seine Bytes gelesen wird, geht so hinaus, wie es hereingekommen ist, mit den Kopfzeilen, die einen Browser davon abhalten, es auszuführen</entry>
           </row>
+          <row>
+            <entry><filename>tools/checks/parameters.sh</filename></entry>
+            <entry>jeder Suchparameter jedes Typs findet eine Ressource, die hat, wonach er fragt, außer denen, die mit einem Grund in <filename>tools/checks/parameters.txt</filename> stehen; ein Typ, oder ein Typ und ein Parameter, hinter dem Namen des Skripts beschränkt die Prüfung darauf (<xref linkend="dev-search-one-or-list"/>)</entry>
+          </row>
         </tbody>
       </tgroup>
     </informaltable>
@@ -1010,7 +1014,7 @@ client: csharp ended in order on SIGTERM</screen>
 alive: passed -- 4 checks
 admin: passed -- 217 checks
 origin: passed -- 112 checks
-writes: passed -- 43 checks
+writes: passed -- 74 checks
 checks: passed -- 4 scripts</screen>
     <para>Eine Prüfung, die fehlschlägt, meldet jede Abweichung in einer
       eigenen Zeile und macht weiter, und der Lauf endet mit Status 1.
@@ -1019,7 +1023,7 @@ checks: passed -- 4 scripts</screen>
       meisten Zeilen sind hier weggelassen:</para>
     <screen>writes: FAIL -- an Observation taken in as a Patient: expected 400, got 200
 ...
-writes: FAILED -- 32 of 43 checks
+writes: FAILED -- 53 of 74 checks
 checks: FAILED -- 1 of 1 scripts</screen>
     <para><indexterm><primary><envar>FIRE_SERVER</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PORT</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PG</envar></primary></indexterm>Vier
       Variablen bestimmen, was geprüft wird. <envar>FIRE_SERVER</envar>
@@ -1109,7 +1113,15 @@ finish</programlisting>
         liegen. Ein neuer Fall eines Kriteriums ist eine Zeile in
         <filename>tools/checks/criteria.txt</filename>, mit Tabulatoren
         zwischen der Anfrage, dem Status, der Anzahl der übrigen
-        Ressourcen und dem Wortlaut der Ablehnung.</para>
+        Ressourcen und dem Wortlaut der Ablehnung. Eine Zeile in
+        <filename>tools/checks/parameters.txt</filename> nennt einen Typ,
+        einen Parameter mit der Nummer seines Pfads und die Frage, die
+        nicht beantwortet wird (<literal>*</literal> für alle), unter einem Kommentar mit dem Grund. Sie
+        wird herausgenommen, wenn der Server die Frage beantwortet, sonst
+        schlägt die Prüfung fehl.
+        <command>tools/checks/parameters.sh rows</command> mit den Namen
+        zweier Datenbanken vergleicht die Zeilen ihrer
+        Suchtabellen.</para>
     </section>
 
     <section xml:id="dev-testing-pages">

@@ -662,7 +662,7 @@ Content-Length: 239
           <row>
             <entry>409<indexterm><primary>Status</primary><secondary>409</secondary></indexterm></entry>
             <entry><literal>conflict</literal></entry>
-            <entry>die Version, die <literal>If-Match</literal> nennt, ist nicht die aktuelle; oder die einzige Version einer Ressource soll zurückgenommen oder eine Suchtabelle angelegt werden, die schon da ist und Zeilen hat (<xref linkend="user-databases"/>)</entry>
+            <entry>die Version, die <literal>If-Match</literal> nennt, ist nicht die aktuelle; oder die einzige Version einer Ressource soll zurückgenommen oder eine Suchtabelle angelegt werden, die schon da ist und Zeilen hat (<xref linkend="user-databases"/>); oder ein bedingtes Aktualisieren findet nichts, und sein Rumpf nennt eine Ressource, die da ist</entry>
           </row>
           <row>
             <entry>410<indexterm><primary>Status</primary><secondary>410</secondary></indexterm></entry>
@@ -672,7 +672,7 @@ Content-Length: 239
           <row>
             <entry>412<indexterm><primary>Status</primary><secondary>412</secondary></indexterm></entry>
             <entry><literal>duplicate</literal>, <literal>multiple-matches</literal>, <literal>conflict</literal></entry>
-            <entry>ein bedingtes Anlegen oder Aktualisieren, dessen Suche mehr als eine Ressource findet; <literal>conflict</literal>: eine Aktualisierung mit <literal>If-Match</literal> unter einer ID, die es nicht gibt</entry>
+            <entry>ein bedingtes Anlegen oder Aktualisieren, dessen Suche mehr als eine Ressource findet; <literal>conflict</literal>: eine Aktualisierung mit <literal>If-Match</literal> unter einer ID, die es nicht gibt, oder eine bedingte, deren Suche nichts findet</entry>
           </row>
           <row>
             <entry>500<indexterm><primary>Status</primary><secondary>500</secondary></indexterm></entry>

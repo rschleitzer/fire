@@ -761,10 +761,10 @@ Content-Length: 298
           <row><entry>400</entry><entry><literal>required</literal></entry><entry><literal>$autocomplete</literal> ohne einen Suchparameter</entry></row>
           <row><entry>404</entry><entry><literal>not-found</literal></entry><entry>keine solche Ressource oder Version; nichts, was sich wiederherstellen oder zurücknehmen ließe</entry></row>
           <row><entry>405</entry><entry><literal>invalid</literal></entry><entry><literal>POST</literal> an die eigene Adresse einer Ressource</entry></row>
-          <row><entry>409</entry><entry><literal>conflict</literal></entry><entry>die Version, die ein <literal>If-Match</literal> nennt, ist nicht die aktuelle; ein Rollback der einzigen Version</entry></row>
+          <row><entry>409</entry><entry><literal>conflict</literal></entry><entry>die Version, die ein <literal>If-Match</literal> nennt, ist nicht die aktuelle; ein Rollback der einzigen Version; ein bedingtes Aktualisieren ohne Treffer, dessen Rumpf eine Ressource nennt, die da ist</entry></row>
           <row><entry>410</entry><entry><literal>deleted</literal></entry><entry>das Lesen einer Ressource, die gelöscht wurde</entry></row>
           <row><entry>412</entry><entry><literal>duplicate</literal>, <literal>multiple-matches</literal></entry><entry>mehr als ein Treffer bei einem bedingten Anlegen oder bei einem bedingten Aktualisieren</entry></row>
-          <row><entry>412</entry><entry><literal>conflict</literal></entry><entry>ein <literal>PUT</literal>, dessen <literal>If-Match</literal> für eine Ressource, die es nicht gibt, eine Version nennt</entry></row>
+          <row><entry>412</entry><entry><literal>conflict</literal></entry><entry>ein <literal>PUT</literal>, dessen <literal>If-Match</literal> für eine Ressource, die es nicht gibt oder die, bei Kriterien, nicht gefunden wird, eine Version nennt</entry></row>
           <row><entry>500</entry><entry><literal>exception</literal></entry><entry>was upstream ohne eine eigene Antwort scheitern lässt; der Wortlaut ist <literal>An unexpected internal error occurred.</literal> (ein unerwarteter interner Fehler ist aufgetreten), außer bei einer übernommenen Version mit Daten, die kein base64 sind: Dort ist es der Satz, den .NET dafür hat</entry></row>
           <row><entry>503</entry><entry><literal>transient</literal></entry><entry>die Datenbank hat nicht geantwortet</entry></row>
         </tbody>
@@ -1586,14 +1586,51 @@ Content-Length: 447
         Unterschied. Ein Unterschied ist es auch, wenn zwei Prüfungen die
         Plätze tauschen (<xref linkend="dev-runtime-reading"/>), und
         ein freundlicherer Status ist ebenfalls einer: Wo upstream etwas
-        ohne eigene Antwort scheitern lässt, antwortet der Handler mit dem unerwarteten
-        Fehler und 500, und der Kommentar darüber sagt es – das bedingte
-        Aktualisieren ist das Beispiel. Eine Meldung wird im C#-Generator
+        ohne eigene Antwort scheitern lässt, antwortet auch der Handler mit dem
+        unerwarteten Fehler und 500. Eine Meldung wird im C#-Generator
         und hier zusammen geändert oder gar nicht
         (<xref linkend="dev-upstream"/>). Die Schritte aus
         <filename>tools/turns/steps.txt</filename> und die Ressourcen aus
         <filename>tools/turns/refused/</filename> gehen an beide Server,
         und Status und Rumpf müssen gleich sein.</para>
+    </section>
+
+    <section xml:id="dev-runtime-store-fault">
+      <title>Ein Fehler des Treibers ist nicht der des Clients</title>
+      <para><indexterm><primary>Fehler</primary><secondary>der Datenbank</secondary></indexterm><indexterm><primary><function>send_unavailable</function></primary></indexterm>Status
+        400 mit einer Meldung sagt, dass die Anfrage falsch ist und dass
+        der Client sie ändern muss. Er gilt dem, was an der Anfrage falsch ist, etwa dem, was das Lesen
+        des Inhalts ablehnt, und sonst nichts. Dass die Verbindung abgebrochen ist,
+        dass der Treiber eine Nachricht bekam, die er nicht erwartet hat,
+        oder dass eine Anweisung gescheitert ist, ist kein Fehler einer
+        Ressource, die richtig ist: Ein Client, dem 400 gemeldet wird,
+        sendet sie nicht noch einmal, und der Text des Treibers verrät
+        einem Fremden etwas über die Datenbank. Auf der Scaly-Seite treffen
+        die beiden nie zusammen, denn eine Operation des Speichers
+        antwortet mit einem Status und nicht mit einem Text:
+        <constant>UNREADABLE</constant> ist der des Inhalts,
+        <constant>FAILED</constant> und <constant>BROKEN</constant> sind es
+        nicht, und ein Handler, der nach einem davon fragt, fragt auch nach
+        den anderen. Für den Eintrag eines Batches gibt es kein 503:
+        <function>failed_entry</function> antwortet mit 400 und dem
+        Wortlaut des 503, der Datenspeicher sei nicht verfügbar.</para>
+      <para>Auf der C#-Seite sind beides Exceptions, und dort wahrt eine
+        eigene Klasse die Regel: Was einen Inhalt liest, läuft in
+        <function>ContentException.Reading</function>, und ein Handler, der
+        schreibt, antwortet mit 400 und der Meldung nur bei einer
+        <classname>ContentException</classname>, bei nichts anderem, was
+        das Schreiben auslöst. Ein
+        <literal>catch (Exception)</literal>, das mit
+        <literal>ex.Message</literal> antwortet, darf nicht wiederkommen;
+        alles andere geht an die Middleware weiter, die mit 503 oder 500
+        ohne den Text antwortet, und der Eintrag eines Batches antwortet
+        wie der des Scaly-Servers. Ein neuer Schritt, der einen Inhalt
+        liest, wird ebenso eingefasst, sonst wird aus seiner Ablehnung
+        Status 500. Den Wortlaut der Ablehnungen sichern die Ressourcen aus
+        <filename>tools/turns/refused/</filename>. Kein Skript lässt einen
+        Treiber scheitern; dass ein Speicher, der nicht antworten kann, 503
+        ergibt, sieht man dort, wo eine Suchtabelle fehlt, in
+        <filename>book/examples/user-databases/upkeep.sh</filename>.</para>
     </section>
 
     <section xml:id="dev-runtime-form-order">

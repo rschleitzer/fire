@@ -70,6 +70,30 @@ Content-Type: application/fhir+json
 Content-Length: 224
 
 {"resourceType":"Patient","identifier":[{"system":"urn:example:mrn","value":"99999"}],"gender":"female","id":"<id>","meta":{"versionId":"1","lastUpdated":"<time>"}}
+== conditional update: nothing matches, and a version is named
+HTTP/1.1 412 Unknown
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 160
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"If-Match names version 2, but no Patient matches the search"}]}
+== conditional update: nothing matches, the resource names the id of another
+HTTP/1.1 409 Unknown
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 154
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"Patient/seven is there, but does not match the search"}]}
+== conditional update: by a value nothing has
+HTTP/1.1 400 Bad Request
+Date: <time>
+Vary: Accept
+Content-Type: application/fhir+json
+Content-Length: 185
+
+{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"invalid","diagnostics":"Criterion \u0027gender:not\u0027 cannot be applied: nothing has the value it excludes"}]}
 == conditional update: more than one matches
 HTTP/1.1 412 Unknown
 Date: <time>

@@ -57,6 +57,24 @@ function at_path(value: JsonValue, path: Slice[u8]) returns JsonValue
     v
 }
 
+; What stands under a name as items: how many -- those of a list, or the one
+; there is --, and the i-th.
+function item_count(value: JsonValue) returns size_t
+{
+    if value.is_array()
+        return value.length()
+    if value.is_null()
+        return 0
+    1
+}
+
+function item_at(value: JsonValue, i: size_t) returns JsonValue
+{
+    if value.is_array()
+        return value.item(i)
+    value
+}
+
 ; A value row: the string alone, or NULL beside it for a token.
 procedure value_row(mutable text: ref[Array[u8]], mutable cells: ref[Array[i64]], token: bool, value: Slice[u8])
 {
@@ -72,24 +90,24 @@ procedure text_row(mutable text: ref[Array[u8]], mutable cells: ref[Array[i64]],
         value_row(text, cells, token, value.text())
 }
 
-; Every string of the array `list`.
+; Every string of `list`.
 procedure string_rows(mutable text: ref[Array[u8]], mutable cells: ref[Array[i64]], token: bool, list: JsonValue)
 {
     var i: size_t 0
-    while i < list.length()
+    while i < item_count(list)
     {
-        text_row(text, cells, token, list.item(i))
+        text_row(text, cells, token, item_at(list, i))
         i := i + 1
     }
 }
 
-; system and code of every coding of the array `codings`.
+; system and code of every coding of `codings`.
 procedure coding_rows(mutable text: ref[Array[u8]], mutable cells: ref[Array[i64]], codings: JsonValue)
 {
     var i: size_t 0
-    while i < codings.length()
+    while i < item_count(codings)
     {
-        let coding codings.item(i)
+        let coding item_at(codings, i)
         if coding.is_null() = false
         {
             text_cell(text, cells, coding.get("system"))
@@ -99,10 +117,12 @@ procedure coding_rows(mutable text: ref[Array[u8]], mutable cells: ref[Array[i64
     }
 }
 
-; The reference of `node` as type and id: at its first slash, or all of it
-; as the id.
+; The reference of `node`, or `node` itself where it is a canonical: the
+; address alone, without an object around it.
 procedure reference_row(mutable text: ref[Array[u8]], mutable cells: ref[Array[i64]], node: JsonValue)
 {
+    if node.is_text()
+        return reference_cells(text, cells, node)
     if node.get("reference").is_text()
         reference_cells(text, cells, node.get("reference"))
 }
@@ -357,8 +377,10 @@ procedure quantity_rows(mutable text: ref[Array[u8]], mutable cells: ref[Array[i
 
 ; What the rest of `path` (from its part `at`) reaches below node, arrays
 ; flattened, each read as `leaf` says: s a string, r a reference, c the
-; codings of a concept, g a coding, v a plain value as a token.
-procedure reached_rows(mutable text: ref[Array[u8]], mutable cells: ref[Array[i64]], node: JsonValue, path: Slice[u8], at: size_t, leaf: u8)
+; codings of a concept, g a coding, i an identifier or a contact point (of
+; the system `only`, where it names one), v a plain value as a token, d a
+; date, p a period.
+procedure reached_rows(mutable text: ref[Array[u8]], mutable cells: ref[Array[i64]], node: JsonValue, path: Slice[u8], at: size_t, leaf: u8, only: Slice[u8])
 {
     if node.is_null()
         return
@@ -367,7 +389,7 @@ procedure reached_rows(mutable text: ref[Array[u8]], mutable cells: ref[Array[i6
         var i: size_t 0
         while i < node.length()
         {
-            reached_rows(text, cells, node.item(i), path, at, leaf)
+            reached_rows(text, cells, node.item(i), path, at, leaf, only)
             i := i + 1
         }
         return
@@ -375,7 +397,7 @@ procedure reached_rows(mutable text: ref[Array[u8]], mutable cells: ref[Array[i6
     if entry(path, 46, at).length > 0
     {
         if node.is_object()
-            reached_rows(text, cells, node.get(entry(path, 46, at)), path, at + 1, leaf)
+            reached_rows(text, cells, node.get(entry(path, 46, at)), path, at + 1, leaf, only)
         return
     }
     if leaf = 115
@@ -392,10 +414,32 @@ procedure reached_rows(mutable text: ref[Array[u8]], mutable cells: ref[Array[i6
         }
         return
     }
-    if node.is_object() = false
-        return
     if leaf = 114
         return reference_row(text, cells, node)
+    if leaf = 100
+    {
+        date_cells(text, cells, node, true, true)
+        return
+    }
+    if node.is_object() = false
+        return
+    if leaf = 112
+    {
+        period_cells(text, cells, node)
+        return
+    }
+    if leaf = 105
+    {
+        if only.length > 0
+        {
+            let system node.get("system")
+            if system.is_text() = false or system.text().equals(only) = false
+                return
+        }
+        text_cell(text, cells, node.get("system"))
+        text_cell(text, cells, node.get("value"))
+        return
+    }
     if leaf = 99
     {
         if node.get("coding").is_array()
@@ -442,7 +486,6 @@ procedure search_rows(line: Slice[u8], root: JsonValue, mutable text: ref[Array[
     let shape entry(line, 32, 2)
     let field entry(line, 32, 3)
     let second entry(line, 32, 4)
-    let third entry(line, 32, 5)
     let first root.get(field)
 
     if shape.equals("value")
@@ -451,10 +494,6 @@ procedure search_rows(line: Slice[u8], root: JsonValue, mutable text: ref[Array[
     }
     if shape.equals("list")
         return string_rows(text, cells, token, first)
-    if shape.equals("cc")
-        return coding_rows(text, cells, first.get("coding"))
-    if shape.equals("ccpath")
-        return coding_rows(text, cells, first.get(second))
     if shape.equals("date")
     {
         date_cells(text, cells, first, true, true)
@@ -463,16 +502,6 @@ procedure search_rows(line: Slice[u8], root: JsonValue, mutable text: ref[Array[
     if shape.equals("period")
     {
         period_cells(text, cells, first)
-        return
-    }
-    if shape.equals("path")
-    {
-        date_cells(text, cells, first.get(second), true, true)
-        return
-    }
-    if shape.equals("pathperiod")
-    {
-        period_cells(text, cells, first.get(second))
         return
     }
     if shape.equals("variant")
@@ -545,7 +574,7 @@ procedure search_rows(line: Slice[u8], root: JsonValue, mutable text: ref[Array[
         while entry(line, 32, k).length > 0
         {
             let reached entry(line, 32, k)
-            reached_rows(text, cells, root, entry(reached, 58, 0), 0, entry(reached, 58, 1)[0])
+            reached_rows(text, cells, root, entry(reached, 58, 0), 0, entry(reached, 58, 1)[0], entry(reached, 58, 2))
             k := k + 1
         }
         return
@@ -561,11 +590,11 @@ procedure search_rows(line: Slice[u8], root: JsonValue, mutable text: ref[Array[
         return
     }
 
-    ; the shapes over the items of the array `field`
+    ; the shapes over the items under `field`
     var i: size_t 0
-    while i < first.length()
+    while i < item_count(first)
     {
-        let item first.item(i)
+        let item item_at(first, i)
         i := i + 1
         if item.is_null()
             continue
@@ -579,16 +608,6 @@ procedure search_rows(line: Slice[u8], root: JsonValue, mutable text: ref[Array[
         }
         if shape.equals("each")
             text_row(text, cells, token, at_path(item, second))
-        if shape.equals("each2")
-        {
-            let subs item.get(second)
-            var s: size_t 0
-            while s < subs.length()
-            {
-                text_row(text, cells, token, subs.item(s).get(third))
-                s := s + 1
-            }
-        }
         if shape.equals("eachlist")
             string_rows(text, cells, token, item.get(second))
         if shape.equals("address") or shape.equals("addressin")
@@ -604,9 +623,9 @@ procedure search_rows(line: Slice[u8], root: JsonValue, mutable text: ref[Array[
             var parts 0
             let lines address.get("line")
             var l: size_t 0
-            while l < lines.length()
+            while l < item_count(lines)
             {
-                parts := parts + address_part(text, lines.item(l), parts)
+                parts := parts + address_part(text, item_at(lines, l), parts)
                 l := l + 1
             }
             let rest: Slice[u8] "city state postalCode country"
@@ -638,27 +657,8 @@ procedure search_rows(line: Slice[u8], root: JsonValue, mutable text: ref[Array[
                 text_cell(text, cells, item.get("value"))
             }
         }
-        if shape.equals("cclist")
+        if shape.equals("concept")
             coding_rows(text, cells, item.get("coding"))
-        if shape.equals("ccin")
-            coding_rows(text, cells, item.get(second).get("coding"))
-        if shape.equals("refin") and item.get(second).is_null() = false
-            reference_row(text, cells, item.get(second))
-        if shape.equals("refin2")
-        {
-            let subs item.get(second)
-            var s: size_t 0
-            while s < subs.length()
-            {
-                if subs.item(s).get(third).is_null() = false
-                    reference_row(text, cells, subs.item(s).get(third))
-                s := s + 1
-            }
-        }
-        if shape.equals("dates")
-            date_cells(text, cells, item.get(second), true, true)
-        if shape.equals("periods")
-            period_cells(text, cells, item.get(second))
     }
 }
 

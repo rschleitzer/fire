@@ -857,7 +857,9 @@
                         <varlistentry><term><literal>PUT /fire/{Resource}?{search}</literal></term>
                             <listitem><para>Conditional update. One match is replaced, without a match the resource
                             is created, and several answer 412. An id in the resource must be that of the
-                            match.</para></listitem></varlistentry>
+                            match; without a match, one that is there already answers 409. An
+                            <literal>If-Match</literal> that names a version answers 412 where nothing
+                            matches.</para></listitem></varlistentry>
 
                         <varlistentry><term><literal>PATCH /fire/{Resource}/{id}</literal></term>
                             <listitem><para>A change by
@@ -886,7 +888,8 @@
                     <para>The conditions of a conditional interaction are those of a
                     <link linkend="querying">search</link>, chains, reverse chains and composites included, but none
                     is passed over. An empty value, an unknown parameter or modifier, a value that cannot be
-                    read, <literal>:not</literal> with several values: the answer is 400, and nothing is written.
+                    read, <literal>:not</literal> with several values: the answer is 400, and nothing is written. So it is for an
+                    update and a delete by a <literal>:not</literal> whose value nothing has.
                     Parameters that only shape a result (<parameter>_count</parameter>,
                     <parameter>_sort</parameter>, <parameter>_include</parameter>, <parameter>_format</parameter>
                     and the like) are no conditions, and without a condition the answer is 400 as well. A

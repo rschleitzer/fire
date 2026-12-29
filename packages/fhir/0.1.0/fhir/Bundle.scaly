@@ -32,6 +32,18 @@ procedure answer_entry(mutable e: ref[JsonWriter], status: Slice[u8], location: 
     e.end_object()
 }
 
+; What If-Match (a Bundle entry's ifMatch) answers where the resource it
+; names a version of is not there.
+procedure put_no_version(mutable out: ref[Array[u8]], version_id: i64, type: Slice[u8], id: Slice[u8])
+{
+    put_bytes(out, "If-Match names version ")
+    put_decimal(out, version_id)
+    put_bytes(out, ", but there is no ")
+    put_bytes(out, type)
+    put_bytes(out, "/")
+    put_bytes(out, id)
+}
+
 ; An entry that failed: its status and an OperationOutcome saying why.
 procedure error_entry(mutable e: ref[JsonWriter], status: Slice[u8], message: Slice[u8])
 {
@@ -135,6 +147,12 @@ procedure put_entry(scope: u64, type: Slice[u8], id: Slice[u8], has_id: bool, re
     if versioned = false
         expected := 0
     var stored resource_update(scope, type, resource, id, expected, &content)
+    if stored.status = NOT_FOUND and expected > 0
+    {
+        var message Array[u8]()
+        put_no_version(&message, expected, type, id)
+        return error_entry(e, "412", message.as_slice())
+    }
     if stored.status = NOT_FOUND
     {
         stored := resource_create(scope, type, resource, id, true, &content)

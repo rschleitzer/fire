@@ -461,6 +461,24 @@ public class NoEarlierVersionException : Exception
 {
     public NoEarlierVersionException() : base(\"There is no earlier version to roll back to\") { }
 }
+
+// What a content is refused for while it is read: a text that is no Base64, a date that is none,
+// a number where a text belongs, a patch that does not apply. The message is what the client is
+// told. What the database, its driver or the connection throws is never one of these.
+public class ContentException : Exception
+{
+    public ContentException(string message, Exception? inner = null) : base(message, inner) { }
+
+    // What `read` makes of a content. It asks nothing but the content, so whatever it throws is
+    // the content's fault.
+    public static T Reading<""T>(Func<""T> read)
+    {
+        try { return read(); }
+        catch (Exception ex) when (ex is not ContentException) { throw new ContentException(ex.Message, ex); }
+    }
+
+    public static void Reading(Action read) => Reading(() => { read(); return true; });
+}
 ")))
 
 ; --- JsonPatcher.cs ---
@@ -1747,10 +1765,23 @@ public static class BundleHandler
                     return MakeErrorResponse(\"400\", $\"Unsupported method: {method}\");
             }
         }
-        catch (Exception ex)
+        catch (ContentException ex)
         {
             return MakeErrorResponse(\"400\", ex.Message);
         }
+        // Whatever else is thrown is not the entry's fault, and its text is for the log
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($\"[UnhandledException] Bundle entry: {ex}\");
+            return MakeErrorResponse(\"400\", \"The data store is currently unavailable. Please retry later.\");
+        }
+    }
+
+    // A search of an entry: what it refuses of the criteria is the entry's fault.
+    private static async Task<""TFound> SearchedAsync<""TFound>(Task<""TFound> search)
+    {
+        try { return await search; }
+        catch (ArgumentException ex) { throw new ContentException(ex.Message, ex); }
     }
 
     private static async Task<""JsonObject> ProcessPost(string resourceType, JsonNode? resource, string? ifNoneExist, string baseUrl, IServiceProvider sp)
@@ -1758,13 +1789,13 @@ public static class BundleHandler
         if (resource == null)
             return MakeErrorResponse(\"400\", \"Missing resource\");
 
-        var resType = resource[\"resourceType\"]?.GetValue<""string>();
+        var resType = ContentException.Reading(() => resource[\"resourceType\"]?.GetValue<""string>());
         if (resType == null)
             return MakeErrorResponse(\"400\", \"Missing resourceType\");
         if (resType != resourceType)
             return MakeErrorResponse(\"400\", $\"Resource type mismatch: expected {resourceType}, got {resType}\");
 
-        var validationError = ValidateResourceModel(resourceType, resource);
+        var validationError = ContentException.Reading(() => ValidateResourceModel(resourceType, resource));
         if (validationError != null) return validationError;
 
         switch (resourceType)
@@ -1778,7 +1809,7 @@ public static class BundleHandler
                 if (ifNoneExist != null)
                 {
                     var qc = new QueryCollection(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(ifNoneExist));
-                    var (_, ids, total) = await SearchHelper.ConditionalAsync(sp, resourceType, qc, 2, \"Conditional create\");
+                    var (_, ids, total) = await SearchedAsync(SearchHelper.ConditionalAsync(sp, resourceType, qc, 2, \"Conditional create\"));
                     if (total == 1)
                         return MakeResponse(\"200\", null, JsonNode.Parse((await repo.ReadAsync(ids[0]))!.content));
                     if (total > 1)
@@ -1819,7 +1850,7 @@ public static class BundleHandler
                 else
                 {
                     var qc = new QueryCollection(Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(queryString));
-                    var (contents, ids, total) = await SearchHelper.FindAsync(sp, resourceType, qc, 10, 0);
+                    var (contents, ids, total) = await SearchedAsync(SearchHelper.FindAsync(sp, resourceType, qc, 10, 0));
                     var searchEntries = contents.Select((content, i) =>
                         FhirResponse.SearchEntry(content, $\"{baseUrl}/"rn"/{ids[i]}\")).ToList();
                     var searchBundle = FhirResponse.SearchBundle(searchEntries, total, $\"{baseUrl}/"rn"?{queryString}\", 10, 0);
@@ -1849,6 +1880,9 @@ public static class BundleHandler
         if (!SearchHelper.IsId(resourceId))
             return MakeErrorResponse(\"400\", \"Invalid resource ID format\");
 
+        // (an object that has a name twice is refused where it is asked for the first one)
+        ContentException.Reading(() => (resource as JsonObject)?.ContainsKey(\"resourceType\"));
+
         // The resource is the one the address names: its type, and its id where it says one
         if (resource is not JsonObject || resource[\"resourceType\"] is not JsonValue typeValue || !typeValue.TryGetValue<""string>(out var resType))
             return MakeErrorResponse(\"400\", \"Missing resourceType\");
@@ -1857,7 +1891,7 @@ public static class BundleHandler
         if (resource[\"id\"] is JsonValue idValue && idValue.TryGetValue<""string>(out var bodyId) && bodyId != resourceId)
             return MakeErrorResponse(\"400\", $\"Resource ID in body ({bodyId}) does not match URL ID ({resourceId})\");
 
-        var validationError = ValidateResourceModel(resourceType, resource);
+        var validationError = ContentException.Reading(() => ValidateResourceModel(resourceType, resource));
         if (validationError != null) return validationError;
 
         switch (resourceType)
@@ -1875,6 +1909,9 @@ public static class BundleHandler
                     var result = await repo.UpdateAsync(resourceId, resource, ifMatchVersion);
                     if (result == null)
                     {
+                        // a version was asked for, and there is none to match
+                        if (ifMatchVersion != null)
+                            return MakeErrorResponse(\"412\", $\"If-Match names version {ifMatchVersion}, but there is no " rn "/{resourceId}\");
                         result = await repo.CreateAsync(resource, resourceId);
                         return MakeResponse(\"201\", $\"{baseUrl}/" rn "/{result.id}/_history/{result.versionId}\", JsonNode.Parse(result.content));
                     }
@@ -2170,11 +2207,20 @@ public static class SearchHelper
         return await FindAsync(sp, resourceType, new QueryCollection(criteria), count, 0, strict: true);
     }
 
-    // What a conditional delete deletes. A :not whose value nothing has excludes nothing and is
-    // true of everything: a value that only looks like the stored one would delete them all.
+    // What a conditional delete deletes, and what a conditional update writes over.
     public static async Task<""List<""string>> DeletedAsync(IServiceProvider sp, string resourceType, IQueryCollection query)
+        => (await WrittenOverAsync(sp, resourceType, query, int.MaxValue, \"Conditional delete\")).ids;
+
+    public static Task<(List<""string> ids, int total)> UpdatedAsync(IServiceProvider sp, string resourceType, IQueryCollection query)
+        => WrittenOverAsync(sp, resourceType, query, 2, \"Conditional update\");
+
+    // The matches of an interaction that takes away what it finds. A :not whose value nothing
+    // has excludes nothing and is true of everything: a value that only looks like the stored one
+    // would delete them all, or write over one that was not meant.
+    private static async Task<(List<""string> ids, int total)> WrittenOverAsync(
+        IServiceProvider sp, string resourceType, IQueryCollection query, int count, string what)
     {
-        var (_, ids, _) = await ConditionalAsync(sp, resourceType, query, int.MaxValue, \"Conditional delete\");
+        var (_, ids, total) = await ConditionalAsync(sp, resourceType, query, count, what);
         foreach (var param in query.Where(p => p.Key.EndsWith(\":not\", StringComparison.Ordinal)))
             foreach (var value in param.Value)
             {
@@ -2187,7 +2233,7 @@ public static class SearchHelper
                 catch (ArgumentException) { throw new CriterionException(param.Key); }
                 if (excluded == 0) throw new CriterionException(param.Key, \": nothing has the value it excludes\");
             }
-        return ids;
+        return (ids, total);
     }
 
     public static async Task<""JsonNode?> ReadAsync(IServiceProvider sp, string resourceType, string id)
@@ -2424,7 +2470,7 @@ public static class SearchHelper
         var whole = true;
         foreach (var refNode in nodes)
         {
-            var refStr = refNode?[\"reference\"]?.GetValue<""string>();
+            var refStr = (refNode as JsonObject)?[\"reference\"]?.GetValue<""string>();
             if (refStr == null || !refStr.Contains('/')) continue;
             var (type, id) = ReferenceTarget(refStr);
             if (id == \"\" || (only != null && (type != only || !IsRelative(refStr)))) continue;
@@ -2616,7 +2662,7 @@ public static class SearchHelper
 
             foreach (var refNode in nodes)
             {
-                var refStr = refNode?[\"reference\"]?.GetValue<""string>();
+                var refStr = (refNode as JsonObject)?[\"reference\"]?.GetValue<""string>();
                 if (refStr == null || !refStr.Contains('/')) continue;
                 var (refType, refId) = ReferenceTarget(refStr);
                 if (refType == null) continue;
@@ -2642,7 +2688,7 @@ public static class SearchHelper
            (ref-searches (reference-searches-of r))
            (ref-search-list (node-list->list ref-searches))
            (dot-paths (filter (lambda (n) n)
-               (map (lambda (s) (search-dot-path (search-path-parts s)))
+               (map search-reference-path
                    ref-search-list))))
         (if (null? dot-paths) ""
             ($"            case \"" rn "\": return new[] { "
@@ -2670,6 +2716,16 @@ public static class SearchHelper
                         (loop (cdr ps) (if (string=? "" result) pn ($ result "." pn)))
                         #f))))))
 
+; The way to a reference parameter's reference in the content: its first
+; path, a choice under its name for the type (value[x]: valueReference).
+(define (search-reference-path search)
+    (let ((paths (search-path-nodes search)))
+        (if (null? paths) #f
+            (let loop ((ks (cast-path-keys (car paths))) (result ""))
+                (cond ((null? ks) (if (string=? "" result) #f result))
+                      ((string=? "" (car ks)) #f)
+                      (else (loop (cdr ks) (if (string=? "" result) (car ks) ($ result "." (car ks))))))))))
+
 (define (search-helper-ref-prop-resource-case resource)
     (let* ((rn (name-of resource))
            (ref-searches (reference-searches-of resource))
@@ -2682,8 +2738,7 @@ public static class SearchHelper
 "
                 (apply $ (map (lambda (s)
                     (let* ((sn (% "name" s))
-                           (parts (search-path-parts s))
-                           (dot-path (search-dot-path parts)))
+                           (dot-path (search-reference-path s)))
                         (if dot-path
                             ($"                    case \"" sn "\": return \"" dot-path "\";
 ")

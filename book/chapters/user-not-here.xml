@@ -228,7 +228,7 @@
           (<xref linkend="user-not-here-search"/>).</para>
       </listitem>
       <listitem>
-        <para>A conditional delete by <literal>:not</literal> is
+        <para>A conditional delete or update by <literal>:not</literal> is
           refused with 400 where no resource of the type has the value
           that is excluded, also when it is meant so: the Tasks that
           are not completed cannot be deleted in this way before one
@@ -249,9 +249,9 @@
       </listitem>
       <listitem>
         <para>A conditional update that finds nothing, with a body
-          that names the id of a resource that is there, is answered
-          with 503 and the words that the data store is unavailable.
-          Nothing is written, and trying again does not help.</para>
+          that names the id of a resource that is there, is refused with
+          409: the search did not find that resource, and nothing is
+          written (<xref linkend="user-rest-conditional-update"/>).</para>
       </listitem>
       <listitem>
         <para><literal>_summary</literal>,
@@ -331,8 +331,8 @@
       <listitem>
         <para><literal>_sort</literal> takes only what the model has a sort
           for: a whole name (<literal>name</literal>) and
-          <literal>_id</literal> are refused, and so is
-          <literal>_sort:desc</literal>; descending is the minus
+          <literal>_id</literal> are refused, and so are a uri, a
+          quantity and <literal>_sort:desc</literal>; descending is the minus
           sign.</para>
       </listitem>
       <listitem>
@@ -405,11 +405,28 @@
           identifier <literal>v</literal> of every system.</para>
       </listitem>
       <listitem>
-        <para>The parameter <literal>probability</literal> of
-          RiskAssessment finds nothing: the server does not read the
-          value for it, so
+        <para>A number behind other elements is not read. So the
+          parameter <literal>probability</literal> of
+          RiskAssessment finds nothing, and neither do
+          <literal>recruitment-actual</literal> and
+          <literal>recruitment-target</literal> of ResearchStudy and
+          <literal>factor-override</literal> of ChargeItem;
           <literal>probability:missing=true</literal> finds the
           RiskAssessments that have a probability too.</para>
+      </listitem>
+      <listitem>
+        <para>Some values FHIR gives a parameter are not read for it, and
+          a resource that has only them is not found. Of a parameter with
+          several paths the first alone is read in most cases: the
+          <literal>name</literal> of an Organization or a Location does
+          not find its alias. A date given as a Timing, and an age, a
+          range or sampled data where a quantity is asked for, are not
+          read. And <literal>composed-of</literal>,
+          <literal>depends-on</literal>, <literal>derived-from</literal>,
+          <literal>predecessor</literal> and
+          <literal>successor</literal> find nothing by a related
+          artifact. The whole list, each line with its reason, is
+          <filename>tools/checks/parameters.txt</filename>.</para>
       </listitem>
       <listitem>
         <para><literal>phonetic</literal> does no phonetic matching.
@@ -567,10 +584,8 @@
           that resource.</para>
       </listitem>
       <listitem>
-        <para><literal>ifMatch</literal> of an entry is not looked at
-          when the resource is not there: it is created, where an
-          update by itself is answered with 412.
-          <literal>ifNoneMatch</literal> is not read.</para>
+        <para><literal>ifNoneMatch</literal> of an entry is not
+          read.</para>
       </listitem>
       <listitem>
         <para>A search in an entry answers the first ten matches,

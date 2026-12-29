@@ -443,12 +443,7 @@ procedure resource_put(req: ref[Request], mutable res: ref[Response]) mutable pg
     {
         ; a version was asked for, and there is none to match
         var message Array[u8]()
-        put_bytes(&message, "If-Match names version ")
-        put_decimal(&message, if_match)
-        put_bytes(&message, ", but there is no ")
-        message.add(type)
-        put_bytes(&message, "/")
-        message.add(id)
+        put_no_version(&message, if_match, type, id)
         return send_error(req, res, "conflict", message.as_slice(), 412)
     }
     if stored.status = NOT_FOUND
@@ -470,9 +465,8 @@ procedure resource_put(req: ref[Request], mutable res: ref[Response]) mutable pg
 
 ; PUT /fire/<type>?<criteria>: the conditional update -- the one resource the
 ; criteria find (Chains.conditional_matches) is replaced, with none the
-; resource is created, more than one is refused. As upstream's
-; ConditionalUpdate; what it lets fail without an answer of its own (data
-; that is no base64) is the unexpected error here too.
+; resource is created -- unless If-Match names a version, or the body the
+; id of a resource that is there --, more than one is refused.
 procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]) mutable pg_pool, sqlite_thread, tds_pool
 {
     if nul_in_request(req)
@@ -512,6 +506,10 @@ procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]
         return send_error(req, res, "multiple-matches", "Multiple matches found for conditional update", 412)
 
     var content Array[u8]()
+    ; a type without history asks for no version
+    var if_match: i64 0
+    if type_versioned(type)
+        if_match := version_of(trim(req.header("if-match")))
     if matches.version_id = 1
     {
         var existing Array[u8]()
@@ -527,18 +525,29 @@ procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]
             put_bytes(&message, ")")
             return send_error(req, res, "invalid", message.as_slice(), 400)
         }
-        var if_match: i64 0
-        if type_versioned(type)
-            if_match := version_of(trim(req.header("if-match")))
         let stored resource_update(0, type, root, existing.as_slice(), if_match, &content)
         if stored.status = CONFLICT
             return send_error(req, res, "conflict", "Version conflict", 409)
+        if stored.status = UNREADABLE
+            return send_error(req, res, "invalid", "The input is not a valid Base-64 string as it contains a non-base 64 character, more than two padding characters, or an illegal character among the padding characters.", 400)
         if stored.status = FAILED
             return send_unavailable(req, res)
         if stored.status <> STORED
             return send_error(req, res, "exception", "An unexpected internal error occurred.", 500)
         version_fields(res, "", type, existing.as_slice(), stored.version_id, stored.seconds)
         return send_stored(req, res, content.as_slice())
+    }
+
+    if if_match > 0
+    {
+        ; a version was asked for, and there is none to match
+        var message Array[u8]()
+        put_bytes(&message, "If-Match names version ")
+        put_decimal(&message, if_match)
+        put_bytes(&message, ", but no ")
+        put_bytes(&message, type)
+        put_bytes(&message, " matches the search")
+        return send_error(req, res, "conflict", message.as_slice(), 412)
     }
 
     ; no match: created, under the id the resource names or a new one
@@ -551,10 +560,27 @@ procedure resource_put_conditional(req: ref[Request], mutable res: ref[Response]
         named := true
         if valid_id(id) = false
             return send_error(req, res, "invalid", "Invalid resource ID format", 400)
+        ; the id of a resource that the search did not find: it is neither
+        ; the one to replace nor free to be created
+        var other Array[u8]()
+        let taken resource_select(0, type, id, 0, &other)
+        if taken.status = FAILED
+            return send_unavailable(req, res)
+        if taken.status = STORED
+        {
+            var message Array[u8]()
+            put_bytes(&message, type)
+            put_bytes(&message, "/")
+            put_bytes(&message, id)
+            put_bytes(&message, " is there, but does not match the search")
+            return send_error(req, res, "conflict", message.as_slice(), 409)
+        }
     }
     else if new_uuid(id) = false
         return send_error(req, res, "exception", "An unexpected internal error occurred.", 500)
     let stored resource_create(0, type, root, id, named, &content)
+    if stored.status = UNREADABLE
+        return send_error(req, res, "invalid", "The input is not a valid Base-64 string as it contains a non-base 64 character, more than two padding characters, or an illegal character among the padding characters.", 400)
     if stored.status = FAILED
         return send_unavailable(req, res)
     if stored.status <> STORED

@@ -36,7 +36,7 @@
         if (HasDataTable && content[\"data\"] is { } dataElement)
         {
             binaryDataNode = dataElement.DeepClone();
-            binaryData = Convert.FromBase64String(dataElement.GetValue<""string>());
+            binaryData = ContentException.Reading(() => Convert.FromBase64String(dataElement.GetValue<""string>()));
             content[\"data\"] = null;
         }
 ")
@@ -536,6 +536,9 @@ public interface I"rn"Repository : "
 (define (r-read rn) (if (r-generic? rn) "ReadResource" ($ "Read" rn "Resource")))
 (define (r-new-res rn) (if (r-generic? rn) "MakeResource(" ($ "new " rn "Resource(")))
 (define (r-new-row rn) (if (r-generic? rn) "MakeRow(" ($ "new " rn "HistoryRow(")))
+;     what reads the content and nothing else is called through content-reading: what it throws
+;     is the content's fault, and nothing that a statement throws is taken for it
+(define (content-reading call) ($ "ContentException.Reading(() => " call ")"))
 (define (r-extract-inline rn) (if (r-generic? rn) "ExtractInline(content)" ($ rn "SearchExtractor.ExtractInlineParams(content)")))
 (define (r-inject rn) (if (r-generic? rn) "InjectMeta" ($ rn "SearchExtractor.InjectMeta")))
 
@@ -1178,7 +1181,7 @@ public abstract class "(if has-history ($ "ResourceRepository<""TResource, TRow>
         foreach (var (id, content) in resources)
         {
             await using var updCmd = Cmd($\"UPDATE " (tbl-public rn db) " SET {Db.Col(p.Target)} = {P(1)} WHERE id = {P(2)}\", conn, tx);
-            Db.AddValue(updCmd, 1, ExtractInline(content)[position] ?? DBNull.Value);
+            Db.AddValue(updCmd, 1, "(content-reading "ExtractInline(content)[position]")" ?? DBNull.Value);
             Db.AddValue(updCmd, 2, id);
             await updCmd.ExecuteNonQueryAsync();
         }
@@ -1271,7 +1274,7 @@ public sealed class CriterionException(string key, string why = \"\")
     {
 "
         (apply $ (map (lambda (s) (repo-index-only s
-            ($"        await InsertStringIndexAsync(conn, tx, \""(search-table-name s)"\", resourceId, "(repo-string-extractor-call rn s hn-all)");
+            ($"        await InsertStringIndexAsync(conn, tx, \""(search-table-name s)"\", resourceId, "(content-reading (repo-string-extractor-call rn s hn-all))");
 "))) string-searches))
         (apply $ (map (lambda (s) (repo-index-only s (repo-token-index-line rn s))) token-searches))
         (apply $ (map (lambda (s) (repo-index-only s (repo-date-index-line rn s))) date-searches))
@@ -1279,7 +1282,7 @@ public sealed class CriterionException(string key, string why = \"\")
         (apply $ (map (lambda (s) (repo-index-only s (repo-number-index-line rn s))) number-searches))
         (apply $ (map (lambda (s) (repo-index-only s (repo-quantity-index-line rn s))) quantity-searches))
         (apply $ (map (lambda (s) (repo-index-only s
-            ($"        await InsertStringIndexAsync(conn, tx, \""(search-table-name s)"\", resourceId, "rn"SearchExtractor.Extract"(kebab-to-pascal (% "name" s))"(content));
+            ($"        await InsertStringIndexAsync(conn, tx, \""(search-table-name s)"\", resourceId, "(content-reading ($ rn "SearchExtractor.Extract" (kebab-to-pascal (% "name" s)) "(content)"))");
 "))) uri-searches))
 "        await Task.CompletedTask;
     }
@@ -1414,11 +1417,11 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
         ")
         "        var versionId = 1;
 ")
-    (r-inject rn) "(content, id, versionId, lastUpdated);
-"(if (null? inline-list)""($"        "(repo-destructure-inline inline-list)" = "(r-extract-inline rn)";
+    (content-reading ($ (r-inject rn) "(content, id, versionId, lastUpdated)")) ";
+"(if (null? inline-list)""($"        "(repo-destructure-inline inline-list)" = "(content-reading (r-extract-inline rn))";
 "))
     (repo-data-take rn)
-"        var contentBytes = JsonSerializer.SerializeToUtf8Bytes(content);
+"        var contentBytes = "(content-reading "JsonSerializer.SerializeToUtf8Bytes(content)")";
 
         await using (var cmd = "(new-cmd db)"
             \"INSERT INTO "(tbl-public rn db)" ("(repo-column-list inline-list has-history db)") \" +
@@ -1582,11 +1585,11 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
 
         var newVersionId = current.versionId + 1;
         var lastUpdated = DateTime.UtcNow;
-        "(r-inject rn)"(content, id, newVersionId, lastUpdated);
-" (if (null? inline-list)"" ($"        "(repo-destructure-inline inline-list)" = "(r-extract-inline rn)";
+        "(content-reading ($ (r-inject rn) "(content, id, newVersionId, lastUpdated)"))";
+" (if (null? inline-list)"" ($"        "(repo-destructure-inline inline-list)" = "(content-reading (r-extract-inline rn))";
 "))
     (repo-data-take rn)
-"        var contentBytes = JsonSerializer.SerializeToUtf8Bytes(content);
+"        var contentBytes = "(content-reading "JsonSerializer.SerializeToUtf8Bytes(content)")";
 
         // Update resource
         await using (var cmd = "(new-cmd db)"
@@ -1637,11 +1640,11 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
 
         var newVersionId = currentVersionId + 1;
         var lastUpdated = DateTime.UtcNow;
-        "(r-inject rn)"(content, id, newVersionId, lastUpdated);
-"       (if (null? inline-list)"" ($"        "(repo-destructure-inline inline-list)" = "(r-extract-inline rn)";
+        "(content-reading ($ (r-inject rn) "(content, id, newVersionId, lastUpdated)"))";
+"       (if (null? inline-list)"" ($"        "(repo-destructure-inline inline-list)" = "(content-reading (r-extract-inline rn))";
 "       ))
     (repo-data-take rn)
-"        var contentBytes = JsonSerializer.SerializeToUtf8Bytes(content);
+"        var contentBytes = "(content-reading "JsonSerializer.SerializeToUtf8Bytes(content)")";
 
         // Update resource
         await using (var cmd = "(new-cmd db)"
@@ -1745,10 +1748,10 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
         var newVersionId = current.versionId + 1;
         var lastUpdated = DateTime.UtcNow;
         var content = JsonNode.Parse(current.content)!;
-"(repo-patch-binary-read rn schema db)"        JsonPatcher.Apply(content, patchOps);
-        "(r-inject rn)"(content, id, newVersionId, lastUpdated);
-"(if (null? inline-list)"" ($"        "(repo-destructure-inline inline-list)" = "(r-extract-inline rn)";
-"))(repo-patch-binary-take rn db)"        var contentBytes = JsonSerializer.SerializeToUtf8Bytes(content);
+"(repo-patch-binary-read rn schema db)"        "(content-reading "JsonPatcher.Apply(content, patchOps)")";
+        "(content-reading ($ (r-inject rn) "(content, id, newVersionId, lastUpdated)"))";
+"(if (null? inline-list)"" ($"        "(repo-destructure-inline inline-list)" = "(content-reading (r-extract-inline rn))";
+"))(repo-patch-binary-take rn db)"        var contentBytes = "(content-reading "JsonSerializer.SerializeToUtf8Bytes(content)")";
 
         // Update resource
         await using (var cmd = "(new-cmd db)"
@@ -1800,10 +1803,10 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
         var newVersionId = current.versionId + 1;
         var lastUpdated = DateTime.UtcNow;
         var content = JsonNode.Parse(current.content)!;
-"(repo-patch-binary-read rn schema db)"        JsonPatcher.Apply(content, patchOps);
-        "(r-inject rn)"(content, id, newVersionId, lastUpdated);
-"(if (null? inline-list)""($"        "(repo-destructure-inline inline-list)" = "(r-extract-inline rn)";
-"))(repo-patch-binary-take rn db)"        var contentBytes = JsonSerializer.SerializeToUtf8Bytes(content);
+"(repo-patch-binary-read rn schema db)"        "(content-reading "JsonPatcher.Apply(content, patchOps)")";
+        "(content-reading ($ (r-inject rn) "(content, id, newVersionId, lastUpdated)"))";
+"(if (null? inline-list)""($"        "(repo-destructure-inline inline-list)" = "(content-reading (r-extract-inline rn))";
+"))(repo-patch-binary-take rn db)"        var contentBytes = "(content-reading "JsonSerializer.SerializeToUtf8Bytes(content)")";
 
         // Update resource
         await using (var cmd = "(new-cmd db)"
@@ -2155,8 +2158,8 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
         var newVersionId = maxVersionId + 1;
         var lastUpdated = DateTime.UtcNow;
         var content = JsonNode.Parse(previous.content)!;
-        "(r-inject rn)"(content, id, newVersionId, lastUpdated);
-"   (if (null? inline-list)"" ($"        "(repo-destructure-inline inline-list)" = "(r-extract-inline rn)";
+        "(content-reading ($ (r-inject rn) "(content, id, newVersionId, lastUpdated)"))";
+"   (if (null? inline-list)"" ($"        "(repo-destructure-inline inline-list)" = "(content-reading (r-extract-inline rn))";
 "))"        var contentBytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(content);
 
         await using (var cmd = "(new-cmd db)"
@@ -3022,7 +3025,7 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
 (define (repo-quantity-index-line rn search)
     (let* ((sn (% "name" search))
            (tn (search-table-name search)))
-        ($"        await InsertQuantityIndexAsync(conn, tx, \"" tn "\", resourceId, "rn"SearchExtractor.Extract"(kebab-to-pascal sn)"(content));
+        ($"        await InsertQuantityIndexAsync(conn, tx, \"" tn "\", resourceId, "(content-reading ($ rn "SearchExtractor.Extract" (kebab-to-pascal sn) "(content)"))");
 ")))
 
 ; The insert helper of a date table with a row for every item of a list:
@@ -3070,7 +3073,7 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
 (define (repo-number-index-line rn search)
     (let* ((sn (% "name" search))
            (tn (search-table-name search)))
-        ($"        await InsertNumberIndexAsync(conn, tx, \"" tn "\", resourceId, "rn"SearchExtractor.Extract"(kebab-to-pascal sn)"(content));
+        ($"        await InsertNumberIndexAsync(conn, tx, \"" tn "\", resourceId, "(content-reading ($ rn "SearchExtractor.Extract" (kebab-to-pascal sn) "(content)"))");
 ")))
 
 ; Token index line for InsertSearchIndexesAsync
@@ -3080,27 +3083,27 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
         (cond
             ; One type of a choice: a list, as the others at the end
             ((search-is-cast? search)
-                ($"        await InsertTokenIndexAsync(conn, tx, \"" tn "\", resourceId, "rn"SearchExtractor.Extract"(kebab-to-pascal sn)"(content));
+                ($"        await InsertTokenIndexAsync(conn, tx, \"" tn "\", resourceId, "(content-reading ($ rn "SearchExtractor.Extract" (kebab-to-pascal sn) "(content)"))");
 "))
             ; ContactPoint/telecom (no filter)
             ((and (search-is-contactpoint? search) (string=? "telecom" sn))
-                ($"        await InsertTokenIndexAsync(conn, tx, \"" tn "\", resourceId, "rn"SearchExtractor.ExtractTelecom(content));
+                ($"        await InsertTokenIndexAsync(conn, tx, \"" tn "\", resourceId, "(content-reading ($ rn "SearchExtractor.ExtractTelecom(content)"))");
 "))
             ; ContactPoint with filter (email, phone)
             ((search-is-contactpoint? search)
-                ($"        await InsertTokenIndexAsync(conn, tx, \"" tn "\", resourceId, "rn"SearchExtractor.ExtractTelecom(content, \"" sn "\"));
+                ($"        await InsertTokenIndexAsync(conn, tx, \"" tn "\", resourceId, "(content-reading ($ rn "SearchExtractor.ExtractTelecom(content, \"" sn "\")"))");
 "))
             ; Variant (returns nullable single)
             ((search-has-variants? search)
                 (let ((method ($ "Extract"(kebab-to-pascal sn)))
                       (var-name (string-replace sn "-" "_")))
-                    ($"        var " var-name " = "rn"SearchExtractor." method "(content);
+                    ($"        var " var-name " = "(content-reading ($ rn "SearchExtractor." method "(content)"))";
         if (" var-name ".HasValue)
             await InsertTokenIndexAsync(conn, tx, \"" tn "\", resourceId, new List<(string?, string?)> { " var-name ".Value });
 ")))
             ; All others (identifier, codeableconcept, code-thru-coll, etc.)
             (else
-                ($"        await InsertTokenIndexAsync(conn, tx, \"" tn "\", resourceId, "rn"SearchExtractor.Extract"(kebab-to-pascal sn)"(content));
+                ($"        await InsertTokenIndexAsync(conn, tx, \"" tn "\", resourceId, "(content-reading ($ rn "SearchExtractor.Extract" (kebab-to-pascal sn) "(content)"))");
 ")))))
 
 ; Date index line for InsertSearchIndexesAsync
@@ -3111,9 +3114,9 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
            (var-name (string-replace sn "-" "_")))
         (if (search-is-date-list? search)
             ; a list: a row for every item that has a date
-            ($"        await InsertDateListIndexAsync(conn, tx, \"" tn "\", resourceId, "rn"SearchExtractor." method "(content));
+            ($"        await InsertDateListIndexAsync(conn, tx, \"" tn "\", resourceId, "(content-reading ($ rn "SearchExtractor." method "(content)"))");
 ")
-        ($"        var " var-name " = "rn"SearchExtractor." method "(content);
+        ($"        var " var-name " = "(content-reading ($ rn "SearchExtractor." method "(content)"))";
         if (" var-name ".HasValue)
             await InsertDateIndexAsync(conn, tx, \"" tn "\", resourceId, " var-name ".Value.low, " var-name ".Value.high);
 "))))
@@ -3128,11 +3131,11 @@ public class "rn"Repository : "(repo-base-of rn)", I"rn"Repository
             (let* ((prop (search-property search))
                    (fhir-field (if prop (% "name" prop) sn)))
                 ($"        await InsertReferenceIndexAsync(conn, tx, \"" tn "\", resourceId,
-            "rn"SearchExtractor.ExtractReference(content, \"" fhir-field "\"));
+            "(content-reading ($ rn "SearchExtractor.ExtractReference(content, \"" fhir-field "\")"))");
 "))
             ; Backbone reference
             ($"        await InsertReferenceIndexAsync(conn, tx, \"" tn "\", resourceId,
-            "rn"SearchExtractor.Extract"(kebab-to-pascal sn)"(content));
+            "(content-reading ($ rn "SearchExtractor.Extract" (kebab-to-pascal sn) "(content)"))");
 "))))
 
 ; ===================================================================

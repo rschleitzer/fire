@@ -149,7 +149,7 @@ t search_identifier identifier identifier
 t search_phone telecom telecom phone
 d search_birthdate date birthDate
 r search_general_practitioner ref generalPractitioner
-r search_link refin link other</screen>
+r search_link reach link.other:r</screen>
     <para>The first field is the kind of the table: <literal>s</literal>
       string, <literal>t</literal> token, <literal>d</literal> date,
       <literal>r</literal> reference, <literal>n</literal> number,
@@ -158,9 +158,9 @@ r search_link refin link other</screen>
       the way the value is read out of the resource, with the members to
       read behind it. <literal>each name family</literal> is "of every item
       of the array <literal>name</literal> its member
-      <literal>family</literal>"; <literal>refin link other</literal> is
-      "the reference <literal>other</literal> of every item of
-      <literal>link</literal>". The head of
+      <literal>family</literal>"; <literal>reach link.other:r</literal>
+      is "what the path <literal>link.other</literal> reaches, read as a
+      reference". The head of
       <filename>codegen/search.scm</filename> lists every shape with its
       meaning. The generator chooses a shape with the predicates of the C#
       generator, whose files it reads
@@ -282,14 +282,16 @@ r search_link refin link other</screen>
       for a cell written piece by piece). A caller knows where a row ends
       from <function>row_width</function>.</para>
     <para>The routine is a dispatch on the shape. The simple shapes read a
-      member of the resource and are done; the shapes over an array
+      member of the resource and are done; the shapes over the items of a member
       (<literal>names</literal>, <literal>each</literal>,
       <literal>identifier</literal>, <literal>telecom</literal>,
-      <literal>ccin</literal>, <literal>refin</literal> and their kin)
-      share the loop at the end of the routine. Two shapes walk paths:
+      <literal>concept</literal> and their kin)
+      share the loop at the end of the routine, which takes a member that
+      is one value for a list of one (<function>item_count</function>,
+      <function>item_at</function>). Two shapes walk paths:
       <literal>reach</literal> (<function>reached_rows</function>: a path
       like <literal>component.valueCodeableConcept</literal>, arrays on
-      the way taken item by item, and a letter that says how the end is
+      the way taken item by item and single values as they are, and a letter that says how the end is
       read) and <literal>quantity</literal>
       (<function>quantity_rows</function>). A shape the routine has no
       case for writes no row and says nothing.</para>
@@ -516,7 +518,7 @@ r search_link refin link other</screen>
       parameters</literal>), and calls
       <function>search_matches</function> with <varname>strict</varname>
       set, which reads every pair as a criterion that must narrow the
-      search (<xref linkend="dev-search-strict"/>). For a delete it then
+      search (<xref linkend="dev-search-strict"/>). For a delete and an update it then
       asks whether anything has what a <literal>:not</literal> excludes.
       <function>search_matches</function> also takes the
       <varname>scope</varname> of a transaction: a search inside one, the
@@ -1245,7 +1247,8 @@ LIMIT $4 OFFSET $5</programlisting>
         resources match it</literal>.
         <filename>tools/checks/limits.sh</filename> holds it for a chain
         and a reverse chain, and not for a composite.</para>
-      <para>One rule is the conditional delete's alone, and
+      <para>One rule is for the interactions that take away what they
+        find, the conditional delete and the conditional update, and
         <function>conditional_matches</function> has it. A
         <literal>:not</literal> whose value nothing has holds for every
         resource, and a value that only looks like a stored one is such a
@@ -1253,13 +1256,15 @@ LIMIT $4 OFFSET $5</programlisting>
         search each criterion of the request that ends in
         <literal>:not</literal> is searched for once by itself and without
         the <literal>:not</literal>, as an ordinary search. Where that
-        finds nothing, the delete is refused with <literal>: nothing has
+        finds nothing, the request is refused with <literal>: nothing has
         the value it excludes</literal> behind the usual words, and with
         the usual words alone where that search is refused itself or
         fails. The
         other criteria are not looked at in this, and a delete that is
         meant so is refused with the rest.
-        <filename>tools/checks/criteria.txt</filename> holds it.</para>
+        <filename>tools/checks/criteria.txt</filename> holds it for the
+        delete, <filename>tools/checks/writes.sh</filename> for the
+        update.</para>
       <para>The ids of a reverse chain travel on as one value with commas
         between, so a stored reference <literal>Patient/a,b</literal>
         would name the Patients <literal>a</literal> and
@@ -1363,7 +1368,7 @@ LIMIT $4 OFFSET $5</programlisting>
       <para><indexterm><primary>shape of a search table</primary></indexterm>The generator and the runtime agree on the shapes by their
         names and on nothing else. <function>search_rows</function> does
         not complain about a shape it does not know: the line falls
-        through to the loop over an array, no case matches, and the table
+        through to the loop over the items, no case matches, and the table
         stays empty for every resource. The server starts, writes and
         answers, and the parameter finds nothing. A shape added in
         <filename>codegen/search.scm</filename> is therefore added in
@@ -1371,8 +1376,46 @@ LIMIT $4 OFFSET $5</programlisting>
         line in the list at the head of
         <filename>codegen/search.scm</filename>. The comparison of the
         rows notices a missing case only for a type and a member one of
-        the files of <filename>tools/turns/search/</filename> has; no
-        test goes through all shapes of the model.</para>
+        the files of <filename>tools/turns/search/</filename> has;
+        <filename>tools/checks/parameters.sh</filename> notices it for
+        every parameter of the model.</para>
+    </section>
+
+    <section xml:id="dev-search-one-or-list">
+      <title>An element on the way to a value may be one or a list</title>
+      <para><indexterm significance="preferred"><primary><function>item_at</function></primary></indexterm><indexterm><primary>path of a search parameter</primary></indexterm>A
+        path of the model names the members from the resource to the value
+        and does not say how many each may be: the
+        <literal>link</literal> of a Patient is a list, the
+        <literal>medication</literal> of a MedicationRequest one value. In
+        JSON the first is an array and the second is not. A routine that
+        asks for the items of a list and gets one value finds no item, so
+        the resource is stored and its table stays empty, and the
+        parameter finds nothing. In the C# server the same mistake throws,
+        and a resource that is right is refused. So nothing on the way is
+        taken for a list or for one value because it is so in the type at
+        hand: a string, token, reference or date parameter whose path has
+        more than one member has the shape <literal>reach</literal>, whose walk
+        takes both, but for the parts of a name and of an address and for
+        a contact point, which have shapes of their own; a shape that
+        loops asks <function>item_count</function> and
+        <function>item_at</function>, never the length of the array; and
+        the C# extractors ask <function>Items</function> and
+        <function>Reach</function>
+        (<filename>upstream/codegen/models.scm</filename>). Which searches
+        are walked is asked once, by
+        <function>search-is-cast?</function> and
+        <function>search-is-date-list?</function>, for both
+        servers.</para>
+      <para>Held by <filename>tools/checks/parameters.sh</filename>. It
+        makes, from the model alone, the smallest valid resource for every
+        path of every search parameter of every type, stores it and asks
+        for it by the parameter, by <literal>:missing</literal> and in
+        <literal>_sort</literal>, and for a reference in a chain, in
+        <literal>_has</literal> and in <literal>_include</literal>, too;
+        composite parameters are left out. What is not answered by design
+        stands in <filename>tools/checks/parameters.txt</filename> with its
+        reason, and a line there that is not true fails, too.</para>
     </section>
 
     <section xml:id="dev-search-reference-parts">

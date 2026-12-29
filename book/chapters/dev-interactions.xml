@@ -476,7 +476,7 @@
               that id (200) or is created under it (201).
               <literal>ifMatch</literal> names the version expected; a
               wrong one is 409, and where there is no resource of that id
-              it is not looked at</entry>
+              it is 412 and nothing is created</entry>
           </row>
           <row>
             <entry><literal>DELETE</literal></entry>
@@ -1095,6 +1095,36 @@ hello</screen>
         version, after which the first is the only one again.</para>
     </section>
 
+    <section xml:id="dev-interactions-unfound">
+      <title>A conditional update never touches what its search did not find</title>
+      <para><indexterm significance="preferred"><primary><function>resource_put_conditional</function></primary></indexterm><indexterm><primary>conditional interactions</primary><secondary>what an update may write over</secondary></indexterm>A
+        conditional update says by its criteria which resource it is
+        about. One match is replaced; with none
+        <function>resource_put_conditional</function> creates a resource,
+        and there two things a client may have said forbid it. An
+        <literal>If-Match</literal> that names a version says that
+        something is there: with nothing found it is status 412. An id in
+        the body may be that of a resource the criteria left out: to write
+        over it would replace what the client did not ask for, and to
+        create under it is impossible, so it is status 409, and the
+        resource stays. The order is that of the answers: the criteria,
+        more than one match, the version, the form of the id, the id that
+        is taken. The id of a resource that was
+        deleted is free. <function>put_entry</function>
+        asks the first of the two for the entry of a Bundle, whose address
+        is an id.</para>
+      <para>The criteria themselves must have found it, and not everything:
+        a <literal>:not</literal> that excludes nothing is refused for an
+        update as for a delete (<xref linkend="dev-search-strict"/>). A new
+        interaction that writes over what a search finds asks all of it. A
+        type without history has no versions to ask for, and an
+        <literal>If-Match</literal> without a number asks for none. Held by
+        <filename>tools/checks/writes.sh</filename>, which looks after each
+        refusal that nothing was created and that the other resource is as
+        it was, and for both servers by the lines of
+        <filename>tools/turns/steps.txt</filename>.</para>
+    </section>
+
     <section xml:id="dev-interactions-raw">
       <title>What a client stored is sent to a browser as a stranger's</title>
       <para><indexterm><primary><function>sandbox_fields</function></primary></indexterm>The
@@ -1126,10 +1156,9 @@ hello</screen>
         characters</quote>. It is also why the same failure is answered
         differently from place to place. <constant>UNREADABLE</constant>
         is status 400 with the code <literal>invalid</literal> for a
-        create, an update and a patch, status 400 as an entry of a Bundle,
-        status 500 with the code <literal>exception</literal> for a
-        version taken in, and status 500 with <literal>An unexpected
-        internal error occurred.</literal> for a conditional update. An
+        create, an update, conditional or not, and a patch, status 400 as an
+        entry of a Bundle, and status 500 with the code
+        <literal>exception</literal> for a version taken in. An
         entry of a Bundle says <literal>Entry missing request</literal>
         and the look before a transaction <literal>Bundle entry missing
         request</literal>. A change that makes these alike, or words a
@@ -1596,7 +1625,9 @@ hello</screen>
             <filename>tools/checks/conditional.sh</filename>: the
             conditional create and the search in an entry of a Bundle.
             <filename>tools/checks/writes.sh</filename>: the version taken
-            in, the <literal>PUT</literal> of an entry, the rollback.
+            in, the <literal>PUT</literal> of an entry, a conditional
+            update and a version named where nothing is there, the
+            rollback.
             <filename>tools/checks/admin.sh</filename>: the methods of the
             maintenance routes. <filename>tools/checks/binary.sh</filename>: the raw answer of
             a Binary. <filename>tools/checks/small.sh</filename>: the

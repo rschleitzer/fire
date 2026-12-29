@@ -396,3 +396,24 @@ POST ../fire steps/small/bundle-gone.json | Origin: http://evil.example
 POST ../admin/undelete/Practitioner | Origin: http://evil.example
 POST ../purgeschema/Practitioner | Sec-Fetch-Site: cross-site
 GET Patient/zz{S}-origin
+
+# a version is named where there is no resource, in a Bundle and in a
+# conditional update; no match, and the body names a resource that is there
+POST ../fire steps/admin/bundle-if-match.json
+GET Patient/zz{S}-im1
+GET Patient/zz{S}-im2
+POST ../fire steps/admin/transaction-if-match.json
+GET Patient/zz{S}-im4
+PUT Patient?identifier=urn:steps|zz{S}-nobody steps/admin/patient-origin.json | If-Match: W/"2"
+PUT Patient?identifier=urn:steps|zz{S}-nobody steps/patient-cu.json | If-Match: W/"2"
+PUT Patient?identifier=urn:steps|zz{S}-nobody steps/admin/patient-origin.json
+PUT Patient?identifier=urn:steps|zz{S}-nobody steps/patient-named.json | If-Match: *
+GET Patient/zz{S}-origin
+
+# an update by what something is not: a value nobody has excludes nothing
+PUT Patient?identifier=urn:steps|zz{S}-origin&family:not=zz{S}-nobody steps/admin/patient-origin.json
+PUT Patient?identifier=urn:steps|zz{S}-origin&gender:not=nonsense steps/admin/patient-origin.json
+PUT Patient?identifier=urn:steps|zz{S}-origin&family:not=Origin steps/admin/patient-origin.json
+PUT Patient?identifier=urn:steps|zz{S}-origin&gender:not=male steps/admin/patient-origin.json
+GET Patient/zz{S}-origin
+PUT Binary?_id=zz{S}-nobody steps/admin/binary-broken.json
