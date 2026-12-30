@@ -109,7 +109,7 @@ procedure put_html(mutable out: ref[Array[u8]], content: Slice[u8])
     var i: size_t 0
     while i < content.length
     {
-        if content[i] = 62 as u8
+        if content[i] = (62 as u8)
             put_bytes(out, "\\u003E")
         else
             out.add(content[i])
