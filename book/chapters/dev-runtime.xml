@@ -118,7 +118,7 @@ package tds 0.1.0</programlisting>
       line feed. The kind is one character. The head of the generated
       <filename role="made">server/fire/Model.scaly</filename> lists every kind, and it is written
       by <filename>codegen/model.scm</filename>, where a new kind is
-      added:</para>
+      added (<xref linkend="dev-generator-record"/>):</para>
     <informaltable>
       <tgroup cols="3">
         <colspec colwidth="1*"/>
@@ -271,7 +271,7 @@ status 4</screen>
       the list <envar>Origins</envar> is read elsewhere, by
       <function>origin_setting</function> of
       <filename>packages/fhir/0.1.0/fhir/Origin.scaly</filename>, an entry
-      at a time. There are eight:</para>
+      at a time. There are eight (<xref linkend="install-configuring-settings"/>):</para>
     <informaltable>
       <tgroup cols="3">
         <colspec colwidth="5*"/>
@@ -534,10 +534,13 @@ Content-Length: 0</screen>
       <literal>expect</literal>, is read before any handler, by the
       connection: <xref linkend="dev-runtime-every-answer"/>; and
       <literal>origin</literal> and <literal>sec-fetch-site</literal> by
-      the gate: <xref linkend="dev-runtime-origin-gate"/>.) None asks for
-      <literal>content-type</literal>: a body is read as JSON whatever
+      the gate: <xref linkend="dev-runtime-origin-gate"/>.) None reads a
+      body by its <literal>content-type</literal>: it is JSON whatever
       the request calls it, and a resource sent as XML is refused as
-      <literal>Invalid JSON</literal>. A value is compared as it came,
+      <literal>Invalid JSON</literal>. Only the look for a NUL character
+      with which every handler begins that reaches a statement asks for
+      that field, to know a form
+      (<xref linkend="dev-interactions-address"/>). A value is compared as it came,
       but for blanks around it (<function>trim</function>):
       <literal>Prefer</literal> must be exactly
       <literal>return=minimal</literal> or
@@ -575,12 +578,13 @@ Content-Length: 0</screen>
     <para><indexterm><primary>handler</primary><secondary>the order of its tests</secondary></indexterm>The order in which a handler tests a request is part of what it
       answers, because a request can be wrong in two ways and both
       servers must name the same one. <function>resource_post</function>
-      tests in this order: the body is a JSON object
+      looks for a NUL character and then tests in this order: the body is a JSON object
       (<literal>Invalid JSON</literal>); it has a
       <literal>resourceType</literal> that is a text; that is the type
       of the path; the validator accepts it
       (<function>acceptable</function>, which writes the outcome
-      itself); and only then is <literal>If-None-Exist</literal> looked
+      itself: <xref linkend="dev-interactions-validator"/>); and
+      only then is <literal>If-None-Exist</literal> looked
       at. <function>resource_put</function> tests the id of the path
       before it parses the body (<function>valid_id</function>: letters,
       digits, hyphen and point, at most 64), then the JSON, the type,
@@ -724,7 +728,7 @@ Content-Length: 298
           <row><entry>status</entry><entry>code of the issue</entry><entry>when</entry></row>
         </thead>
         <tbody>
-          <row><entry>400</entry><entry><literal>invalid</literal></entry><entry>a body that is no JSON object, a type or an id that does not fit the path, an id or a version of the wrong form, a search the repository refuses, a conditional create, update or delete without criteria or with one that cannot be applied, a create or an update whose data is no base64 where the type keeps its data apart (the words are .NET's sentence about that)</entry></row>
+          <row><entry>400</entry><entry><literal>invalid</literal></entry><entry>a NUL character in the request, a body that is no JSON object, a type or an id that does not fit the path, an id or a version of the wrong form, a search the repository refuses, a conditional create, update or delete without criteria or with one that cannot be applied, a create or an update whose data is no base64 where the type keeps its data apart (the words are .NET's sentence about that)</entry></row>
           <row><entry>400</entry><entry>the validator's</entry><entry>a resource the validator does not accept; it writes the outcome itself</entry></row>
           <row><entry>400</entry><entry><literal>required</literal></entry><entry><literal>$autocomplete</literal> without a search parameter</entry></row>
           <row><entry>404</entry><entry><literal>not-found</literal></entry><entry>no such resource or version; nothing to bring back or to roll back</entry></row>
@@ -1075,7 +1079,7 @@ Content-Length: 447
         <literal>meta</literal> and <literal>text</literal>;
         <literal>_summary=data</literal> drops <literal>text</literal>;
         <literal>_summary=true</literal> drops nothing; and
-        <literal>_elements</literal> keeps the three and the members of
+        <literal>_elements</literal> keeps the first three and the members of
         the top level its first value names, separated by commas
         (<function>only_members</function>,
         <function>listed</function>). In every case
@@ -1110,13 +1114,15 @@ Content-Length: 447
         is served as well: <literal>Binary</literal> is only compared
         with the type a request or a resource names, and what is done
         with a Provenance asks <function>known_type</function>
-        first. Three more names of FHIR stand between
+        first. Four more names of FHIR stand between
         quotes and are no types the server stores:
         <literal>OperationOutcome</literal> is written into answers;
         <literal>Bundle</literal> is written into answers and is what a
         posted Bundle, a file of seed data and the page of the HTML
         form are known by; <literal>SearchParameter</literal> is the
-        last segment of a fixed route. To check after a
+        last segment of a fixed route; <literal>Resource</literal> stands
+        in the page of the HTML form for a type that is not written in
+        letters alone. To check after a
         change, look for the types' names between quotes; of the model
         as it is only those two are found -- and, when all of its names
         are looked for, <literal>"Location"</literal>, which is the
@@ -1279,7 +1285,7 @@ Content-Length: 447
       <para><indexterm significance="preferred"><primary>pages of the server</primary></indexterm><indexterm><primary>HTML form of an answer</primary><secondary>what must hold in it</secondary></indexterm>Whoever
         can write a resource chooses its names, its texts, its links
         and its ids. A page shows them to somebody else, in a browser
-        that may ask the server for anything, administrative routes
+        that may ask the server for anything, maintenance routes
         included. A value that got into a page as markup could bring a
         script along, and the script would act as whoever looks at the
         page. So a value is written for the place it stands in, always,

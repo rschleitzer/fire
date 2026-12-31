@@ -187,12 +187,12 @@ Content-Length: 220
       ganze Datenbank. Um von vorn zu beginnen, beenden Sie den Server
       und löschen die Datei; wo die Daten bei jeder der Datenbanken
       liegen und wovon Sie eine Kopie aufbewahren sollten, sagt
-      <xref linkend="install-databases"/>.</para>
+      <xref linkend="install-databases-backup"/>.</para>
   </section>
 
   <section xml:id="install-starting-fails">
     <title>Wenn er nicht startet</title>
-    <para><indexterm><primary>Starten</primary><secondary>wenn es misslingt</secondary></indexterm><indexterm><primary>Status des Servers</primary></indexterm>Ein
+    <para><indexterm><primary>Starten</primary><secondary>wenn es misslingt</secondary></indexterm><indexterm><primary>Exit-Status</primary></indexterm>Ein
       Server, der nicht starten kann, nennt den Grund in den letzten
       Zeilen, die er schreibt, und endet mit einem Status, an dem sich
       die drei Ursachen unterscheiden lassen:</para>

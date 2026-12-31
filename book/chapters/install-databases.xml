@@ -23,7 +23,7 @@
         <para>It judges its settings, the connection string among
           them, and tries its port. A setting it cannot take ends it
           with status 2, a port that is taken with status 4 (<xref
-          linkend="install-configuring"/>), and no database has been
+          linkend="install-configuring-status"/>), and no database has been
           touched then.</para>
       </listitem>
       <listitem>
@@ -36,7 +36,7 @@
           asks the database for its version. A database the server
           wrote before has one, and if that is newer than the server's
           own, the server ends (<xref
-          linkend="install-updating"/>).</para>
+          linkend="install-updating-version"/>).</para>
       </listitem>
       <listitem>
         <para>A database that has no version and nothing else of the
@@ -50,13 +50,13 @@
       <listitem>
         <para>A database whose version is behind is lifted by the
           upgrade steps of the model (<xref
-          linkend="install-updating"/>).</para>
+          linkend="install-updating-steps"/>).</para>
       </listitem>
       <listitem>
         <para><indexterm><primary>seed data</primary></indexterm>Into
           a database it has just created the schema in, the server
           loads the seed data, if there is a directory of them (<xref
-          linkend="install-configuring"/>).</para>
+          linkend="install-configuring-seed"/>).</para>
       </listitem>
     </orderedlist>
     <para>The schema is large because the model is: with all 146

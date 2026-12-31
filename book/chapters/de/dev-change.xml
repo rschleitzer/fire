@@ -133,8 +133,9 @@ scaly build server/fire.scaly -o server/build/fire</programlisting>
         umgegangen wird, was der C#-Server tut, aber nicht soll, steht in
         <xref linkend="dev-upstream"/>. In beiden Fällen wird die
         C#-Seite mit <filename>upstream/fire.sh</filename> und
-        <command>dotnet build</command> erzeugt und gebaut, und die
-        Betreffzeile des Commits beginnt mit <literal>C#:</literal>
+        <command>dotnet build</command> erzeugt und gebaut. Die
+        Betreffzeile des Commits beginnt bei der ersten Art mit
+        <literal>C#:</literal> und enthält bei der zweiten „both servers“
         (<xref linkend="dev-change-commit"/>).</para>
     </section>
 
@@ -180,7 +181,7 @@ tools/pin-model.sh --check</programlisting>
         <filename>tools/variants/</filename> mit einem Skript, das aus
         dem Modell des Quellbaums ein anderes macht, und mit den
         Schritten, die an beide Server gehen
-        (<xref linkend="dev-testing"/>).</para>
+        (<xref linkend="dev-testing-variant"/>).</para>
     </section>
 
     <section xml:id="dev-change-kinds-tool">
@@ -567,7 +568,7 @@ C#: one repository for the three databases</screen>
         Server. Die Änderung, die das Verhalten bringt, bringt
         also auch die Zeilen mit, dazu die Testvorlagen, die sie
         brauchen, und der Zählwert im README ändert sich
-        (<xref linkend="dev-testing"/>).</para>
+        (<xref linkend="dev-testing-adding"/>).</para>
     </section>
 
     <section xml:id="dev-change-both-sides">
@@ -696,8 +697,9 @@ C#: one repository for the three databases</screen>
         Die übrigen stehen in
         <filename>packages/fhir/0.1.0/fhir.scaly</filename>,
         <filename>packages/fhirclient/0.1.0/fhirclient.scaly</filename>,
-        <filename>tools/client-test/client-test.scaly</filename> und
-        <filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename>.
+        <filename>tools/client-test/client-test.scaly</filename>,
+        <filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename> und
+        <filename>book/examples/user-clients/client.scaly</filename>.
         Dasselbe gilt für die Zeilen, die die Pakete der Installation
         verlangen, wenn eine neuere Toolchain die Mindestversion werden
         soll. Eine vergessene Stelle zeigt sich beim nächsten Build, aber

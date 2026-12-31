@@ -121,7 +121,7 @@ package tds 0.1.0</programlisting>
       letzten Zeilenvorschub. Die Art ist ein einzelnes Zeichen. Der Kopf der erzeugten Datei
       <filename role="made">server/fire/Model.scaly</filename> zählt alle Arten auf; geschrieben
       wird er von <filename>codegen/model.scm</filename>, und dort kommt
-      eine neue Art hinzu:</para>
+      eine neue Art hinzu (<xref linkend="dev-generator-record"/>):</para>
     <informaltable>
       <tgroup cols="3">
         <colspec colwidth="1*"/>
@@ -286,7 +286,8 @@ status 4</screen>
       einen Record eingelesen. Nur die Liste <envar>Origins</envar> wird
       anderswo gelesen, von <function>origin_setting</function> in
       <filename>packages/fhir/0.1.0/fhir/Origin.scaly</filename>, Eintrag
-      für Eintrag. Es gibt acht Einstellungen:</para>
+      für Eintrag. Es gibt acht Einstellungen
+      (<xref linkend="install-configuring-settings"/>):</para>
     <informaltable>
       <tgroup cols="3">
         <colspec colwidth="5*"/>
@@ -554,14 +555,18 @@ Content-Length: 0</screen>
       <literal>if-match</literal>, <literal>if-none-match</literal>,
       <literal>if-none-exist</literal>, <literal>prefer</literal> und
       <literal>x-provenance</literal>. (Eine achte,
-      <literal>expect</literal>, liest vor jedem Handler die Verbindung:
+      <literal>expect</literal>, wird vor jedem Handler gelesen, von der Verbindung:
       <xref linkend="dev-runtime-every-answer"/>; und
       <literal>origin</literal> und <literal>sec-fetch-site</literal> liest
       die Schranke: <xref linkend="dev-runtime-origin-gate"/>.) Nach
-      <literal>content-type</literal> fragt keiner: Ein Rumpf wird als JSON
-      gelesen, wie auch immer die Anfrage ihn bezeichnet, und eine
+      <literal>content-type</literal> liest keiner einen Rumpf: Er gilt als
+      JSON, wie auch immer die Anfrage ihn bezeichnet, und eine
       Ressource, die als XML gesendet wird, wird als
-      <literal>Invalid JSON</literal> (ungültiges JSON) abgelehnt. Ein Wert
+      <literal>Invalid JSON</literal> (ungültiges JSON) abgelehnt. Nur die
+      Suche nach einem NUL-Zeichen, mit der jeder Handler beginnt, der zu
+      einer Anweisung an die Datenbank kommt, fragt
+      nach dieser Kopfzeile, um ein Formular zu erkennen
+      (<xref linkend="dev-interactions-address"/>). Ein Wert
       wird verglichen, wie er gekommen ist, bis auf Leerzeichen davor und
       dahinter (<function>trim</function>): <literal>Prefer</literal> muss
       genau <literal>return=minimal</literal> oder
@@ -601,12 +606,14 @@ Content-Length: 0</screen>
     <para><indexterm><primary>Handler</primary><secondary>die Reihenfolge seiner Prüfungen</secondary></indexterm>Die Reihenfolge, in der ein Handler eine Anfrage prüft, gehört zu
       seiner Antwort, denn eine Anfrage kann zwei Fehler zugleich haben,
       und beide Server müssen denselben nennen.
-      <function>resource_post</function> prüft in dieser Reihenfolge: Der
+      <function>resource_post</function> sucht nach einem NUL-Zeichen und
+      prüft dann in dieser Reihenfolge: Der
       Rumpf ist ein JSON-Objekt (<literal>Invalid JSON</literal>); es hat
       einen <literal>resourceType</literal>, der ein Text ist; dieser nennt den
       Typ aus dem Pfad; der Validator nimmt die Ressource an
       (<function>acceptable</function>, das das OperationOutcome selbst
-      schreibt); und erst dann wird <literal>If-None-Exist</literal>
+      schreibt: <xref linkend="dev-interactions-validator"/>); und erst
+      dann wird <literal>If-None-Exist</literal>
       beachtet. <function>resource_put</function> prüft die ID aus dem Pfad,
       bevor es den Rumpf parst (<function>valid_id</function>: Buchstaben,
       Ziffern, Bindestrich und Punkt, höchstens 64), danach das JSON, den
@@ -756,7 +763,7 @@ Content-Length: 298
           <row><entry>Status</entry><entry>Code des Issues</entry><entry>wann</entry></row>
         </thead>
         <tbody>
-          <row><entry>400</entry><entry><literal>invalid</literal></entry><entry>ein Rumpf, der kein JSON-Objekt ist; ein Typ oder eine ID, die nicht zum Pfad passen; eine ID oder eine Version in falscher Form; eine Suche, die das Repository ablehnt; ein bedingtes Anlegen, Aktualisieren oder Löschen ohne Kriterien oder mit einem, das sich nicht anwenden lässt; ein Anlegen oder Aktualisieren, dessen Daten kein base64 sind, wenn der Typ seine Daten getrennt hält (der Wortlaut ist der Satz, den .NET dafür hat)</entry></row>
+          <row><entry>400</entry><entry><literal>invalid</literal></entry><entry>ein NUL-Zeichen in der Anfrage; ein Rumpf, der kein JSON-Objekt ist; ein Typ oder eine ID, die nicht zum Pfad passen; eine ID oder eine Version in falscher Form; eine Suche, die das Repository ablehnt; ein bedingtes Anlegen, Aktualisieren oder Löschen ohne Kriterien oder mit einem, das sich nicht anwenden lässt; ein Anlegen oder Aktualisieren, dessen Daten kein base64 sind, wenn der Typ seine Daten getrennt hält (der Wortlaut ist der Satz, den .NET dafür hat)</entry></row>
           <row><entry>400</entry><entry>der des Validators</entry><entry>eine Ressource, die der Validator nicht annimmt; er schreibt das OperationOutcome selbst</entry></row>
           <row><entry>400</entry><entry><literal>required</literal></entry><entry><literal>$autocomplete</literal> ohne einen Suchparameter</entry></row>
           <row><entry>404</entry><entry><literal>not-found</literal></entry><entry>keine solche Ressource oder Version; nichts, was sich wiederherstellen oder zurücknehmen ließe</entry></row>
@@ -1176,14 +1183,16 @@ Content-Length: 447
         <literal>Binary</literal> wird nur mit dem Typ verglichen, den
         eine Anfrage oder eine Ressource nennt, und wo etwas mit einer
         Provenance geschieht, wird zuerst
-        <function>known_type</function> gefragt. Drei weitere Namen von
+        <function>known_type</function> gefragt. Vier weitere Namen von
         FHIR stehen zwischen Anführungszeichen und sind keine Typen, die
         der Server speichert: <literal>OperationOutcome</literal> wird in
         Antworten geschrieben; <literal>Bundle</literal> wird in
         Antworten geschrieben, und daran werden ein eingesandtes Bundle,
         eine Datei mit Anfangsdaten und die Seite der HTML-Form erkannt;
         <literal>SearchParameter</literal> ist das letzte Segment einer
-        festen Route. Um das nach einer Änderung zu prüfen, suchen Sie
+        festen Route; <literal>Resource</literal> steht in der Seite der HTML-Form für
+        einen Typ, der nicht nur aus Buchstaben besteht.
+        Um das nach einer Änderung zu prüfen, suchen Sie
         die Namen der Typen zwischen Anführungszeichen; von denen des
         unveränderten Modells finden sich nur jene zwei – und, wenn
         Sie nach allen Namen des Modells suchen, <literal>"Location"</literal>, das dort die
@@ -1489,8 +1498,8 @@ Content-Length: 447
           <literal>none</literal> kommen durch, sonst
           nichts.</para></listitem>
         <listitem><para>Ohne <literal>Origin</literal> kommt die Anfrage
-          durch: Sie ist nicht die eines Browsers, oder er ist zu alt, um ihn zu
-          nennen. Mit einem prüft
+          durch: Sie kommt nicht von einem Browser oder von einem, der zu alt
+          ist, um ihn zu nennen. Mit einem prüft
           <function>is_own_origin</function> Host und Port daraus an der
           Kopfzeile <literal>Host</literal>, ohne den Port, den das Schema
           der Adresse von sich aus hat. Das Schema wird nicht verglichen,
@@ -1606,7 +1615,7 @@ Content-Length: 447
         Ressource, die richtig ist: Ein Client, dem 400 gemeldet wird,
         sendet sie nicht noch einmal, und der Text des Treibers verrät
         einem Fremden etwas über die Datenbank. Auf der Scaly-Seite treffen
-        die beiden nie zusammen, denn eine Operation des Speichers
+        die beiden nie zusammen, denn eine Operation des Datenspeichers
         antwortet mit einem Status und nicht mit einem Text:
         <constant>UNREADABLE</constant> ist der des Inhalts,
         <constant>FAILED</constant> und <constant>BROKEN</constant> sind es
@@ -1619,7 +1628,7 @@ Content-Length: 447
         <function>ContentException.Reading</function>, und ein Handler, der
         schreibt, antwortet mit 400 und der Meldung nur bei einer
         <classname>ContentException</classname>, bei nichts anderem, was
-        das Schreiben auslöst. Ein
+        beim Schreiben geworfen wird. Ein
         <literal>catch (Exception)</literal>, das mit
         <literal>ex.Message</literal> antwortet, darf nicht wiederkommen;
         alles andere geht an die Middleware weiter, die mit 503 oder 500
@@ -1628,7 +1637,7 @@ Content-Length: 447
         liest, wird ebenso eingefasst, sonst wird aus seiner Ablehnung
         Status 500. Den Wortlaut der Ablehnungen sichern die Ressourcen aus
         <filename>tools/turns/refused/</filename>. Kein Skript lässt einen
-        Treiber scheitern; dass ein Speicher, der nicht antworten kann, 503
+        Treiber scheitern; dass ein Datenspeicher, der nicht antworten kann, 503
         ergibt, sieht man dort, wo eine Suchtabelle fehlt, in
         <filename>book/examples/user-databases/upkeep.sh</filename>.</para>
     </section>

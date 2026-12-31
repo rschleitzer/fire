@@ -40,7 +40,7 @@
           and that includes the routes for maintenance under
           <literal>/admin</literal> and
           <literal>/purgeschema</literal>
-          (<xref linkend="user-databases"/>). Only the reseed route asks for
+          (<xref linkend="user-databases-upkeep"/>). Only the reseed route asks for
           something, the secret of <envar>ReseedSecret</envar> in its
           path.</para>
       </listitem>
@@ -308,8 +308,9 @@
       </listitem>
       <listitem>
         <para>A parameter without a value, <literal>family=</literal>,
-          is no condition. The exception is
-          <literal>_id=</literal>, which finds nothing.</para>
+          is no condition. An exception is
+          <literal>_id=</literal>, which finds nothing; the others are in
+          <xref linkend="user-search-parameters"/>.</para>
       </listitem>
       <listitem>
         <para>Refused with 400, because they are not implemented:
@@ -433,7 +434,7 @@
           It is answered like <literal>name</literal>.</para>
       </listitem>
       <listitem>
-        <para>A comma always parts alternatives. There is no
+        <para>But for <literal>:not</literal>, a comma always parts alternatives. There is no
           <literal>\,</literal>, so a value with a comma in it cannot
           be searched for. In the value of a composite a comma parts
           nothing:
@@ -772,7 +773,7 @@
       <listitem>
         <para>The three databases do not answer every request alike.
           What a search finds and how it sorts depends on the database
-          in four things, the case of a letter beyond ASCII among them
+          in five things, the case of a letter beyond ASCII among them
           (<xref linkend="user-search-databases"/>). And the data of a
           Binary that is no base64 is stored by SQLite as it is sent,
           where PostgreSQL refuses it with 400.</para>

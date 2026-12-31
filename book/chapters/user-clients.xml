@@ -560,7 +560,7 @@ patient_last_updated()                 ; Patient, _lastUpdated</programlisting>
         act on every one: a date with the prefix <literal>ap</literal>,
         for one, is no condition there, and finds every resource that
         has a value for the parameter
-        (<xref linkend="user-not-here"/>).</para>
+        (<xref linkend="user-search-date"/>).</para>
       <para>The texts a criterion is made of are not copied by it. A
         value that is not a literal must live until
         <methodname>where</methodname> has added the criterion; then
@@ -626,7 +626,7 @@ q.revinclude(observation_subject())
             <literal>near</literal> of Location and
             <literal>section-text</literal> of Composition, have no
             function either, and the server refuses them
-            (<xref linkend="user-not-here"/>);</para>
+            (<xref linkend="user-not-here-search"/>);</para>
         </listitem>
         <listitem>
           <para>a modifier the types do not have, written behind the
@@ -678,7 +678,7 @@ if c.search(&amp;q)
 }</programlisting>
       <para><indexterm><primary><methodname>FhirClient.autocomplete</methodname></primary></indexterm><methodname>FhirClient.autocomplete</methodname> takes a search
         and the name of a parameter and asks the server's
-        autocomplete (<xref linkend="user-bundles"/>): the answer is a
+        autocomplete (<xref linkend="user-bundles-autocomplete"/>): the answer is a
         JSON array of the values that parameter has among the
         resources the search finds. Of the search's conditions the
         server looks at the first only.</para>
@@ -721,7 +721,7 @@ server/build/client-test 5080 first</programlisting>
       <listitem>
         <para><indexterm><primary>client for Scaly programs</primary><secondary>what it does not do</secondary></indexterm>It speaks HTTP without TLS and sends no credentials. That
           fits the server as it stands
-          (<xref linkend="install-configuring"/>); it does not fit a
+          (<xref linkend="install-configuring-front"/>); it does not fit a
           server behind something that asks for either.</para>
       </listitem>
       <listitem>

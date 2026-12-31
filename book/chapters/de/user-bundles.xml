@@ -208,7 +208,7 @@
       </tgroup>
     </informaltable>
     <para>Eine Ressource in einem Eintrag wird geprüft wie eine, die für sich
-      allein gesendet wird (<xref linkend="user-rest"/>). Ihr
+      allein gesendet wird (<xref linkend="user-rest-validation"/>). Ihr
       <literal>resourceType</literal> muss der Typ aus der
       <literal>url</literal> sein (400,
       <computeroutput>Resource type mismatch: expected Patient, got
@@ -607,7 +607,7 @@ curl -X POST -H 'Content-Type: application/fhir+json' \
       Suche mit mehr Treffern, als auf eine Seite passen, wird Seite für Seite
       zurückgesendet. Die Dateien mit Anfangsdaten, die der Server bei seinem
       ersten Start lädt, sind Bundles, die auf diese Weise gelesen werden
-      (<xref linkend="user-databases"/>).</para>
+      (<xref linkend="user-loading-seed"/>).</para>
   </section>
 
   <section xml:id="user-bundles-history">
@@ -618,7 +618,7 @@ curl -X POST -H 'Content-Type: application/fhir+json' \
       viele Einträge eine Seite hat (ohne Angabe 20, höchstens 1000),
       <literal>_offset</literal>, wie viele übersprungen werden. Ein Eintrag
       sieht aus wie in der Historie einer einzelnen Ressource
-      (<xref linkend="user-rest"/>): die Version mit einem
+      (<xref linkend="user-rest-history"/>): die Version mit einem
       <literal>request</literal>, in dem <literal>PUT</literal> steht, und
       einer <literal>response</literal> mit dem Status 200, auch bei der
       Version, mit der die Ressource angelegt wurde; eine Löschung ist ein
@@ -779,7 +779,7 @@ Content-Length: 748
         das eine gelöschte Ressource wiederherstellt. Letzteres und
         <literal>POST /fire/<replaceable>Typ</replaceable>/<replaceable>ID</replaceable>/_rollback/<replaceable>Version</replaceable></literal>,
         das die aktuelle Version zurücknimmt, gehören zur Pflege einer
-        Datenbank: <xref linkend="user-databases"/>.</para>
+        Datenbank: <xref linkend="user-databases-upkeep"/>.</para>
     </section>
   </section>
 

@@ -116,7 +116,7 @@ refused "PostgreSQL, SSL Mode=Disable" 3 "Cannot connect to PostgreSQL" Database
 holds "nothing is said of encryption on the loopback" unsaid "encrypted"
 
 MS_NONE="Server=127.0.0.1,1;Database=Fire;User Id=sa;Password=none"
-for mode in "Encrypt=Strict" "TrustServerCertificate=False" "Encrypt=True;Trust Server Certificate=no" "TrustServerCertificate=True;HostNameInCertificate=db" "Column Encryption Setting=Enabled"; do
+for mode in "Encrypt=Strict" "TrustServerCertificate=False" "TrustServerCertificate=Mandatory" "Encrypt=True;Trust Server Certificate=no" "TrustServerCertificate=True;HostNameInCertificate=db" "Column Encryption Setting=Enabled"; do
   refused "SQL Server, $mode" 2 "The connection string" DatabaseType=SqlServer "ConnectionString=$MS_NONE;$mode"
 done
 refused "SQL Server, Encrypt=False with TrustServerCertificate=False" 3 "Cannot connect to SQL Server" DatabaseType=SqlServer "ConnectionString=$MS_NONE;Encrypt=False;TrustServerCertificate=False"

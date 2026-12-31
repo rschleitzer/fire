@@ -338,7 +338,7 @@
     </variablelist>
     <para>The server is stopped with SIGTERM and waited for; a trap
       stops the server and removes the container however the script
-      ends. A port for PostgreSQL or for the server that somebody
+      ends. A port for the database or for the server that somebody
       listens on already is refused with a line that names the
       variable to set.</para>
 
@@ -667,8 +667,8 @@ PUT Patient/zz{S}-prov steps/patient-prov2.json | X-Provenance: {}
       <para>How many lines the three files have that are requests can
         be counted as the script counts them:</para>
       <programlisting language="sh">grep -vc '^#\|^$' tools/turns/queries.txt tools/turns/steps.txt tools/turns/last.txt</programlisting>
-      <para>There are more than four hundred requests and more than two
-        hundred and fifty steps.
+      <para>There are more than four hundred and fifty requests and more
+        than three hundred and fifty steps.
         <filename>README.md</filename> gives both numbers, and its steps
         are, as in the last line of the turns, the sum of the two files
         of steps. Two of the steps are marked with
@@ -806,13 +806,14 @@ healthy</screen>
               the write, and a GET behind it that shows what it left.
               Every id, identifier and name the step makes carries
               <literal>zz{S}</literal>; the body is a file of
-              <filename>tools/turns/steps/</filename>. No line of the
-              turns posts a bundle that writes: the bundles of
+              <filename>tools/turns/steps/</filename>. A bundle that
+              writes is a <literal>POST</literal> to
+              <literal>../fire</literal>, as the batch
+              <filename>tools/turns/steps/admin/bundle-if-match.json</filename>;
+              the bundles of
               <filename>tools/turns/queries.txt</filename> change
-              nothing, and the one of
-              <filename>tools/turns/steps.txt</filename>, sent to
-              <literal>../fire</literal>, only reads. A transaction and a batch that
-              write are among the steps of the variant
+              nothing. A transaction that goes through is only among
+              the steps of the variant
               (<xref linkend="dev-testing-variant"/>), whose script
               knows the line
               <literal>BUNDLE <replaceable>file</replaceable></literal>.</para>
@@ -939,7 +940,7 @@ client: csharp ended in order on SIGTERM</screen>
           </row>
           <row>
             <entry><filename>tools/checks/origin.sh</filename></entry>
-            <entry>a change that a page of another origin asks for is refused, each way to change data; what passes, and the setting <envar>Origins</envar></entry>
+            <entry>a change that a page of another origin asks for is refused, each way to change data; what passes, and the setting <envar>Origins</envar> (<xref linkend="dev-runtime-origin-gate"/>)</entry>
           </row>
           <row>
             <entry><filename>tools/checks/limits.sh</filename></entry>
@@ -987,7 +988,7 @@ checks: passed -- 4 scripts</screen>
 ...
 writes: FAILED -- 53 of 74 checks
 checks: FAILED -- 1 of 1 scripts</screen>
-    <para><indexterm><primary><envar>FIRE_SERVER</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PORT</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PG</envar></primary></indexterm>Four
+    <para><indexterm><primary><envar>FIRE_SERVER</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PORT</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PG</envar></primary></indexterm><indexterm><primary><envar>FIRE_WEBROOT</envar></primary></indexterm>Four
       variables choose what is checked. <envar>FIRE_SERVER</envar> names
       another server than
       <filename role="made">server/build/fire</filename>, an older build

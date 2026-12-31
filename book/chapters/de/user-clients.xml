@@ -327,10 +327,10 @@ scaly build client.scaly -o client</programlisting>
         </listitem>
       </varlistentry>
       <varlistentry>
-        <term><methodname>search</methodname>(Abfrage),
+        <term><methodname>search</methodname>(Suche),
           <methodname>search_text</methodname>(Typ, Text),
           <methodname>next_page</methodname>(),
-          <methodname>autocomplete</methodname>(Abfrage, Parameter)</term>
+          <methodname>autocomplete</methodname>(Suche, Parameter)</term>
         <listitem>
           <para>Eine gebaute Suche
             (<xref linkend="user-clients-search"/>); eine Suche mit einem
@@ -584,7 +584,7 @@ patient_last_updated()                 ; Patient, _lastUpdated</programlisting>
         wirkt beim Server: Ein Datum mit dem Präfix
         <literal>ap</literal> etwa ist dort keine Bedingung und findet
         jede Ressource, die einen Wert für den Parameter hat
-        (<xref linkend="user-not-here"/>).</para>
+        (<xref linkend="user-search-date"/>).</para>
       <para>Ein Kriterium kopiert die Texte nicht, aus denen es besteht.
         Ein Wert, der kein Literal ist, muss leben, bis
         <methodname>where</methodname> das Kriterium hinzugefügt hat;
@@ -653,7 +653,7 @@ q.revinclude(observation_subject())
             <literal>near</literal> von Location und
             <literal>section-text</literal> von Composition, haben keine
             Funktion, und der Server lehnt sie ab
-            (<xref linkend="user-not-here"/>);</para>
+            (<xref linkend="user-not-here-search"/>);</para>
         </listitem>
         <listitem>
           <para>ein Modifikator, den die Typen nicht haben, hinter den
@@ -707,7 +707,7 @@ if c.search(&amp;q)
 }</programlisting>
       <para><indexterm><primary><methodname>FhirClient.autocomplete</methodname></primary></indexterm><methodname>FhirClient.autocomplete</methodname> nimmt eine Suche
         und den Namen eines Parameters und fragt die Autovervollständigung
-        des Servers (<xref linkend="user-bundles"/>): Die Antwort ist ein
+        des Servers (<xref linkend="user-bundles-autocomplete"/>): Die Antwort ist ein
         JSON-Array der Werte, die dieser Parameter in den Ressourcen hat,
         die die Suche findet. Von den Bedingungen der Suche beachtet der
         Server nur die erste.</para>
@@ -752,7 +752,7 @@ server/build/client-test 5080 first</programlisting>
       <listitem>
         <para><indexterm><primary>Client für Scaly-Programme</primary><secondary>was er nicht tut</secondary></indexterm>Er spricht HTTP ohne TLS und sendet keine Zugangsdaten. Das
           passt zum Server, wie er ist
-          (<xref linkend="install-configuring"/>); es passt nicht zu
+          (<xref linkend="install-configuring-front"/>); es passt nicht zu
           einem Server, der hinter etwas steht, das eines von beidem
           verlangt.</para>
       </listitem>

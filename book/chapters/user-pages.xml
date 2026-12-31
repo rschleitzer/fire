@@ -260,7 +260,7 @@ Content-Length: 27470</screen>
     <title>An Answer of the API as a Page</title>
     <para><indexterm><primary>HTML</primary></indexterm><indexterm><primary><literal>Accept</literal></primary></indexterm><indexterm><primary><literal>_format</literal></primary></indexterm>Every
       answer of the API that is a resource can be had in three forms,
-      JSON, XML and HTML (<xref linkend="user-overview"/>). It comes as
+      JSON, XML and HTML (<xref linkend="user-overview-formats"/>). It comes as
       HTML when the query has <literal>_format=html</literal> or
       <literal>_format=text/html</literal>, or when there is no
       <literal>_format</literal> and the <literal>Accept</literal> field
@@ -392,7 +392,7 @@ Content-Length: 267
     <para><indexterm><primary><literal>Binary</literal></primary><secondary>asked for by a browser</secondary></indexterm>A
       read of a <literal>Binary</literal> that has data answers its
       bytes also to a browser, not a page
-      (<xref linkend="user-bundles"/>); a search of
+      (<xref linkend="user-bundles-binary"/>); a search of
       <literal>Binary</literal> answers the bundle page. The bytes come
       with the same two fields: a browser shows a picture, a text or a
       stored page of HTML, but the page runs no script and is a
@@ -425,7 +425,7 @@ Content-Length: 8
       API, by paths from the root of the host:
       <uri>/js/</uri>, <uri>/css/</uri>, <uri>/fire/</uri>. Whatever
       stands in front of the server
-      (<xref linkend="install-configuring"/>) has to hand on these three
+      (<xref linkend="install-configuring-front"/>) has to hand on these three
       paths unchanged. The page is answered also by a server that has no
       web root; the scripts are then not found, and a browser shows an
       empty page.</para>
@@ -453,8 +453,9 @@ Content-Length: 8
         <para>a row of links: <guilabel>JSON</guilabel> and
           <guilabel>XML</guilabel>, and the links to other pages of the
           result that the Bundle has, named by their relation:
-          <guilabel>next</guilabel>, <guilabel>previous</guilabel>,
-          <guilabel>first</guilabel>, <guilabel>last</guilabel>;</para>
+          <guilabel>next</guilabel> and <guilabel>previous</guilabel>; the script knows
+          <guilabel>first</guilabel> and <guilabel>last</guilabel> too, but the server
+          sends neither;</para>
       </listitem>
       <listitem>
         <para>a table with a row for each entry of the Bundle.</para>
@@ -515,7 +516,7 @@ Content-Length: 8
         makes no element of the page.</para>
       <para><indexterm><primary>paging</primary></indexterm>The
         links to other pages of a result are the Bundle's own
-        (<xref linkend="user-search"/>), taken without the host: the
+        (<xref linkend="user-search-paging"/>), taken without the host: the
         browser asks the server it has the page from, and the answer is
         the next bundle page. That holds for a history as well. A link
         that does not lead to an address below <uri>/fire</uri> becomes
@@ -566,7 +567,7 @@ FHIR='Accept: application/fhir+json'</programlisting>
         shown on this page!</computeroutput> and then sends
         DELETE, with the same two fields, to the address the browser
         shows, without its <literal>_format</literal> if it has one. That is a conditional delete with the query of the page
-        (<xref linkend="user-rest"/>).</para>
+        (<xref linkend="user-rest-conditional-delete"/>).</para>
       <warning>
         <para><indexterm><primary>Delete all</primary></indexterm><guibutton>Delete
           all</guibutton> is not held to the rows of the page.
@@ -617,7 +618,7 @@ FHIR='Accept: application/fhir+json'</programlisting>
         shows its rows. Where the answer has no body, as a 405 has none,
         the message is the status alone. What was
         deleted is deleted as the API deletes: the versions stay in the
-        history, and <xref linkend="user-databases"/> says how deleted
+        history, and <xref linkend="user-databases-upkeep"/> says how deleted
         resources are brought back or removed for good.</para>
     </section>
 
@@ -643,7 +644,8 @@ FHIR='Accept: application/fhir+json'</programlisting>
         that version. A deletion is an entry without a resource. Its row
         has the type and the id, the word
         <computeroutput>deleted</computeroutput> in the column
-        <guilabel>Version</guilabel> and the time of the deletion; it
+        <guilabel>Version</guilabel> and, as its time, that of the version
+        the deletion ended (<xref linkend="user-rest-delete"/>); it
         has no checkbox and leads nowhere.</para>
       <para>The buttons are there on a history too.
         <guibutton>Delete selected</guibutton> deletes the resources of
@@ -671,7 +673,7 @@ FHIR='Accept: application/fhir+json'</programlisting>
           <listitem>
             <para>The script makes a resource of what the form holds and
               sends it as JSON. If the form has an id, that is an update
-              (<xref linkend="user-rest"/>):</para>
+              (<xref linkend="user-rest-update"/>):</para>
             <programlisting language="sh">curl -s -i -X PUT -H "$PAGE" -H "$FHIR" -H 'If-Match: W/"1"' \
   "$BASE/Patient/$a" -d \
   '{"resourceType":"Patient","id":"'"$a"'","gender":"male"}' |
@@ -737,7 +739,7 @@ ETag: W/"1"</screen>
             <para>with the version the form shows and without a body.
               The server takes the current version away for good, out
               of the history too, and the version before it is current
-              again (<xref linkend="user-databases"/>). The browser then
+              again (<xref linkend="user-databases-rollback"/>). The browser then
               goes to the version the server names in its answer.</para>
             <para>Two rollbacks are refused; nothing is changed then,
               the page stays, and <computeroutput>Rollback
@@ -783,7 +785,7 @@ ETag: W/"1"</screen>
         resource, <uri>/fire/Patient/&lt;id&gt;</uri>, and so leads to
         its resource page. The text of the link is a name the script
         asks the server for, with the extended request
-        <xref linkend="user-bundles"/> describes:</para>
+        <xref linkend="user-bundles-autocomplete"/> describes:</para>
       <programlisting language="sh">curl -s "$BASE/Patient/\$autocomplete?_id=$a&amp;_autocomplete=name"</programlisting>
       <screen>["Chalmers"]</screen>
       <para>The first value of the answer is the text. The script asks
@@ -911,7 +913,7 @@ ETag: W/"1"</screen>
     <para><indexterm><primary>validation</primary><secondary>of what a page sends</secondary></indexterm>The
       page checks nothing. What the fields hold is sent, and the server
       validates it as it validates every resource
-      (<xref linkend="user-rest"/>); what it refuses is said at
+      (<xref linkend="user-rest-validation"/>); what it refuses is said at
       the top of the page:</para>
     <programlisting language="sh">curl -s -X PUT -H "$PAGE" -H "$FHIR" -H 'If-Match: W/"2"' \
   "$BASE/Patient/$a" -d \
@@ -992,7 +994,7 @@ ETag: W/"1"</screen>
       pages are tools for whoever runs a server and knows its data.
       Three things follow from what this chapter said.</para>
     <para>The server authenticates nobody
-      (<xref linkend="install-configuring"/>): whoever reaches it with a
+      (<xref linkend="install-configuring-front"/>): whoever reaches it with a
       browser has the buttons, and a page asks once, in a dialog,
       before it deletes or rolls back. <guibutton>Delete all</guibutton>
       deletes everything the page's search matches, on every page of the
@@ -1006,7 +1008,7 @@ ETag: W/"1"</screen>
       link somebody wrote into a narrative leads wherever its writer
       chose. What it sends is a GET, and no GET changes anything, the
       requests that maintain the database
-      (<xref linkend="user-databases"/>) included. A change that a page of
+      (<xref linkend="user-databases-upkeep"/>) included. A change that a page of
       another website lets the browser send is refused
       (<xref linkend="install-configuring-origins"/>). Neither asks who
       sits before the browser: whatever stands in

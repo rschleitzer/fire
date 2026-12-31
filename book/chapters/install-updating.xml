@@ -34,7 +34,7 @@ scaly build server/fire.scaly -o server/build/fire</programlisting>
       building took about ten seconds, and the new program went on
       with the SQLite file of the old.</para>
     <para>A backup of the database comes before the new server's
-      first start (<xref linkend="install-databases"/>): that start
+      first start (<xref linkend="install-databases-backup"/>): that start
       is the one moment a server changes a schema of its own
       accord.</para>
   </section>

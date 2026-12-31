@@ -267,7 +267,7 @@ p1|2|275|DELETE
       Lesen der Ressource beantwortet er mit 410, ihre Versionen lassen
       sich weiterhin lesen, und wenn unter der ID wieder geschrieben wird,
       geht es mit der nächsten Versionsnummer weiter
-      (<xref linkend="user-rest"/>). Jede der drei Anfragen war eine
+      (<xref linkend="user-rest-delete"/>). Jede der drei Anfragen war eine
       Transaktion der Datenbank: Die Zeile der Ressource, die Kopie in der
       Historie und die Suchzeilen werden zusammen geschrieben oder gar
       nicht.</para>
@@ -557,7 +557,8 @@ b1|1|Hello, fire!</screen>
       <uri>/admin</uri> und <uri>/purgeschema</uri>, und der Server
       beantwortet sie, wenn die Arbeit getan ist, mit einem
       OperationOutcome vom Schweregrad
-      <literal>information</literal>.</para>
+      <literal>information</literal> (<literal>warning</literal>, wenn beim
+      Neuladen der Anfangsdaten etwas gescheitert ist).</para>
     <warning>
       <para><indexterm><primary>Authentifizierung</primary></indexterm>Bei
         keiner dieser Anfragen wird gefragt, wer sie sendet, und nur das
@@ -566,7 +567,7 @@ b1|1|Hello, fire!</screen>
         entfernen, ihre gelöschten Daten endgültig löschen oder eine
         Version zurücknehmen. Der Server ist dafür gedacht, hinter etwas
         zu stehen, das entscheidet, wer anfragen darf
-        (<xref linkend="install-configuring"/>). Sorgen Sie dafür, dass
+        (<xref linkend="install-configuring-front"/>). Sorgen Sie dafür, dass
         das, was davor steht, <uri>/admin</uri> und
         <uri>/purgeschema</uri> denen vorbehält, die die Datenbank
         pflegen.</para>
@@ -615,7 +616,7 @@ b1|1|Hello, fire!</screen>
           <row>
             <entry><literal>POST /admin/seed</literal>,
               <literal>POST /admin/{secret}/reseed/{type}</literal></entry>
-            <entry>lädt die Anfangsdaten: <xref linkend="user-loading"/></entry>
+            <entry>lädt die Anfangsdaten: <xref linkend="user-loading-seed"/></entry>
           </row>
         </tbody>
       </tgroup>
@@ -799,7 +800,7 @@ sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql
         Server wie zuvor, doch eine Suche liest dann ganze Tabellen.
         Gedacht ist das deshalb für das Laden in eine Datenbank, in der
         währenddessen niemand sucht; was es in einem kleinen Versuch
-        gespart hat, steht in <xref linkend="user-loading"/>. Beide
+        gespart hat, steht in <xref linkend="user-loading-long"/>. Beide
         Anfragen nehmen die Namen der Indizes aus dem Schema, das der
         Server in sich trägt: Einen von Hand angelegten Index lassen sie
         unangetastet.</para>

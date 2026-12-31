@@ -240,7 +240,7 @@ Now listening on: http://localhost:5821</screen>
       und das Teil einer Adresse wird:
       <uri>/admin/<replaceable>Geheimnis</replaceable>/reseed/<replaceable>Typ</replaceable></uri>
       entfernt alles, was es von einem Ressourcentyp gibt, und lädt seine
-      Anfangsdaten neu, wenn sie mit POST gefragt wird. Ohne die
+      Anfangsdaten neu, wenn sie mit POST aufgerufen wird. Ohne die
       Variable antwortet diese Adresse mit
       404, und ebenso jedem, der mit einem anderen Wort fragt.</para>
     <para><envar>externalUrl</envar> gilt als Anfang der Adressen in den
@@ -260,7 +260,7 @@ Now listening on: http://localhost:5821</screen>
       zum ersten Mal braucht, und bleibt danach offen.
       <envar role="scaly">DATABASE_MAX_CONN</envar> ist die Obergrenze
       für alle Threads zusammen: Ein Thread öffnet so viele
-      Verbindungen, wie diese Zahl geteilt durch die Zahl der Prozessoren
+      Verbindungen, wie diese Zahl geteilt durch die Zahl der Threads
       ergibt, aber nie weniger als eine und nie mehr als vier. Ohne die
       Variable, oder wenn sie keine Zahl über 0 ist, liegt die Obergrenze
       bei 32.<indexterm><primary><envar role="scaly">SCALY_WORKERS</envar></primary></indexterm>
@@ -369,15 +369,15 @@ status 4
       einem dieser drei Punkte. So, wie er gestartet wird, ist er vom
       eigenen Rechner aus zu erreichen und von nirgends sonst, und wer
       ihn erreichen kann, kann alles tun. Nur eine Seite einer anderen
-      Website kann nicht über den Browser eines anderen Daten ändern
+      Website wird daran gehindert, über den Browser eines Benutzers Daten zu ändern
       (<xref linkend="install-configuring-origins"/>).</para>
-    <para><indexterm><primary>Wartungsrouten</primary></indexterm>Dazu
-      gehören auch die Routen, die kein Teil der FHIR-Schnittstelle
+    <para><indexterm><primary>Wartungsrouten</primary></indexterm>„Alles“
+      schließt auch die Routen ein, die kein Teil der FHIR-Schnittstelle
       sind: die unter <uri>/admin/</uri> und <uri>/purgeschema/</uri>.
       Sie entfernen Indizes und Suchtabellen und legen sie an, laden
       Anfangsdaten, stellen gelöschte Ressourcen wieder her und löschen
       die Historie gelöschter Ressourcen endgültig (<xref
-      linkend="user-databases"/>). Nur die Route zum Neuladen der
+      linkend="user-databases-upkeep"/>). Nur die Route zum Neuladen der
       Anfangsdaten ist jedem verschlossen, der ein Geheimnis nicht kennt,
       und allen, wenn keines gesetzt ist.</para>
     <para>Ein Server, den andere erreichen sollen, steht deshalb hinter
@@ -432,7 +432,7 @@ status 4
     <para><indexterm significance="preferred"><primary>Ursprung einer Anfrage</primary></indexterm><indexterm significance="preferred"><primary><envar>Origins</envar></primary></indexterm><indexterm><primary>Browser</primary></indexterm>Ein
       Browser sendet eine Anfrage dorthin, wohin eine Seite ihn schickt,
       und er erreicht, was sein Rechner erreicht: Eine Seite irgendeiner
-      Website, die neben Ihrer Arbeit offen ist, könnte ihn in einen
+      Website, die neben Ihrer Arbeit offen ist, könnte ihn auf einen
       Server schreiben lassen, der nur für diesen Rechner lauscht oder den
       ein Proxy für Ihr Netz öffnet. Der Server fragt niemanden, wer er
       ist; aber ein Browser sagt bei einer solchen Anfrage, von welchem
@@ -507,13 +507,13 @@ Now listening on: http://localhost:&lt;port&gt;</screen>
     <para><indexterm><primary>Proxy</primary></indexterm>Ein
       Proxy gibt den <literal>Host</literal> weiter, den der Client
       angefragt hat; dann haben die Seiten, die er weitergibt, den Ursprung
-      des Servers. Das Schema der Adresse wird nicht verglichen, ein Proxy,
+      des Servers. Das Schema der Adresse wird nicht verglichen; ein Proxy,
       der TLS terminiert, ändert also nichts. Kann ein Proxy diesen Namen
       nicht weitergeben, so nennen Sie seine öffentliche Adresse in
       <envar>Origins</envar>. <literal>X-Forwarded-Host</literal> wird
       nicht gelesen.</para>
-    <para><indexterm><primary>Authentifizierung</primary></indexterm>Das ist
-      keine Anmeldung. Es hindert eine fremde Seite daran, Ihren Browser zu
+    <para><indexterm><primary>Authentifizierung</primary></indexterm>Diese Prüfung ist
+      keine Anmeldung. Sie hindert eine fremde Seite daran, Ihren Browser zu
       benutzen, und sonst nichts: Wer den Port erreicht, darf alles, mit
       jedem Programm. Ein Browser, der so alt ist, dass er keine der beiden
       Kopfzeilen sendet, wird nicht erkannt. Und eine Seite, deren eigener
@@ -521,7 +521,7 @@ Now listening on: http://localhost:&lt;port&gt;</screen>
       eine Seite vom Ursprung dieses Namens, die ihren eigenen Server
       fragt, und nichts hier unterscheidet sie davon. Der Server steht
       weiterhin hinter etwas, das fragt, wer jemand ist.</para>
-    <para>Die Anfragen dieses Abschnitts sind das Beispiel
+    <para>Die Anfragen dieses Abschnitts bilden das Beispiel
       <filename>book/examples/install-configuring/origins.sh</filename>, in
       dem <command>curl</command> sagt, was ein Browser sagen
       würde.</para>

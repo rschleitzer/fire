@@ -248,7 +248,7 @@ p1|2|275|DELETE
       resource table. That is all the server knows of a deletion: a
       read of it answers 410, its versions can still be read, and an id
       that is written again goes on with the next version number
-      (<xref linkend="user-rest"/>). Each of the three requests was one
+      (<xref linkend="user-rest-delete"/>). Each of the three requests was one
       transaction of the database: the resource's row, the copy in the
       history and the search rows are written together or not at
       all.</para>
@@ -519,7 +519,8 @@ b1|1|Hello, fire!</screen>
       <uri>/fire</uri>; the others are outside it, under
       <uri>/admin</uri> and <uri>/purgeschema</uri>, and answer an
       OperationOutcome of severity <literal>information</literal> when
-      they have done their work.</para>
+      they have done their work (<literal>warning</literal> for a reseed of
+      which something failed).</para>
     <warning>
       <para><indexterm><primary>authentication</primary></indexterm>None
         of these requests asks who sends it, and only the reseed asks for
@@ -527,7 +528,7 @@ b1|1|Hello, fire!</screen>
         can drop its indexes, purge its deleted data or take a version
         back. The server is meant to stand behind
         something that decides who may ask
-        (<xref linkend="install-configuring"/>); let that something keep
+        (<xref linkend="install-configuring-front"/>); let that something keep
         <uri>/admin</uri> and <uri>/purgeschema</uri> to those who look
         after the database.</para>
     </warning>
@@ -571,7 +572,7 @@ b1|1|Hello, fire!</screen>
           <row>
             <entry><literal>POST /admin/seed</literal>,
               <literal>POST /admin/{secret}/reseed/{type}</literal></entry>
-            <entry>loads the seed data: <xref linkend="user-loading"/></entry>
+            <entry>loads the seed data: <xref linkend="user-loading-seed"/></entry>
           </row>
         </tbody>
       </tgroup>
@@ -740,7 +741,7 @@ sqlite3 fire.db "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND sql
         server answers as before -- a search reads whole tables --, so
         this is for a load into a database nobody searches meanwhile;
         what it saved in a small trial is in
-        <xref linkend="user-loading"/>. Both requests take the names of
+        <xref linkend="user-loading-long"/>. Both requests take the names of
         the indexes from the schema the server carries: an index made by
         hand is not theirs.</para>
     </section>

@@ -154,8 +154,9 @@ Content-Length: 0</screen>
       definiert: Sie holen Werte, die eine Eingabe vervollständigen, stellen
       eine gelöschte Ressource wieder her, nehmen eine Version zurück,
       übernehmen eine Version unverändert oder nennen die Suchparameter
-      eines Typs. <xref linkend="user-bundles"/> und
-      <xref linkend="user-search"/> beschreiben sie. Außerhalb von
+      eines Typs. <xref linkend="user-bundles"/>,
+      <xref linkend="user-search"/> und
+      <xref linkend="user-databases-upkeep"/> beschreiben sie. Außerhalb von
       <literal>/fire</literal> gibt es Seiten für einen Browser
       (<xref linkend="user-pages"/>) und Anfragen für alle, die die
       Datenbank pflegen (<xref linkend="user-databases"/>).</para>
@@ -169,7 +170,7 @@ Content-Length: 0</screen>
 
   <section xml:id="user-overview-formats">
     <title>Formate</title>
-    <para><indexterm significance="preferred"><primary>Formen einer Antwort</primary></indexterm><indexterm significance="preferred"><primary>JSON</primary></indexterm>Der Server <emphasis>liest</emphasis> JSON und nichts anderes. Der
+    <para><indexterm significance="preferred"><primary>Formen einer Antwort</primary></indexterm><indexterm significance="preferred"><primary>JSON</primary></indexterm><indexterm><primary><literal>Content-Type</literal></primary></indexterm>Der Server <emphasis>liest</emphasis> JSON und nichts anderes. Der
       Rumpf einer Anfrage gilt als JSON, gleich, was ihr
       <literal>Content-Type</literal> angibt – die Kopfzeile wird nicht
       beachtet –, und eine Ressource in XML wird mit
@@ -642,7 +643,7 @@ Content-Length: 239
           <row>
             <entry>400<indexterm><primary>Status</primary><secondary>400</secondary></indexterm></entry>
             <entry><literal>invalid</literal>, <literal>structure</literal>, <literal>required</literal></entry>
-            <entry>die Anfrage kann so, wie sie ist, nicht ausgeführt werden: kein JSON, ein anderer Typ oder eine andere ID als in der Adresse, eine Ressource, die nicht gültig ist, eine Suche, die der Server nicht versteht, eine bedingte Anfrage ohne Kriterium oder mit einem, das sich nicht anwenden lässt, ein Patch, der sich nicht anwenden lässt. (<literal>required</literal>: eine Transaktion mit einer Ressource, der ein erforderlicher Member fehlt, und eine Anfrage nach Werten zum Vervollständigen, die keinen Parameter nennt – <xref linkend="user-bundles"/>. Zwei weitere Codes kommen mit diesem Status: <literal>not-supported</literal>, wenn gelöschte Ressourcen eines unbekannten Typs wiederhergestellt werden sollen, und <literal>exception</literal>, mit PostgreSQL, bei einem Binary, dessen Daten kein base64 sind.)</entry>
+            <entry>die Anfrage kann so, wie sie ist, nicht ausgeführt werden: kein JSON, ein anderer Typ oder eine andere ID als in der Adresse, eine Ressource, die nicht gültig ist, eine Suche, die der Server nicht versteht, eine bedingte Anfrage ohne Kriterium oder mit einem, das sich nicht anwenden lässt, ein Patch, der sich nicht anwenden lässt. (<literal>required</literal>: eine Transaktion mit einer Ressource, der ein erforderlicher Member fehlt, und eine Anfrage nach Werten zum Vervollständigen, die keinen Parameter nennt – <xref linkend="user-bundles"/>. Ein weiterer Code kommt mit diesem Status: <literal>not-supported</literal>, wenn gelöschte Ressourcen eines unbekannten Typs wiederhergestellt werden sollen.)</entry>
           </row>
           <row>
             <entry>403</entry>
@@ -675,9 +676,14 @@ Content-Length: 239
             <entry>ein bedingtes Anlegen oder Aktualisieren, dessen Suche mehr als eine Ressource findet; <literal>conflict</literal>: eine Aktualisierung mit <literal>If-Match</literal> unter einer ID, die es nicht gibt, oder eine bedingte, deren Suche nichts findet</entry>
           </row>
           <row>
+            <entry>413</entry>
+            <entry>–</entry>
+            <entry>der Rumpf der Anfrage ist größer als 16 MiB; die Antwort hat keinen Rumpf (<xref linkend="install-configuring-front"/>)</entry>
+          </row>
+          <row>
             <entry>500<indexterm><primary>Status</primary><secondary>500</secondary></indexterm></entry>
             <entry><literal>exception</literal></entry>
-            <entry><literal>An unexpected internal error occurred.</literal> (Ein unerwarteter interner Fehler ist aufgetreten.) – im Server ist etwas schiefgegangen, wofür er keine bessere Antwort hat</entry>
+            <entry><literal>An unexpected internal error occurred.</literal> (Ein unerwarteter interner Fehler ist aufgetreten.) – im Server ist etwas schiefgegangen, wofür er keine bessere Antwort hat. (Mit PostgreSQL auch ein Binary, das importiert wird und dessen Daten kein base64 sind, mit eigenem Wortlaut: <xref linkend="user-bundles-import"/>.)</entry>
           </row>
           <row>
             <entry>503<indexterm><primary>Status</primary><secondary>503</secondary></indexterm></entry>
@@ -716,7 +722,7 @@ Content-Length: 162
 
   <section xml:id="user-overview-metadata">
     <title>Das CapabilityStatement</title>
-    <para><indexterm significance="preferred"><primary>CapabilityStatement</primary></indexterm><indexterm significance="preferred"><primary><uri>/fire/metadata</uri></primary></indexterm><indexterm><primary>CapabilityStatement</primary></indexterm><literal>GET /fire/metadata</literal> wird mit einem
+    <para><indexterm significance="preferred"><primary>CapabilityStatement</primary></indexterm><indexterm significance="preferred"><primary><uri>/fire/metadata</uri></primary></indexterm><literal>GET /fire/metadata</literal> wird mit einem
       CapabilityStatement beantwortet: mit dem, was der Server über sich
       selbst sagt. Es entsteht aus dem Modell, wenn der Server erzeugt wird,
       und ist bei jeder Anfrage derselbe Text – etwa 124 kB JSON in einer

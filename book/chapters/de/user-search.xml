@@ -55,7 +55,7 @@
       mit einem Parser liest, bekommt die Zeichen zurück. Um die Antwort als
       XML oder als HTML-Seite zu erhalten, senden Sie eine Kopfzeile
       <literal>Accept</literal> oder den Parameter
-      <literal>_format</literal> (<xref linkend="user-overview"/>). Der
+      <literal>_format</literal> (<xref linkend="user-overview-asking"/>). Der
       Parameter sagt, wie die Antwort geschrieben wird, und ist
       keine Bedingung. Auch
       <literal>_pretty</literal> wird angenommen, ändert aber nichts: Das
@@ -186,12 +186,15 @@ Observation =&gt; 6: Observation/o6 Observation/o5 Observation/o4 Observation/o3
 Patient?name=brown&amp;name=taylor =&gt; 1: Patient/p3
 Patient?name=brown&amp;gender=male =&gt; 2: Patient/p3 Patient/p2
 Patient?name= =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1</screen>
-    <para>Ein Parameter ohne Wert ist keine Bedingung, mit drei Ausnahmen:
-      <literal>_id=</literal> findet nichts; <literal>:not</literal> ohne
+    <para>Ein Parameter ohne Wert ist keine Bedingung, mit vier Ausnahmen:
+      <literal>_id=</literal> findet nichts; <literal>:missing</literal> ohne
+      Wert findet die Ressourcen, die für den Parameter einen Wert haben;
+      <literal>:not</literal> ohne
       Wert findet bei einem String-Parameter die Ressourcen, die für den
       Parameter keinen Wert haben, und wird bei einem booleschen Parameter
-      abgelehnt. Ein Komma trennt immer: Einen Wert, der ein Komma enthält,
-      kann man nicht schreiben. In einem Query-String ist ein Pluszeichen
+      abgelehnt. Ein Komma trennt immer, außer bei <literal>:not</literal>
+      (<xref linkend="user-search-modifiers"/>): Nach einem Wert, der ein Komma enthält,
+      kann man nicht suchen. In einem Query-String ist ein Pluszeichen
       ein Leerzeichen; das Pluszeichen eines Werts wird deshalb
       <literal>%2B</literal> geschrieben.</para>
   </section>
@@ -201,7 +204,7 @@ Patient?name= =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1</screen>
 
     <section xml:id="user-search-string">
       <title>String</title>
-      <para><indexterm><primary>Suchparameter</primary><secondary>String</secondary></indexterm><indexterm><primary><literal>:exact</literal></primary></indexterm><indexterm><primary><literal>:contains</literal></primary></indexterm>Ein
+      <para><indexterm><primary>Suchparameter</primary><secondary>String</secondary></indexterm><indexterm><primary>Suche</primary><secondary>Groß- und Kleinschreibung</secondary></indexterm><indexterm><primary><literal>:exact</literal></primary></indexterm><indexterm><primary><literal>:contains</literal></primary></indexterm>Ein
         String-Parameter passt auf einen Wert, der mit dem gesuchten Text
         <emphasis>beginnt</emphasis>, ohne Unterscheidung von Groß- und
         Kleinschreibung. Mit <literal>:exact</literal> muss der ganze Wert
@@ -288,7 +291,7 @@ Observation?combo-code=8480-6 =&gt; 1: Observation/o3</screen>
         meisten Typen, <literal>gender</literal>, <literal>active</literal>,
         <literal>intent</literal>, <literal>priority</literal> und einige
         mehr. Der Server führt sie als Spalte neben der Ressource
-        (<xref linkend="user-databases"/>) und vergleicht den Wert als
+        (<xref linkend="user-databases-holds"/>) und vergleicht den Wert als
         Ganzes: Gefunden wird der Code allein, nicht aber
         <literal>system|code</literal> und <literal>|code</literal>. Ein
         boolescher Wert ist <literal>true</literal> oder
@@ -306,7 +309,7 @@ Patient?active=yes =&gt; 400 Invalid value 'yes' for boolean search parameter 'a
 
     <section xml:id="user-search-date">
       <title>Datum</title>
-      <para><indexterm><primary>Suchparameter</primary><secondary>Datum</secondary></indexterm><indexterm significance="preferred"><primary>Präfix</primary><secondary>eines Datums</secondary></indexterm>Ein
+      <para><indexterm><primary>Suchparameter</primary><secondary>Datum</secondary></indexterm><indexterm significance="preferred"><primary>Präfix</primary><secondary>eines Datums</secondary></indexterm><indexterm><primary>UTC</primary></indexterm>Ein
         Datum ist in einer Ressource wie in einer Suche eine Zeitspanne: ein
         Jahr, ein Monat oder ein Tag von seinem ersten Zeitpunkt bis zu
         seinem letzten, oder, bei einem Wert mit Uhrzeit, dieser eine
@@ -441,7 +444,8 @@ Observation?component-value-quantity=gt100||mm[Hg] =&gt; 1: Observation/o3</scre
 Observation?value-quantity=abc =&gt; 400 Invalid value 'abc' for quantity search parameter
 Observation?value-quantity=sa72 =&gt; 400 Unsupported prefix 'sa' for quantity search parameter</screen>
       <para>Das Modell hat vier Zahlenparameter
-        (<literal>probability</literal> bei RiskAssessment ist einer davon).
+        (<literal>probability</literal> bei RiskAssessment ist einer davon),
+        und keiner davon findet etwas (<xref linkend="user-not-here-search"/>).
         Sie nehmen dieselben sechs Präfixe an, <literal>ap</literal> aber
         nicht:</para>
       <screen>RiskAssessment?probability=gt0.5 =&gt; 0: 
@@ -607,7 +611,7 @@ Patient?nonsense.family=x =&gt; 0: </screen>
       Punkt. Sie findet die einzige Observation, die Member hat, gleich,
       welche das sind:</para>
     <screen>Observation?has-member.code-value-quantity=8867-4$gt80 =&gt; 1: Observation/o6</screen>
-    <para>Der Server beantwortet eine Kette, indem er zuerst den Zieltyp
+    <para><indexterm><primary>Suche</primary><secondary>höchstens zehntausend Ressourcen</secondary></indexterm>Der Server beantwortet eine Kette, indem er zuerst den Zieltyp
       durchsucht und dann nach Referenzen auf das Gefundene sucht. Vom
       Zieltyp nimmt er höchstens zehntausend Treffer: Erfüllen mehr
       Ressourcen die Bedingung einer Kette, so beachtet sie nur die

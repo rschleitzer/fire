@@ -24,8 +24,8 @@
       Thema des Benutzerhandbuchs (<xref linkend="user-overview"/>).</para>
     <para><indexterm><primary>Modell</primary></indexterm><indexterm><primary>Generator</primary></indexterm><indexterm><primary>Laufzeitsystem</primary></indexterm>Der
       Server wird erzeugt. Die Definitionen von HL7 für die Ressourcen und
-      ihre Suchparameter liegen als ein einziges XML-Dokument im
-      Repository, dem Modell (<filename>model/fhir.xml</filename>). Ein
+      ihre Suchparameter liegen im Repository als ein einziges
+      XML-Dokument, das Modell (<filename>model/fhir.xml</filename>). Ein
       Generator (<filename>codegen/</filename>) schreibt das Modell als
       Daten für ein Laufzeitsystem, das von Hand geschrieben ist und keinen
       Ressourcentyp kennt (<filename>packages/fhir/</filename>). Das

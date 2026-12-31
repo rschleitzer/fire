@@ -80,7 +80,7 @@
     </informaltable>
     <para>Past the server, with SQL of one's own, is no way: a resource
       is its row and the rows of its search tables together
-      (<xref linkend="user-databases"/>), and only the server derives
+      (<xref linkend="user-databases-holds"/>), and only the server derives
       the one from the other.</para>
   </section>
 
@@ -332,7 +332,7 @@ Practitioner|drx|1</screen>
       that records addresses; it keeps the request from being sent by
       accident, not from anybody who reads such a log. Like the other
       requests under <uri>/admin</uri>, both are for whoever looks after
-      the database (<xref linkend="user-databases"/>).</para>
+      the database (<xref linkend="user-databases-upkeep"/>).</para>
     <para>The starts and the requests of this section are
       the example
       <filename>book/examples/user-loading/seeding.sh</filename>; the
@@ -446,13 +446,13 @@ Practitioner|drx|1</screen>
           behind the network of a container wherever the client is not
           what costs. That says where the database stood, not which one
           to choose: SQLite carries out one write at a time
-          (<xref linkend="user-databases"/>), and the eight loops side
+          (<xref linkend="user-databases-three"/>), and the eight loops side
           by side gained on both.</para>
       </listitem>
     </itemizedlist>
     <para><indexterm><primary>indexes</primary><secondary>dropped for a load</secondary></indexterm>The
       server can drop its indexes for searching and make them again
-      (<xref linkend="user-databases"/>), and a large load is what that
+      (<xref linkend="user-databases-indexes"/>), and a large load is what that
       is for. This was tried the same way, with the same reservations:
       <filename>tools/throughput/load.py</filename> with 3000 Patients
       and their Observations, on a database made anew for each run,

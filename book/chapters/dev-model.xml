@@ -91,7 +91,8 @@ dazzle:I: maximum number of errors (200) reached; change with -E option</screen>
           asks the parser's table of IDs.</para>
       </listitem>
     </itemizedlist>
-    <para>Any validating XML parser says whether a model is valid:
+    <para><indexterm><primary><command>xmllint</command></primary></indexterm>Any
+      validating XML parser says whether a model is valid:
       <command>xmllint --noout --valid model/fhir.xml</command> prints
       nothing for the kept one.</para>
   </section>
@@ -274,7 +275,8 @@ dazzle:I: maximum number of errors (200) reached; change with -E option</screen>
         default is <literal>true</literal>: the versions of a resource
         are kept. A resource that says
         <literal>history="false"</literal> keeps the current version
-        alone. On the Scaly side its name goes into the record
+        alone (<xref linkend="dev-interactions-unversioned-types"/>).
+        On the Scaly side its name goes into the record
         <literal>unversioned</literal> of the generated model, the schema
         has no history table for it, and the CapabilityStatement
         announces it as <literal>no-version</literal>, without the
@@ -360,7 +362,8 @@ dazzle:I: maximum number of errors (200) reached; change with -E option</screen>
           <tag class="attribute">notnull</tag></term>
         <listitem>
           <para>The member may occur more than once; the member must be
-            there. Both are what the validation of a resource goes by,
+            there. Both are what the validation of a resource goes by
+            (<xref linkend="dev-interactions-validator"/>),
             and <tag class="attribute">iscollection</tag> also decides
             how a search parameter over the member is stored.</para>
         </listitem>
@@ -813,9 +816,9 @@ record(out, "@@U:5.0.2\nnewsearch Practitioner qualification-period\n\n")</scree
 scaly build tools/fhir-to-xml/fhir-to-xml.scaly \
     -o server/build/fhir-to-xml --release
 server/build/fhir-to-xml upstream/fhir-r5 model/fhir.xml</programlisting>
-    <para>Called with fewer arguments it says how it is called and ends
-      with status 2; where a file of the four is not read or the output
-      is not written, it says so and ends with status 1:</para>
+    <para>Where a file of the four is not read or the output is not
+      written, it says so and ends with status 1; called with fewer
+      arguments it says how it is called and ends with status 2:</para>
     <screen>usage: fhir-to-xml DEFINITIONS OUTPUT -- HL7's FHIR R5 definitions (the directory of definitions.json.zip, unpacked) as the model in XML</screen>
     <para>Built with the installed toolchain and run for this book on a
       copy of the definitions, the converter writes

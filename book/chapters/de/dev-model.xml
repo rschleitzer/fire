@@ -98,7 +98,8 @@ dazzle:I: maximum number of errors (200) reached; change with -E option</screen>
           führt.</para>
       </listitem>
     </itemizedlist>
-    <para>Ob ein Modell gültig ist, sagt jeder validierende XML-Parser:
+    <para><indexterm><primary><command>xmllint</command></primary></indexterm>Ob
+      ein Modell gültig ist, sagt jeder validierende XML-Parser:
       <command>xmllint --noout --valid model/fhir.xml</command> gibt für
       das festgehaltene Modell nichts aus.</para>
   </section>
@@ -289,7 +290,8 @@ dazzle:I: maximum number of errors (200) reached; change with -E option</screen>
         Vorgabewert ist <literal>true</literal>: Die Versionen einer
         Ressource werden aufbewahrt. Bei einer Ressource mit
         <literal>history="false"</literal> bleibt nur die aktuelle Version
-        erhalten. Auf der Scaly-Seite steht ihr Name dann im Datensatz
+        erhalten (<xref linkend="dev-interactions-unversioned-types"/>).
+        Auf der Scaly-Seite steht ihr Name dann im Datensatz
         <literal>unversioned</literal> des erzeugten Modells, das Schema
         hat keine Historientabelle für sie, und das CapabilityStatement
         gibt sie als <literal>no-version</literal> an, ohne die
@@ -330,7 +332,7 @@ dazzle:I: maximum number of errors (200) reached; change with -E option</screen>
       <para><indexterm><primary><tag>operations</tag></primary></indexterm>Bei
         den <tag>operations</tag> einer Ressource ist es anders: Der
         Konverter schreibt sie – ein <tag>operation</tag> mit den
-        <tag>parameter</tag>-Elementen ihres <tag>input</tag> und ihres
+        <tag>parameter</tag>-Elementen seines <tag>input</tag> und seines
         <tag>output</tag> für jede OperationDefinition von HL7, die den
         Typ nennt –, aber kein Generator liest sie. Dass das Modell eine
         Operation nennt, bringt keinen der beiden Server dazu, sie zu
@@ -378,7 +380,8 @@ dazzle:I: maximum number of errors (200) reached; change with -E option</screen>
         <listitem>
           <para>Der Member darf mehrfach vorkommen; der Member muss da
             sein. Nach beiden richtet sich die Validierung einer
-            Ressource, und <tag class="attribute">iscollection</tag>
+            Ressource (<xref linkend="dev-interactions-validator"/>), und
+            <tag class="attribute">iscollection</tag>
             entscheidet außerdem, wie ein Suchparameter zu diesem Member
             gespeichert wird.</para>
         </listitem>
@@ -848,10 +851,10 @@ record(out, "@@U:5.0.2\nnewsearch Practitioner qualification-period\n\n")</scree
 scaly build tools/fhir-to-xml/fhir-to-xml.scaly \
     -o server/build/fhir-to-xml --release
 server/build/fhir-to-xml upstream/fhir-r5 model/fhir.xml</programlisting>
-    <para>Mit weniger Argumenten aufgerufen, gibt es seine Aufrufzeile aus
-      und endet mit Status 2. Kann es eine der vier Dateien nicht lesen
-      oder die Ausgabe nicht schreiben, meldet es das und endet mit
-      Status 1:</para>
+    <para>Kann es eine der vier Dateien nicht lesen oder die Ausgabe nicht
+      schreiben, meldet es das und endet mit Status 1. Mit weniger
+      Argumenten aufgerufen, gibt es seine Aufrufzeile aus und endet mit
+      Status 2:</para>
     <screen>usage: fhir-to-xml DEFINITIONS OUTPUT -- HL7's FHIR R5 definitions (the directory of definitions.json.zip, unpacked) as the model in XML</screen>
     <para>Für dieses Buch wurde der Konverter mit der installierten
       Toolchain gebaut und mit einer Kopie der Definitionen ausgeführt;
@@ -989,7 +992,7 @@ tools/pin-model.sh --check    # write nothing: compare</programlisting>
     <para>In beiden Formen führt es zuerst
       <filename>upstream/tools/fetch-definitions.sh</filename> aus – das
       auf den Server von HL7 zugreift, wenn die Definitionen noch nicht da
-      sind – und baut den Konverter als Release nach
+      sind – und baut den Konverter als Release-Build nach
       <filename role="made">server/build/fhir-to-xml</filename>. Nötig
       sind dafür die Scaly-Toolchain und für die Definitionen
       <command>curl</command> und <command>unzip</command>, aber kein

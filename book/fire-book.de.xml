@@ -37,7 +37,6 @@
   <info>
     <title>Das fire-Buch</title>
     <subtitle>Ein FHIR-R5-Server, erzeugt aus den Definitionen von HL7</subtitle>
-    <releaseinfo>Ein erster Entwurf</releaseinfo>
     <abstract>
       <para>fire ist ein FHIR-R5-Server, erzeugt aus den Definitionen
         von HL7: Die Definitionen liegen als ein einziges XML-Modell
@@ -64,7 +63,6 @@
     <info>
       <title>Installation</title>
       <subtitle>fire bauen, starten und mit einer Datenbank versehen</subtitle>
-      <releaseinfo>Ein erster Entwurf</releaseinfo>
       <abstract>
         <para>Wie fire auf einen Rechner kommt und dort antwortet: was
           dafür nötig ist, wie der Server aus seinen Quellen erzeugt
@@ -94,7 +92,6 @@
     <info>
       <title>Benutzerhandbuch</title>
       <subtitle>Einen FHIR-R5-Server befragen und betreiben</subtitle>
-      <releaseinfo>Ein erster Entwurf</releaseinfo>
       <abstract>
         <para>Die Anleitung zu fire, in zwei Teilen. Der erste ist für
           alle, die den Server über HTTP befragen: was er antwortet und in
@@ -139,7 +136,6 @@
     <info>
       <title>Entwicklerhandbuch</title>
       <subtitle>Wie fire gemacht ist, für alle, die es ändern</subtitle>
-      <releaseinfo>Ein erster Entwurf</releaseinfo>
       <abstract>
         <para>Wie fire gebaut ist, und warum so: das Modell aus den
           Definitionen von HL7, der Generator, der es als Daten

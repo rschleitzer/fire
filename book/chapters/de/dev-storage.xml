@@ -58,7 +58,7 @@
           </row>
           <row>
             <entry><filename>packages/fhir/0.1.0/fhir/Db.scaly</filename><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Db.scaly</filename></primary></indexterm></entry>
-            <entry><classname>DbConn</classname>; das Umschreiben des SQL des Laufzeitsystems für SQLite und für SQL Server; die Verbindung einer Operation (<function>connection</function>, <function>release_connection</function>); das Anlegen des Schemas und den Blick auf seine Version (<function>prepare_schema</function>)</entry>
+            <entry><classname>DbConn</classname>; das Umschreiben des SQL des Laufzeitsystems für SQLite und für SQL Server; die Verbindung einer Operation (<function>connection</function>, <function>release_connection</function>); das Anlegen des Schemas und die Prüfung seiner Version (<function>prepare_schema</function>)</entry>
           </row>
           <row>
             <entry><filename>packages/fhir/0.1.0/fhir/Repository.scaly</filename><indexterm><primary><filename>packages/fhir/0.1.0/fhir/Repository.scaly</filename></primary></indexterm></entry>
@@ -452,7 +452,7 @@ package tds 0.1.0</programlisting>
         <para>Ist das Schema bei diesem Start angelegt worden
           (<function>database_is_fresh</function>), werden die Anfangsdaten
           geladen (<function>seed_load</function>,
-          <xref linkend="dev-interactions"/>).</para>
+          <xref linkend="dev-interactions-seed"/>).</para>
       </listitem>
     </orderedlist>
     <para>Was das <literal>initialize</literal> eines Providers zuerst tut,
@@ -757,7 +757,8 @@ Now listening on: http://localhost:<replaceable>port</replaceable></screen>
       <constant>REFUSED</constant> und <constant>BROKEN</constant> (eine
       Suche, die upstream ablehnt oder an der es scheitert;
       <constant>REFUSED</constant> auch bei einem Suchparameter, den der
-      Typ nicht hat).</para>
+      Typ nicht hat, und bei einer Grenze des endgültigen Löschens, die
+      nicht lesbar ist).</para>
     <variablelist>
       <varlistentry>
         <term><function>sql_create</function><indexterm><primary><function>sql_create</function></primary></indexterm></term>
@@ -1462,7 +1463,7 @@ CREATE INDEX IF NOT EXISTS ix_Patient_gender ON "Patient" (gender);</programlist
 
     <section xml:id="dev-storage-locked">
       <title>Aktualisieren und Löschen sehen die aktuelle Version bei gesperrter Zeile an</title>
-      <para><function>lock_current</function> ist die erste Anweisung beim
+      <para><indexterm><primary>Zeilensperre</primary></indexterm><function>lock_current</function> ist die erste Anweisung beim
         Aktualisieren, beim Löschen und beim Rollback, innerhalb der
         Transaktion. Die nächste Version ist um eins höher als die dabei
         gelesene, und <literal>If-Match</literal> wird mit der gelesenen
@@ -1621,7 +1622,7 @@ CREATE INDEX IF NOT EXISTS ix_Patient_gender ON "Patient" (gender);</programlist
 
     <section xml:id="dev-storage-unbuilt-actions">
       <title>Eine Upgrade-Aktion, die der Server nicht kann, lässt den Schritt scheitern und wird beim Namen genannt</title>
-      <para>Der Generator schreibt <literal>applybundle</literal> und
+      <para><indexterm><primary>Aktion eines Upgrade-Schritts</primary></indexterm>Der Generator schreibt <literal>applybundle</literal> und
         <literal>datamigration</literal> in den Datensatz eines Schritts,
         obwohl das Laufzeitsystem keine der beiden ausführt, und
         <function>upgrade_step</function> gibt aus, auf welche Aktion es
@@ -1675,7 +1676,7 @@ CREATE INDEX IF NOT EXISTS ix_Patient_gender ON "Patient" (gender);</programlist
       <varlistentry>
         <term><filename>tools/upgrade-test.sh</filename><indexterm><primary><filename>tools/upgrade-test.sh</filename></primary></indexterm></term>
         <listitem>
-          <para>eine Datenbank, die zwei Upgrade-Schritte anheben:
+          <para>eine Datenbank, von zwei Upgrade-Schritten angehoben:
             Version, Schema, Zeilen und die ausgegebenen Meldungen.</para>
         </listitem>
       </varlistentry>

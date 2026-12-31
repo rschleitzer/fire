@@ -199,7 +199,7 @@
       </tgroup>
     </informaltable>
     <para>A resource in an entry is checked as one that is sent by itself
-      (<xref linkend="user-rest"/>). Its
+      (<xref linkend="user-rest-validation"/>). Its
       <literal>resourceType</literal> must be the type of the
       <literal>url</literal> (400,
       <computeroutput>Resource type mismatch: expected Patient, got
@@ -580,7 +580,7 @@ curl -X POST -H 'Content-Type: application/fhir+json' \
       search with more answers than a page is posted back page by page.
       The files of seed data the server loads at its first start are
       Bundles that are read in this way
-      (<xref linkend="user-databases"/>).</para>
+      (<xref linkend="user-loading-seed"/>).</para>
   </section>
 
   <section xml:id="user-bundles-history">
@@ -591,7 +591,7 @@ curl -X POST -H 'Content-Type: application/fhir+json' \
       page has (20 when it is not given, at most 1000),
       <literal>_offset</literal> how many are skipped. An entry is what
       it is in the history of one resource
-      (<xref linkend="user-rest"/>): the version with a
+      (<xref linkend="user-rest-history"/>): the version with a
       <literal>request</literal> that says <literal>PUT</literal> and a
       <literal>response</literal> with the status 200, also for the
       version that created the resource; a deletion is an entry without
@@ -748,7 +748,7 @@ Content-Length: 748
         which brings a deleted resource back. The latter and
         <literal>POST /fire/<replaceable>Type</replaceable>/<replaceable>id</replaceable>/_rollback/<replaceable>version</replaceable></literal>,
         which takes the current version back, belong to the upkeep of a
-        database: <xref linkend="user-databases"/>.</para>
+        database: <xref linkend="user-databases-upkeep"/>.</para>
     </section>
   </section>
 

@@ -51,7 +51,7 @@
       its number; a JSON reader gives back the characters. For the answer
       as XML or as a page of HTML send an <literal>Accept</literal> header
       or the parameter <literal>_format</literal>
-      (<xref linkend="user-overview"/>). It says how the answer is
+      (<xref linkend="user-overview-asking"/>). It says how the answer is
       written and is no condition; <literal>_pretty</literal> is taken as
       well and changes nothing: the JSON stays one line.</para>
     <para>Nothing found is a Bundle too, with status 200:</para>
@@ -178,12 +178,15 @@ Observation =&gt; 6: Observation/o6 Observation/o5 Observation/o4 Observation/o3
 Patient?name=brown&amp;name=taylor =&gt; 1: Patient/p3
 Patient?name=brown&amp;gender=male =&gt; 2: Patient/p3 Patient/p2
 Patient?name= =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1</screen>
-    <para>A parameter without a value is no condition, with three
+    <para>A parameter without a value is no condition, with four
       exceptions: <literal>_id=</literal> finds nothing;
+      <literal>:missing</literal> without a value finds the resources that
+      have a value for the parameter;
       <literal>:not</literal> without a value finds, on a string, the
       resources that have no value for the parameter, and is refused on a
       boolean. A comma
-      always separates: there is no way to write a value that has a comma
+      always separates, but with <literal>:not</literal>
+      (<xref linkend="user-search-modifiers"/>): there is no way to search for a value that has a comma
       in it. In a query a plus sign is a blank, so a plus sign of a value
       is written <literal>%2B</literal>.</para>
   </section>
@@ -193,7 +196,7 @@ Patient?name= =&gt; 4: Patient/p4 Patient/p3 Patient/p2 Patient/p1</screen>
 
     <section xml:id="user-search-string">
       <title>String</title>
-      <para><indexterm><primary>search parameter</primary><secondary>string</secondary></indexterm><indexterm><primary><literal>:exact</literal></primary></indexterm><indexterm><primary><literal>:contains</literal></primary></indexterm>A
+      <para><indexterm><primary>search parameter</primary><secondary>string</secondary></indexterm><indexterm><primary>search</primary><secondary>upper and lower case</secondary></indexterm><indexterm><primary><literal>:exact</literal></primary></indexterm><indexterm><primary><literal>:contains</literal></primary></indexterm>A
         string parameter matches a value that <emphasis>begins</emphasis>
         with what is searched for, without regard to case. With
         <literal>:exact</literal> the whole value must be the same, case
@@ -273,7 +276,7 @@ Observation?combo-code=8480-6 =&gt; 1: Observation/o3</screen>
         <literal>gender</literal>, <literal>active</literal>,
         <literal>intent</literal>, <literal>priority</literal> and a few
         more. The server keeps them as a column beside the resource
-        (<xref linkend="user-databases"/>) and compares the value as a
+        (<xref linkend="user-databases-holds"/>) and compares the value as a
         whole: the code alone is found, <literal>system|code</literal> and
         <literal>|code</literal> are not. A boolean is <literal>true</literal> or
         <literal>false</literal> in any case; another word is refused
@@ -290,7 +293,7 @@ Patient?active=yes =&gt; 400 Invalid value 'yes' for boolean search parameter 'a
 
     <section xml:id="user-search-date">
       <title>Date</title>
-      <para><indexterm><primary>search parameter</primary><secondary>date</secondary></indexterm><indexterm significance="preferred"><primary>prefix</primary><secondary>of a date</secondary></indexterm>A
+      <para><indexterm><primary>search parameter</primary><secondary>date</secondary></indexterm><indexterm significance="preferred"><primary>prefix</primary><secondary>of a date</secondary></indexterm><indexterm><primary>UTC</primary></indexterm>A
         date, in a resource and in a search, is a span of time: a year, a
         month or a day from its first instant to its last, or the one
         instant of a value with a time. A day is a day of UTC, and a time
@@ -419,7 +422,8 @@ Observation?component-value-quantity=gt100||mm[Hg] =&gt; 1: Observation/o3</scre
 Observation?value-quantity=abc =&gt; 400 Invalid value 'abc' for quantity search parameter
 Observation?value-quantity=sa72 =&gt; 400 Unsupported prefix 'sa' for quantity search parameter</screen>
       <para>The model has four parameters of the type number
-        (<literal>probability</literal> of a RiskAssessment is one). They
+        (<literal>probability</literal> of a RiskAssessment is one), and none
+        of them finds anything (<xref linkend="user-not-here-search"/>). They
         take the same six prefixes and not <literal>ap</literal>:</para>
       <screen>RiskAssessment?probability=gt0.5 =&gt; 0: 
 RiskAssessment?probability=ap0.5 =&gt; 400 Unsupported prefix 'ap' for number search parameter</screen>
@@ -575,7 +579,7 @@ Patient?nonsense.family=x =&gt; 0: </screen>
     <para>And the chain with a composite parameter behind its dot, which
       finds the one Observation that has members, whatever they are:</para>
     <screen>Observation?has-member.code-value-quantity=8867-4$gt80 =&gt; 1: Observation/o6</screen>
-    <para>The server answers a chain by searching the target type first
+    <para><indexterm><primary>search</primary><secondary>ten thousand resources at most</secondary></indexterm>The server answers a chain by searching the target type first
       and then looking for references to what it found. Of the target type
       it takes ten thousand matches at most: a chain whose condition holds
       for more resources than that looks at the ten thousand that were

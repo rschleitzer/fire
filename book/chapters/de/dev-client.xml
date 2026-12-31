@@ -259,7 +259,7 @@ define fhirclient
 
     <section xml:id="dev-client-again">
       <title>Keine Antwort: <methodname>reach</methodname> und der zweite Versuch</title>
-      <para><indexterm significance="preferred"><primary><methodname>FhirClient.reach</methodname></primary></indexterm><indexterm significance="preferred"><primary><methodname>FhirClient.fail</methodname></primary></indexterm><methodname>FhirClient.reach</methodname> kommt an die Reihe, bevor
+      <para><indexterm significance="preferred"><primary><methodname>FhirClient.reach</methodname></primary></indexterm><indexterm significance="preferred"><primary><methodname>FhirClient.fail</methodname></primary></indexterm><indexterm><primary>Anfrage ohne Antwort</primary></indexterm><methodname>FhirClient.reach</methodname> kommt an die Reihe, bevor
         ein Byte gesendet ist. Bei einer offen gehaltenen Verbindung fragt
         es, ohne zu warten, ob sich etwas aus ihr lesen lässt
         (<function>scaly_proc_wait_readable</function>): Verlangt wurde

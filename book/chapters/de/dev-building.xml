@@ -22,7 +22,7 @@
           <para><indexterm><primary>Scaly</primary><secondary>was ein Build davon braucht</secondary></indexterm>Das Werkzeug <command>scaly</command> im
             <envar>PATH</envar>, von <literal>https://scaly.io</literal>. Die
             Installation bringt den Compiler mit und die Pakete, die das
-            Laufzeitsystem neben seinem eigenen deklariert:
+            Laufzeitsystem deklariert:
             <literal>scaly</literal> (die Standardbibliothek),
             <literal>http</literal>, <literal>json</literal>,
             <literal>pg</literal>, <literal>sqlite</literal> und

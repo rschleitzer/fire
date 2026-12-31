@@ -133,7 +133,7 @@ PYRTEST=~/pyrtest FIRE_DATABASE=sqlite tools/measure.sh scaly</programlisting>
 
   <section xml:id="user-measuring-throughput">
     <title>The Script <filename>tools/throughput.sh</filename></title>
-    <para><indexterm significance="preferred"><primary><filename>tools/throughput.sh</filename></primary></indexterm><indexterm><primary>throughput</primary></indexterm>The
+    <para><indexterm significance="preferred"><primary><filename>tools/throughput.sh</filename></primary></indexterm><indexterm><primary>throughput</primary></indexterm><indexterm><primary><command>oha</command></primary></indexterm>The
       script takes the database as its one argument --
       <literal>postgresql</literal>, <literal>sqlite</literal>, or
       <literal>both</literal>, which it is without one:</para>
@@ -459,7 +459,7 @@ PYRTEST=~/pyrtest FIRE_DATABASE=sqlite tools/measure.sh scaly</programlisting>
   <section xml:id="user-measuring-readme">
     <title>Reading the README's Table</title>
     <para><indexterm><primary>README's table of throughput</primary></indexterm>The
-      table under "What it does in a second" in
+      table under <quote>What it does in a second</quote> in
       <filename>README.md</filename> is made of the two tables of
       <command>tools/throughput.sh postgresql</command>. Its conditions
       stand above it, and a figure means nothing without them: both
@@ -613,7 +613,7 @@ FIRE_SECONDS=15 tools/throughput.sh postgresql</programlisting>
       generator on a second machine, and that reaches the server only
       through whatever stands in front of it, since the server listens
       on the loopback address and speaks HTTP without TLS
-      (<xref linkend="install-configuring"/>) -- and what stands in
+      (<xref linkend="install-configuring-front"/>) -- and what stands in
       front has a cost of its own. And two thousand resources of two
       types are a small database: the scenarios say what a request
       costs the server, not how a search behaves on a large one.</para>

@@ -245,7 +245,7 @@ Now listening on: http://localhost:5821</screen>
       PostgreSQL, opened when a request first needs one and kept
       afterwards. <envar role="scaly">DATABASE_MAX_CONN</envar> is the
       bound for all of them together: a thread opens that number
-      divided by the number of processors, but never fewer than one
+      divided by the number of threads, but never fewer than one
       and never more than four. Without the variable, or where it is
       no number above 0, the bound is 32.<indexterm><primary><envar role="scaly">SCALY_WORKERS</envar></primary></indexterm>
       The number of threads is the toolchain's to say as well: where
@@ -360,7 +360,7 @@ status 4
       drop and create indexes and search tables, load seed data,
       bring deleted resources back, and remove the history of deleted
       resources for good (<xref
-      linkend="user-databases"/>). Only the reseed route is closed to
+      linkend="user-databases-upkeep"/>). Only the reseed route is closed to
       whoever does not know a secret, and closed to everybody where
       none is set.</para>
     <para>A server that others are to reach therefore stands behind a

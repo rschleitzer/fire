@@ -179,13 +179,13 @@ Content-Length: 220
     <screen>{"resourceType":"Patient","name":[{"family":"Chalmers","given":["Peter"]}],"birthDate":"1974-12-25","id":"&lt;id&gt;","meta":{"versionId":"1","lastUpdated":"&lt;time&gt;"}}</screen>
     <para>The file <filename role="made">fire.db</filename> is the
       whole database. To begin anew, end the server and remove the
-      file; <xref linkend="install-databases"/> says where the data
+      file; <xref linkend="install-databases-backup"/> says where the data
       lies with each database and what to keep a copy of.</para>
   </section>
 
   <section xml:id="install-starting-fails">
     <title>When It Does Not Start</title>
-    <para><indexterm><primary>starting</primary><secondary>when it fails</secondary></indexterm><indexterm><primary>status of the server</primary></indexterm>A
+    <para><indexterm><primary>starting</primary><secondary>when it fails</secondary></indexterm><indexterm><primary>exit status</primary></indexterm>A
       server that cannot start says why in the last lines it writes and
       ends with a status that tells the three reasons apart:</para>
     <informaltable>

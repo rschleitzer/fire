@@ -131,7 +131,7 @@
         <listitem>
           <para><indexterm><primary>runtime</primary><secondary>among the pieces of fire</secondary></indexterm><indexterm><primary><filename>packages/fhir/</filename></primary></indexterm><filename>packages/fhir/</filename>: the Scaly package
             <literal>fhir</literal>, written by hand. Its root file
-            <filename>packages/fhir/0.1.0/fhir.scaly</filename> names 32
+            <filename>packages/fhir/0.1.0/fhir.scaly</filename> names 33
             modules: the settings, JSON and XML, the model at run time,
             validation, the handlers, search, bundles, patches, the
             database layer with a provider for each of the three
@@ -504,7 +504,9 @@ procedure main(argc: int, argv: pointer[pointer[const_char]]) returns int mutabl
           before the routes. It answers a GET or HEAD for a file that is
           there, and lets everything else go on -- at once what is
           neither GET nor HEAD, and what begins with the model's
-          route.</para>
+          route. (Before it stands one gate: a change that a page of
+          another origin asks for is refused,
+          <xref linkend="dev-runtime-origin-gate"/>.)</para>
       </listitem>
       <listitem>
         <para><emphasis>The route was made from the model.</emphasis> At

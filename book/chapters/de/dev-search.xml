@@ -299,7 +299,7 @@ r search_link reach link.other:r</screen>
       <literal>each</literal>, <literal>identifier</literal>,
       <literal>telecom</literal>, <literal>concept</literal> und ihre
       Verwandten), teilen sich die Schleife am Ende der Routine; sie nimmt
-      einen Member, der ein einzelner Wert ist, als Liste aus einem
+      einen Member, der ein einzelner Wert ist, als Liste mit einem Element
       (<function>item_count</function>, <function>item_at</function>). Zwei Gestalten folgen Pfaden:
       <literal>reach</literal> (<function>reached_rows</function>: ein Pfad
       wie <literal>component.valueCodeableConcept</literal>, bei dem Arrays
@@ -376,9 +376,10 @@ r search_link reach link.other:r</screen>
             <literal>http://example.org/fhir/Patient/p2/_history/3</literal>
             ergibt den Typ <literal>Patient</literal>, die ID
             <literal>p2</literal>, die Version <literal>3</literal>. Eine
-            Referenz aus nur einem Teil ist eine ID ohne Typ. Gelesen wird
-            nur der Member <literal>reference</literal>, und nur, wenn er
-            eine Zeichenkette ist.</para>
+            Referenz aus nur einem Teil ist eine ID ohne Typ. Von einem
+            Objekt wird nur der Member <literal>reference</literal> gelesen, und nur, wenn
+            er eine Zeichenkette ist; ein Wert vom Typ canonical, der eine Zeichenkette ohne
+            Objekt ist, wird selbst gelesen (<function>reference_row</function>).</para>
         </listitem>
       </varlistentry>
       <varlistentry>
@@ -418,7 +419,8 @@ r search_link reach link.other:r</screen>
     <para>Ein weiterer Aufrufer füllt eine einzelne Tabelle für jede
       gespeicherte Ressource eines Typs:
       <function>sql_create_search</function>, das hinter der Wartungsroute
-      steht, die die Tabelle eines einzelnen Suchparameters neu anlegt. Es
+      steht, die die Tabelle eines einzelnen Suchparameters neu anlegt, und hinter einem
+      Upgrade-Schritt, der eine hinzufügt (<xref linkend="dev-storage-upgrade"/>). Es
       ruft für jede Ressource, die es liest,
       <function>insert_search</function> mit der Zeile dieser Tabelle auf;
       eine so gefüllte Tabelle enthält daher, was ein Schreibvorgang dort
@@ -761,7 +763,7 @@ ORDER BY ... LIMIT $n OFFSET $m</programlisting>
     <para>Die Antwort wird als Zellen an die Puffer des Aufrufers angehängt,
       zwei je Ressource: ihre ID und ihr Inhalt. Bei einem Typ, der seine Daten
       getrennt von seinem Inhalt speichert
-      (<function>keeps_data_apart</function>; <xref linkend="dev-storage"/>),
+      (<function>keeps_data_apart</function>; <xref linkend="dev-storage-binary"/>),
       wird zuerst die Seite gelesen; danach werden die Daten wieder in jeden
       Inhalt eingefügt (<function>restore_all</function>).</para>
 
@@ -858,13 +860,15 @@ general-practitioner !</screen>
       </listitem>
       <listitem>
         <para><function>autocomplete_column</function>: wie ein Datum als Tag
-          gezeigt wird.</para>
+          gezeigt wird; und <function>sql_autocomplete</function>: wie ein Offset ohne
+          Anzahl geschrieben wird.</para>
       </listitem>
     </itemizedlist>
     <para><indexterm><primary><methodname>DbConn.begin_query</methodname></primary></indexterm><indexterm><primary><constant>QUERY_SHAPES</constant></primary></indexterm>Der Text einer Suche entsteht für die einzelne Anfrage; deshalb
       bereitet <function>sql_search</function> ihn nicht unter einem eigenen
       Namen vor, wie es bei den Anweisungen eines Schreibvorgangs geschieht,
-      sondern ruft <methodname>DbConn.begin_query</methodname> auf. Bei
+      sondern ruft <methodname>DbConn.begin_query</methodname> auf
+      (<xref linkend="dev-storage-queries"/>). Bei
       PostgreSQL bereitet diese Methode den Text unter einem Namen vor, der aus
       seinem Hash gebildet ist (<function>put_shape_name</function>), und führt
       ihn von da an unter diesem Namen aus. Der Text hängt davon ab, nach
@@ -920,7 +924,7 @@ general-practitioner !</screen>
       Ketten sind, in ihrer Reihenfolge, und dahinter ein Paar für jede Gruppe:
       der Referenzparameter mit allen Treffern als Wert, durch Kommas getrennt
       (ein Treffer, dessen ID ein Komma enthält oder am Rand ein
-      Leerzeichen hat, kann in einem solchen Wert nicht stehen: er wird
+      Leerzeichen hat, kann in einem solchen Wert nicht stehen: Er wird
       weggelassen, und streng gelesen führt er zur Ablehnung der Kette),
       oder, wenn es keinen Treffer gab, <literal>_id=</literal> ohne Wert, was
       der Builder als eine Bedingung liest, die von nichts erfüllt wird. Eine
@@ -1208,7 +1212,7 @@ LIMIT $4 OFFSET $5</programlisting>
         <function>search_matches</function> auf, und eine, deren Treffer
         darüber entscheiden, was geschrieben wird, ruft
         <function>conditional_matches</function> auf.</para>
-      <para>Das sichert <filename>tools/checks/conditional.sh</filename>: Es
+      <para>Das sichert <filename>tools/checks/conditional.sh</filename>: Das Skript
         startet einen Server, sendet die bedingten Formen mit Ketten,
         umgekehrten Ketten und zusammengesetzten Parametern, einzeln und in
         den Einträgen eines Bundles, und sieht nach, was in der Datenbank
@@ -1867,7 +1871,7 @@ LIMIT $4 OFFSET $5</programlisting>
 
     <section xml:id="dev-search-ten-thousand">
       <title>Eine Suche in einer Suche sieht zehntausend Ressourcen</title>
-      <para><indexterm significance="preferred"><primary><function>search_all_saying</function></primary></indexterm>Die Suchen, mit denen eine Kette, eine umgekehrte Kette, ein
+      <para><indexterm significance="preferred"><primary><function>search_all_saying</function></primary></indexterm><indexterm><primary>Suche in einer Suche</primary></indexterm>Die Suchen, mit denen eine Kette, eine umgekehrte Kette, ein
         <literal>_revinclude</literal> und ein zusammengesetzter Parameter
         beantwortet werden, verlangen 10&#160;000 Ressourcen von der ersten
         an, in der vorgegebenen Reihenfolge; der Kommentar über
@@ -1897,16 +1901,18 @@ LIMIT $4 OFFSET $5</programlisting>
 
   <section xml:id="dev-search-tests">
     <title>Was die Suche sichert</title>
-    <para><indexterm><primary><filename>tools/turns/queries.txt</filename></primary></indexterm>Die Suche hat im Paket keine eigenen Tests. Vier Skripte aus
+    <para><indexterm><primary><filename>tools/turns/queries.txt</filename></primary></indexterm>Die Suche hat im Paket keine eigenen Tests. Fünf Skripte aus
       <filename>tools/checks/</filename> starten den Scaly-Server allein und
       sichern, was eine Suche über eine Liste hinaus entscheidet:
       <filename>tools/checks/conditional.sh</filename>,
       <filename>tools/checks/criteria.sh</filename> und
       <filename>tools/checks/limits.sh</filename>
       (<xref linkend="dev-search-one-search"/> und die beiden folgenden
-      Abschnitte) sowie <filename>tools/checks/small.sh</filename> mit den
+      Abschnitte), <filename>tools/checks/small.sh</filename> mit den
       Werten, die für sich selbst stehen, den Links und dem, was namentlich
-      abgelehnt wird. Den Rest sichert der Vergleich der beiden Server auf
+      abgelehnt wird, sowie <filename>tools/checks/parameters.sh</filename>, das mit
+      jedem Parameter des Modells sucht (<xref linkend="dev-search-one-or-list"/>). Den Rest
+      sichert der Vergleich der beiden Server auf
       einer Datenbank, <command>tools/measure.sh turns</command>
       (<xref linkend="dev-testing"/>), auf zwei Arten.</para>
     <para>Die Zeilen: Jeder Server speichert die Dateien aus

@@ -353,7 +353,7 @@
     <para>Der Server wird mit SIGTERM beendet, und das Skript wartet auf
       sein Ende. Eine Signalbehandlung (trap) beendet den Server und
       entfernt den Container, gleich, wie das Skript endet. Einen Port für
-      PostgreSQL oder für den Server, auf dem schon jemand lauscht, lehnt
+      die Datenbank oder für den Server, auf dem schon jemand lauscht, lehnt
       das Skript mit einer Zeile ab, die sagt, welche Variable zu setzen
       ist.</para>
 
@@ -698,8 +698,8 @@ PUT Patient/zz{S}-prov steps/patient-prov2.json | X-Provenance: {}
       <para>Wie viele Zeilen der drei Dateien Anfragen sind, lässt sich
         so zählen, wie das Skript sie zählt:</para>
       <programlisting language="sh">grep -vc '^#\|^$' tools/turns/queries.txt tools/turns/steps.txt tools/turns/last.txt</programlisting>
-      <para>Es sind mehr als vierhundert Anfragen und mehr als
-        zweihundertfünfzig Schritte. <filename>README.md</filename>
+      <para>Es sind mehr als vierhundertfünfzig Anfragen und mehr als
+        dreihundertfünfzig Schritte. <filename>README.md</filename>
         nennt beide Zahlen; die der Schritte ist dort, wie in der
         letzten Zeile des Wechsellaufs, die Summe aus den beiden Dateien
         mit Schritten. Zwei der Schritte sind mit <literal>!</literal>
@@ -839,14 +839,14 @@ healthy</screen>
               hinterlassen hat. Jede ID, jeder Identifier und jeder Name,
               den der Schritt anlegt, enthält <literal>zz{S}</literal>;
               der Rumpf ist eine Datei in
-              <filename>tools/turns/steps/</filename>. Keine Zeile des
-              Wechsellaufs sendet ein Bundle, das schreibt: Die Bundles
-              aus <filename>tools/turns/queries.txt</filename> ändern
-              nichts, und das eine aus
-              <filename>tools/turns/steps.txt</filename>, das an
-              <literal>../fire</literal> gesendet wird, liest nur. Eine
-              Transaktion und ein Batch, die schreiben, gehören zu den
-              Schritten der Variante
+              <filename>tools/turns/steps/</filename>. Ein Bundle, das
+              schreibt, ist ein <literal>POST</literal> an
+              <literal>../fire</literal>, wie der Batch
+              <filename>tools/turns/steps/admin/bundle-if-match.json</filename>;
+              die Bundles aus
+              <filename>tools/turns/queries.txt</filename> ändern
+              nichts. Eine Transaktion, die durchgeht, gibt es nur in
+              den Schritten der Variante
               (<xref linkend="dev-testing-variant"/>), deren Skript die
               Zeile
               <literal>BUNDLE <replaceable>Datei</replaceable></literal>
@@ -973,11 +973,11 @@ client: csharp ended in order on SIGTERM</screen>
           </row>
           <row>
             <entry><filename>tools/checks/admin.sh</filename></entry>
-            <entry>eine Adresse neben FHIR, die Daten ändert, tut es auf POST; jede andere Methode wird mit 405 abgelehnt, und nichts wird geändert</entry>
+            <entry>eine Adresse neben FHIR, die Daten ändert, tut das nur bei POST; jede andere Methode wird mit 405 abgelehnt, und nichts wird geändert</entry>
           </row>
           <row>
             <entry><filename>tools/checks/origin.sh</filename></entry>
-            <entry>eine Änderung, die eine Seite eines anderen Ursprungs verlangt, wird abgelehnt, auf jedem Weg, Daten zu ändern; was durchkommt, und die Einstellung <envar>Origins</envar></entry>
+            <entry>eine Änderung, die eine Seite eines anderen Ursprungs verlangt, wird abgelehnt, auf jedem Weg, Daten zu ändern; was durchkommt, und die Einstellung <envar>Origins</envar> (<xref linkend="dev-runtime-origin-gate"/>)</entry>
           </row>
           <row>
             <entry><filename>tools/checks/limits.sh</filename></entry>
@@ -1025,7 +1025,7 @@ checks: passed -- 4 scripts</screen>
 ...
 writes: FAILED -- 53 of 74 checks
 checks: FAILED -- 1 of 1 scripts</screen>
-    <para><indexterm><primary><envar>FIRE_SERVER</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PORT</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PG</envar></primary></indexterm>Vier
+    <para><indexterm><primary><envar>FIRE_SERVER</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PORT</envar></primary></indexterm><indexterm><primary><envar>FIRE_CHECK_PG</envar></primary></indexterm><indexterm><primary><envar>FIRE_WEBROOT</envar></primary></indexterm>Vier
       Variablen bestimmen, was geprüft wird. <envar>FIRE_SERVER</envar>
       nennt einen anderen Server als
       <filename role="made">server/build/fire</filename>, etwa einen
@@ -1116,9 +1116,9 @@ finish</programlisting>
         Ressourcen und dem Wortlaut der Ablehnung. Eine Zeile in
         <filename>tools/checks/parameters.txt</filename> nennt einen Typ,
         einen Parameter mit der Nummer seines Pfads und die Frage, die
-        nicht beantwortet wird (<literal>*</literal> für alle), unter einem Kommentar mit dem Grund. Sie
-        wird herausgenommen, wenn der Server die Frage beantwortet, sonst
-        schlägt die Prüfung fehl.
+        nicht beantwortet wird (<literal>*</literal> für alle), unter einem Kommentar mit dem Grund.
+        Sobald der Server die Frage beantwortet, muss die Zeile heraus,
+        sonst schlägt die Prüfung fehl.
         <command>tools/checks/parameters.sh rows</command> mit den Namen
         zweier Datenbanken vergleicht die Zeilen ihrer
         Suchtabellen.</para>

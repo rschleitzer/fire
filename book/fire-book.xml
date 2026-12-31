@@ -37,7 +37,6 @@
   <info>
     <title>The fire Book</title>
     <subtitle>A FHIR R5 server generated from HL7's definitions</subtitle>
-    <releaseinfo>A first draft</releaseinfo>
     <abstract>
       <para>fire is a FHIR R5 server generated from HL7's definitions:
         the definitions are held as one XML model, a generator turns
@@ -61,7 +60,6 @@
     <info>
       <title>Installation</title>
       <subtitle>Building fire, starting it, and giving it a database</subtitle>
-      <releaseinfo>A first draft</releaseinfo>
       <abstract>
         <para>How fire gets onto a machine and answers there: what it
           needs, generating and building the server from its sources,
@@ -91,7 +89,6 @@
     <info>
       <title>User's Guide</title>
       <subtitle>Asking a FHIR R5 server, and running one</subtitle>
-      <releaseinfo>A first draft</releaseinfo>
       <abstract>
         <para>The manual of fire, in two parts. The first is for whoever
           asks the server over HTTP: what it answers and in which
@@ -136,7 +133,6 @@
     <info>
       <title>Developer's Guide</title>
       <subtitle>How fire is made, for whoever changes it</subtitle>
-      <releaseinfo>A first draft</releaseinfo>
       <abstract>
         <para>How fire is built, and why it is built so: the model made
           of HL7's definitions, the generator that writes it out as

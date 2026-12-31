@@ -147,8 +147,9 @@ Content-Length: 0</screen>
     <para>Beside these the server has requests FHIR does not define --
       values to complete what somebody types, a deleted resource brought
       back, a version undone, a version taken in as it comes, the search
-      parameters of a type -- which <xref linkend="user-bundles"/>
-      and <xref linkend="user-search"/> describe, and, outside
+      parameters of a type -- which <xref linkend="user-bundles"/>,
+      <xref linkend="user-search"/> and
+      <xref linkend="user-databases-upkeep"/> describe, and, outside
       <literal>/fire</literal>, pages for a browser
       (<xref linkend="user-pages"/>) and requests for whoever keeps the
       database (<xref linkend="user-databases"/>).</para>
@@ -162,7 +163,7 @@ Content-Length: 0</screen>
 
   <section xml:id="user-overview-formats">
     <title>Formats</title>
-    <para><indexterm significance="preferred"><primary>forms of an answer</primary></indexterm><indexterm significance="preferred"><primary>JSON</primary></indexterm>The server <emphasis>reads</emphasis> JSON and nothing else. The
+    <para><indexterm significance="preferred"><primary>forms of an answer</primary></indexterm><indexterm significance="preferred"><primary>JSON</primary></indexterm><indexterm><primary><literal>Content-Type</literal></primary></indexterm>The server <emphasis>reads</emphasis> JSON and nothing else. The
       body of a request is taken as JSON whatever its
       <literal>Content-Type</literal> says -- the field is not looked
       at --, and a resource in XML is refused as
@@ -631,7 +632,7 @@ Content-Length: 239
           <row>
             <entry>400<indexterm><primary>status</primary><secondary>400</secondary></indexterm></entry>
             <entry><literal>invalid</literal>, <literal>structure</literal>, <literal>required</literal></entry>
-            <entry>the request cannot be carried out as it is: no JSON, another type or id than the address says, a resource that is not valid, a search the server does not understand, a conditional request with no criterion or with one that cannot be applied, a patch that cannot be applied. (<literal>required</literal>: a transaction with a resource that lacks a member it must have, and a request for values to complete that names no parameter -- <xref linkend="user-bundles"/>. Two more codes come with this status: <literal>not-supported</literal>, deleted resources of an unknown type to be brought back, and <literal>exception</literal>, a Binary whose data is no base64, with PostgreSQL.)</entry>
+            <entry>the request cannot be carried out as it is: no JSON, another type or id than the address says, a resource that is not valid, a search the server does not understand, a conditional request with no criterion or with one that cannot be applied, a patch that cannot be applied. (<literal>required</literal>: a transaction with a resource that lacks a member it must have, and a request for values to complete that names no parameter -- <xref linkend="user-bundles"/>. One more code comes with this status: <literal>not-supported</literal>, deleted resources of an unknown type to be brought back.)</entry>
           </row>
           <row>
             <entry>403</entry>
@@ -664,9 +665,14 @@ Content-Length: 239
             <entry>a conditional create or update whose search finds more than one resource; <literal>conflict</literal>: an update with <literal>If-Match</literal> to an id that is not there, or a conditional one whose search finds nothing</entry>
           </row>
           <row>
+            <entry>413</entry>
+            <entry>--</entry>
+            <entry>the body of the request is larger than 16 MiB; the answer has no body (<xref linkend="install-configuring-front"/>)</entry>
+          </row>
+          <row>
             <entry>500<indexterm><primary>status</primary><secondary>500</secondary></indexterm></entry>
             <entry><literal>exception</literal></entry>
-            <entry><literal>An unexpected internal error occurred.</literal> -- something went wrong inside the server that it has no better answer for</entry>
+            <entry><literal>An unexpected internal error occurred.</literal> -- something went wrong inside the server that it has no better answer for. (With PostgreSQL also a Binary that is imported and whose data is no base64, with words of its own: <xref linkend="user-bundles-import"/>.)</entry>
           </row>
           <row>
             <entry>503<indexterm><primary>status</primary><secondary>503</secondary></indexterm></entry>
@@ -703,7 +709,7 @@ Content-Length: 162
 
   <section xml:id="user-overview-metadata">
     <title>The Capability Statement</title>
-    <para><indexterm significance="preferred"><primary>capability statement</primary></indexterm><indexterm significance="preferred"><primary><uri>/fire/metadata</uri></primary></indexterm><indexterm><primary>CapabilityStatement</primary></indexterm><literal>GET /fire/metadata</literal> answers a
+    <para><indexterm significance="preferred"><primary>capability statement</primary></indexterm><indexterm significance="preferred"><primary><uri>/fire/metadata</uri></primary></indexterm><literal>GET /fire/metadata</literal> answers a
       CapabilityStatement: what the server says about itself. It is made
       when the server is generated, out of the model, and is the same
       text at every request -- about 124 kB of JSON on one line, more

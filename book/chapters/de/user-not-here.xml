@@ -6,7 +6,7 @@
     Sätzen; das Kapitel, das dabei genannt ist, behandelt die Sache
     ausführlich. Jeder Eintrag wurde an einem Server beobachtet, der aus
     diesem Repository gebaut war, mit SQLite als Datenbank, es sei denn,
-    der Eintrag sagt, dass er aus dem Code gelesen ist.</para>
+    der Eintrag sagt, dass er aus dem Quelltext gelesen ist.</para>
   <para>Hinter vielen Einträgen steht eine einzige Regel. Der
     Scaly-Server beantwortet dieselben Anfragen mit denselben Bytes wie
     der C#-Server und speichert dieselben Zeilen. Deshalb gilt, wie
@@ -44,7 +44,7 @@
           gefragt, wer sie sendet, auch nicht bei den Wartungsrouten
           unter <literal>/admin</literal> und
           <literal>/purgeschema</literal>
-          (<xref linkend="user-databases"/>). Nur die Route
+          (<xref linkend="user-databases-upkeep"/>). Nur die Route
           zum Neuladen der Anfangsdaten verlangt etwas, nämlich das
           Geheimnis aus <envar>ReseedSecret</envar> in ihrem
           Pfad.</para>
@@ -332,8 +332,9 @@
       </listitem>
       <listitem>
         <para>Ein Parameter ohne Wert, <literal>family=</literal>, ist
-          keine Bedingung. Die Ausnahme ist
-          <literal>_id=</literal>: Damit wird nichts gefunden.</para>
+          keine Bedingung. Eine Ausnahme ist
+          <literal>_id=</literal>: Damit wird nichts gefunden. Die übrigen stehen in
+          <xref linkend="user-search-parameters"/>.</para>
       </listitem>
       <listitem>
         <para>Mit 400 abgelehnt, weil sie nicht implementiert
@@ -464,7 +465,7 @@
           wird wie <literal>name</literal> beantwortet.</para>
       </listitem>
       <listitem>
-        <para>Ein Komma trennt immer Alternativen. Ein
+        <para>Außer bei <literal>:not</literal> trennt ein Komma immer Alternativen. Ein
           <literal>\,</literal> gibt es nicht, deshalb lässt sich nach
           einem Wert mit einem Komma nicht suchen. Im Wert eines
           zusammengesetzten Parameters trennt ein Komma nichts:
@@ -813,7 +814,7 @@
       </listitem>
       <listitem>
         <para>Die drei Datenbanken beantworten nicht jede Anfrage gleich.
-          Was eine Suche findet und wie sie sortiert, hängt in vier
+          Was eine Suche findet und wie sie sortiert, hängt in fünf
           Punkten von der Datenbank ab; einer davon ist die Groß- und
           Kleinschreibung eines Buchstabens außerhalb von ASCII
           (<xref linkend="user-search-databases"/>). Und sind die Daten
@@ -877,7 +878,7 @@
           Upgrade-Schritt für sie hat. Von den Schritten, die ein Modell
           haben kann, brechen diejenigen, die ein Bundle anwenden oder eine
           Datenmigration ausführen, den Start mit Status 3 ab (aus dem
-          Code gelesen; <xref
+          Quelltext gelesen; <xref
           linkend="install-updating-steps"/>).</para>
       </listitem>
     </itemizedlist>

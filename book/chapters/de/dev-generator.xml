@@ -543,7 +543,8 @@ generate: codegen/scaly.dsl has errors</screen>
       seine Art, einem Doppelpunkt und seinem Schlüssel und enthält, was
       bis zum nächsten Datensatz folgt, ohne den letzten Zeilenvorschub.
       Das Laufzeitsystem legt einmal, beim Start des Servers, einen Index
-      über den Text an und fragt ihn nach Art und Schlüssel ab.</para>
+      über den Text an und fragt ihn nach Art und Schlüssel ab
+      (<xref linkend="dev-runtime-model"/>).</para>
     <informaltable>
       <tgroup cols="3">
         <colspec colwidth="1*"/>
@@ -1065,8 +1066,9 @@ diff -r -q server ../fire/server</programlisting>
         außerhalb aller Verzeichnisse, die die Regel für die Wurzel
         angelegt hätte, und schrieb die neun SQL-Skripte in ein Verzeichnis
         <filename role="made">sql/</filename> dort, wo er lief. Und er
-        schrieb jede Beschreibung des Modells, 147&#160;000 Zeichen
-        fortlaufenden Text, in die Standardausgabe. Im Wurzelverzeichnis
+        schrieb jede Beschreibung der Datentypen und der Codelisten, die dem
+        Modell selbst gehören, 147&#160;000 Zeichen fortlaufenden Text,
+        in die Standardausgabe. Im Wurzelverzeichnis
         des Repositorys gestartet, hätte er dort jenes Verzeichnis
         hinterlassen, das <filename>.gitignore</filename> nicht nennt.
         Startet das Skript den Lauf, ergibt derselbe Fehler zwei
@@ -1123,7 +1125,7 @@ generate: codegen/scaly.dsl has errors</screen>
         <filename>codegen/</filename> und beim Modell würde das nichts
         ausmachen, denn sie sind ASCII; die meisten Dateien von upstream
         sind es aber nicht, und die Dokumentation ebenso wenig. Ein Lauf
-        des ersten Stylesheets ohne die Variable ergab rund neunzig Fehler
+        des ersten Stylesheets ohne die Variable ergab rund achtzig Fehler
         (<literal>non SGML character number 128</literal> und
         dergleichen, den ersten davon in einem Kommentar von
         <filename>upstream/codegen/general.scm</filename>), und das Skript
@@ -1317,8 +1319,8 @@ generate: codegen/scaly.dsl has errors</screen>
         <literal>Resource</literal>, der Basistyp, der keinen eigenen
         Eintrag bekommt, ebenso wenig wie <literal>Element</literal> unter
         den Datentypen. Bei den Datentypen ist es anders:
-        <filename>codegen/search.scm</filename> erkennt eine Period und ein
-        Coding an ihren IDs und kennt die Teile eines Personennamens und
+        <filename>codegen/search.scm</filename> erkennt eine Period
+        an ihrer ID und kennt die Teile eines Personennamens und
         die Parameter <literal>telecom</literal> und <literal>name</literal>,
         wie die Prozeduren von
         <filename>upstream/codegen/models.scm</filename>, denen die Datei

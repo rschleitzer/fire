@@ -25,7 +25,7 @@
           Verbindungszeichenfolge, und probiert seinen Port aus. Eine
           Einstellung, die er nicht annimmt, beendet ihn mit Status 2, ein
           belegter Port mit Status 4 (<xref
-          linkend="install-configuring"/>), und bis dahin ist keine
+          linkend="install-configuring-status"/>), und bis dahin ist keine
           Datenbank angetastet.</para>
       </listitem>
       <listitem>
@@ -39,7 +39,7 @@
           fragt die Datenbank nach ihrer Version. Eine Datenbank, in die der
           Server schon einmal geschrieben hat, hat eine, und wenn diese
           neuer ist als die des Servers, beendet er sich (<xref
-          linkend="install-updating"/>).</para>
+          linkend="install-updating-version"/>).</para>
       </listitem>
       <listitem>
         <para>Eine Datenbank, die weder eine Version noch sonst etwas vom
@@ -54,13 +54,13 @@
       <listitem>
         <para>Eine Datenbank mit einer älteren Version wird durch die
           Upgrade-Schritte des Modells angehoben (<xref
-          linkend="install-updating"/>).</para>
+          linkend="install-updating-steps"/>).</para>
       </listitem>
       <listitem>
         <para><indexterm><primary>Anfangsdaten</primary></indexterm>In
           eine Datenbank, in der er das Schema gerade angelegt hat, lädt
           der Server die Anfangsdaten, wenn es ein Verzeichnis damit
-          gibt (<xref linkend="install-configuring"/>).</para>
+          gibt (<xref linkend="install-configuring-seed"/>).</para>
       </listitem>
     </orderedlist>
     <para>Das Schema ist groß, weil das Modell groß ist: Der Server

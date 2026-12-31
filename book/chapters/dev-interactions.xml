@@ -54,7 +54,7 @@
               <function>known_type</function></entry>
             <entry>the resource types the server stores, separated by
               blanks, in the model's order: the routes, an entry of a
-              Bundle, the history of the server, the upkeep routes</entry>
+              Bundle, the history of the server, the maintenance routes</entry>
           </row>
           <row>
             <entry><literal>=:unversioned</literal></entry>
@@ -526,7 +526,7 @@
         answers a <varname>scope</varname>, a number that stands for the
         transaction, and every call of the repository an entry makes is
         given it; a batch gives 0, with which each call is a transaction of
-        its own (<xref linkend="dev-storage"/>).</para>
+        its own (<xref linkend="dev-storage-transactions"/>).</para>
       <para>Third, the first entry answered with a status that begins with
         4 or 5 ends everything. The transaction is rolled back
         (<literal>transaction_end(scope, false)</literal>), and the request
@@ -688,7 +688,8 @@
   <section xml:id="dev-interactions-binary">
     <title>Binary</title>
     <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Binary.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><literal>Binary</literal></primary></indexterm><literal>Binary</literal>
-      is the one resource type the runtime knows by its name, for two
+      is one of the two resource types the runtime knows by their names
+      (<xref linkend="dev-runtime-no-type"/>), and it does so for two
       things. <filename>packages/fhir/0.1.0/fhir/Binary.scaly</filename>
       has a procedure for each.</para>
     <variablelist>
@@ -714,7 +715,7 @@
             that in its way (<xref linkend="dev-interactions-words"/>). On
             SQLite and SQL Server the data stays in the content as it was
             sent, and is not decoded when it is written.
-            <xref linkend="dev-storage"/> has the table and the
+            <xref linkend="dev-storage-binary"/> has the table and the
             statements.</para>
         </listitem>
       </varlistentry>
@@ -959,8 +960,8 @@ hello</screen>
     </informaltable>
     <para><indexterm significance="preferred"><primary><envar>ReseedSecret</envar></primary></indexterm>To
       whom: to everybody who reaches the server. The server authenticates
-      nobody (<xref linkend="install-configuring"/>), and these routes ask
-      for nothing but one. <function>reseed</function> answers only where
+      nobody (<xref linkend="install-configuring"/>), and of these routes
+      only one asks for anything. <function>reseed</function> answers only where
       the environment names a <envar>ReseedSecret</envar> and the address
       has it; without the setting, and for a wrong secret, the route
       answers status 404 without a body, as if it were not there.</para>
@@ -1056,7 +1057,7 @@ hello</screen>
         the two a resource of another type, one without a type and one
         with another id, and asks afterwards that nothing was
         stored.</para>
-      <para>Every handler that reaches a statement begins with the same
+      <para><indexterm><primary>NUL character (U+0000)</primary></indexterm>Every handler that reaches a statement begins with the same
         two lines: <function>nul_in_request</function>
         (<filename>packages/fhir/0.1.0/fhir/FhirResult.scaly</filename>)
         looks for a NUL character, U+0000, in the target of the request,
@@ -1591,18 +1592,18 @@ hello</screen>
           <para><filename>tools/turns/refused/</filename>: resources the
             validator must refuse, each posted to both servers, status 400
             and the same bytes. <filename>tools/turns/queries.txt</filename>:
-            the nine Bundles of <filename>tools/turns/bundles/</filename>
+            the twelve Bundles of <filename>tools/turns/bundles/</filename>
             (<literal>BUNDLE</literal> lines: a batch of every method and
             of entries that fail, one of searches with chains and
             composites, one of entries that are refused, three
-            transactions that are refused, a
-            batch without entries, a Bundle of a type that is not carried
+            transactions that are refused, three Bundles with a NUL
+            character in them, a batch without entries, a Bundle of a type that is not carried
             out, and a body that is no Bundle), the history of
             the server, <literal>metadata</literal>,
             <literal>SearchParameter</literal>, <literal>healthz</literal>
             and <literal>readyz</literal>, and the seed data as the start
             loaded it. <filename>tools/turns/steps.txt</filename>: the
-            patches, the upkeep routes, <literal>POST ../admin/seed</literal>,
+            patches, the maintenance routes, <literal>POST ../admin/seed</literal>,
             and a Binary patched, deleted, brought back and rolled back.
             <filename>tools/turns/last.txt</filename>:
             <function>reseed</function>. And the script's own function

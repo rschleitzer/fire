@@ -135,7 +135,7 @@
         <listitem>
           <para><indexterm><primary>Laufzeitsystem</primary><secondary>unter den Teilen von fire</secondary></indexterm><indexterm><primary><filename>packages/fhir/</filename></primary></indexterm><filename>packages/fhir/</filename>: das Scaly-Paket
             <literal>fhir</literal>, von Hand geschrieben. Seine Wurzeldatei
-            <filename>packages/fhir/0.1.0/fhir.scaly</filename> nennt 32
+            <filename>packages/fhir/0.1.0/fhir.scaly</filename> nennt 33
             Module: die Einstellungen, JSON und XML, das Modell zur Laufzeit,
             die Validierung, die Handler, die Suche, Bundles, Patches, die
             Datenbankschicht mit einem Provider für jede der drei Datenbanken,
@@ -510,7 +510,9 @@ procedure main(argc: int, argv: pointer[pointer[const_char]]) returns int mutabl
           Prozedur beantwortet GET und HEAD, wenn es die verlangte Datei
           gibt, und lässt alles andere weitergehen – sofort alles, was weder
           GET noch HEAD ist, und alles, was mit der Route des Modells
-          beginnt.</para>
+          beginnt. (Davor steht nur eine Schranke: Eine Änderung, die eine
+          Seite eines anderen Ursprungs verlangt, wird abgelehnt,
+          <xref linkend="dev-runtime-origin-gate"/>.)</para>
       </listitem>
       <listitem>
         <para><emphasis>Die Route wurde aus dem Modell gebildet.</emphasis>

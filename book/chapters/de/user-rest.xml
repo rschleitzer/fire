@@ -4,7 +4,7 @@
     Ressource oder die Ressourcen eines Typs betreffen: was gesendet wird,
     was der Server antwortet und was er in den Grenzfällen tut – bei einer
     ID, die es nicht gibt, einer gelöschten Ressource, einer anderen
-    Version, als der Client erwartet, einer ungültigen Ressource. Um die
+    Version als der, die der Client erwartet, einer ungültigen Ressource. Um die
     Suche geht es in <xref linkend="user-search"/>, um Bundles in
     <xref linkend="user-bundles"/>. Die Formen einer Antwort und ihre
     Kopfzeilen sind an einer einzigen Stelle beschrieben, in
@@ -549,7 +549,7 @@ Content-Length: 125
     <para><indexterm><primary>Löschen</primary><secondary>was übrig bleibt</secondary></indexterm>Ihre Versionen werden aufbewahrt. Jede ist weiterhin unter ihrer
       Adresse zu lesen – auf
       <literal>$BASE/Patient/pat1/_history/2</literal> antwortet der Server
-      mit Status 200 und der letzten –, und die Historie der Ressource
+      mit Status 200 und der letzten Version –, und die Historie der Ressource
       (<xref linkend="user-rest-history"/>) führt sie hinter einem Eintrag
       für die Löschung auf:</para>
     <programlisting language="sh">curl -s $BASE/Patient/pat1/_history</programlisting>
@@ -594,8 +594,7 @@ Content-Length: 131
       gelöschte Ressource wiederherstellen, wie sie war, eine Version
       zurücknehmen und endgültig entfernen, was Löschungen übrig lassen: Das
       sind Anfragen, die über FHIR hinausgehen. Sie stehen in
-      <xref linkend="user-bundles"/> und in
-      <xref linkend="user-databases"/>.</para>
+      <xref linkend="user-databases-upkeep"/>.</para>
   </section>
 
   <section xml:id="user-rest-conditional">
@@ -813,9 +812,9 @@ HTTP/1.1 410 Unknown
         Kriterien; und ein Kriterium, das sich nicht anwenden lässt, beendet
         die Interaktion mit Status 400</emphasis>.</para>
       <para><emphasis>Was die Suche findet.</emphasis><indexterm><primary>Kette</primary></indexterm><indexterm><primary><literal>_has</literal></primary></indexterm><indexterm><primary>zusammengesetzter Parameter</primary></indexterm> Ein verketteter Parameter
-        (<literal>subject.name=</literal>...), eine umgekehrte Kette
-        (<literal>_has:</literal>...) und ein zusammengesetzter Parameter
-        (<literal>code-value-quantity=</literal>...) werden aufgelöst wie in
+        (<literal>subject.name=</literal>…), eine umgekehrte Kette
+        (<literal>_has:</literal>…) und ein zusammengesetzter Parameter
+        (<literal>code-value-quantity=</literal>…) werden aufgelöst wie in
         einer Suche. In <filename>book/examples/user-rest/criteria.sh</filename>
         sind drei Observations gespeichert, zwei davon zu einem Patienten
         namens Windsor. Eine Anfrage, die die Observations eines Patienten
@@ -1408,7 +1407,7 @@ curl -s -H "$JSON" -d '{"resourceType":"Observation"}' $BASE/Observation</progra
       hat: Was in einem Coding oder einem CodeableConcept steht, wird nicht
       geprüft. Die Ressource, die ein Patch hinterlässt, wird überhaupt
       nicht geprüft (<xref linkend="user-rest-patch"/>).</para>
-    <para>Eines wird in jeder Anfrage abgelehnt, bei einer Suche und beim
+    <para><indexterm><primary>NUL-Zeichen</primary></indexterm>Eines wird in jeder Anfrage abgelehnt, bei einer Suche und beim
       Lesen ebenso wie beim Schreiben, noch bevor die Datenbank gefragt
       wird: ein NUL-Zeichen, U+0000. Als <literal>%00</literal> in einer
       Adresse oder einem Formular, als Escape-Sequenz

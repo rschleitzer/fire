@@ -21,7 +21,7 @@
           <para><indexterm><primary>Scaly</primary><secondary>what a build needs of it</secondary></indexterm>The tool <command>scaly</command> on the
             <envar>PATH</envar>, from <literal>https://scaly.io</literal>.
             The installation brings the compiler and the packages the
-            runtime declares beside its own: <literal>scaly</literal>
+            runtime declares: <literal>scaly</literal>
             (the standard library), <literal>http</literal>,
             <literal>json</literal>, <literal>pg</literal>,
             <literal>sqlite</literal> and <literal>tds</literal>. The

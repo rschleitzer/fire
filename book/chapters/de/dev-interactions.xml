@@ -17,7 +17,7 @@
     von ihnen brauchen, <xref linkend="dev-search"/>. Was ein Benutzer
     des Servers davon sieht, steht in <xref linkend="user-rest"/> und
     <xref linkend="user-bundles"/>.</para>
-  <para>Eine einzige Frage beherrscht diesen Code. Der Scaly-Server muss eine
+  <para>Eine einzige Forderung beherrscht diesen Code. Der Scaly-Server muss eine
     Anfrage mit denselben Bytes beantworten wie der C#-Server und dieselben
     Zeilen speichern. Eine Ablehnung hat also den Wortlaut des C#-Servers,
     eine Liste hat seine Reihenfolge, und etwas geschieht oder unterbleibt,
@@ -559,7 +559,7 @@
         einen <varname>scope</varname>, eine Zahl, die für die Transaktion
         steht, und jeder Aufruf des Repositorys durch einen Eintrag bekommt
         sie übergeben; ein Batch übergibt 0, und damit ist jeder Aufruf eine
-        eigene Transaktion (<xref linkend="dev-storage"/>).</para>
+        eigene Transaktion (<xref linkend="dev-storage-transactions"/>).</para>
       <para>Drittens ist alles zu Ende, sobald ein Eintrag mit einem Status
         beantwortet wird, der mit 4 oder 5 beginnt. Die Transaktion wird
         zurückgerollt (<literal>transaction_end(scope, false)</literal>), und
@@ -731,8 +731,8 @@
   <section xml:id="dev-interactions-binary">
     <title>Binary</title>
     <para><indexterm significance="preferred"><primary><filename>packages/fhir/0.1.0/fhir/Binary.scaly</filename></primary></indexterm><indexterm significance="preferred"><primary><literal>Binary</literal></primary></indexterm><literal>Binary</literal>
-      ist der einzige Ressourcentyp, den das Laufzeitsystem beim Namen kennt,
-      und zwar für zwei Dinge.
+      ist einer der beiden Ressourcentypen, die das Laufzeitsystem beim Namen kennt
+      (<xref linkend="dev-runtime-no-type"/>), und zwar für zwei Dinge.
       <filename>packages/fhir/0.1.0/fhir/Binary.scaly</filename> hat für jedes
       eine Prozedur.</para>
     <variablelist>
@@ -759,7 +759,7 @@
             auf seine Weise (<xref linkend="dev-interactions-words"/>). Bei
             SQLite und SQL Server bleiben die Daten im Inhalt, wie sie gesendet
             wurden, und werden beim Schreiben nicht dekodiert. Die Tabelle und
-            die Anweisungen stehen in <xref linkend="dev-storage"/>.</para>
+            die Anweisungen stehen in <xref linkend="dev-storage-binary"/>.</para>
         </listitem>
       </varlistentry>
       <varlistentry>
@@ -1051,8 +1051,8 @@ hello</screen>
       zuschreibt, geht durch <function>searchset_entry</function>: Seine
       Ressource wird vom Validator geprüft und unter der ID gespeichert, die
       sie nennt. Steht in <varname>only</varname> ein Typ, werden die
-      Einträge anderer Typen weggelassen. <varname>totals</varname> zählt
-      drei Zahlen nach dem Status, mit dem jeder Eintrag beantwortet wurde:
+      Einträge anderer Typen weggelassen. <varname>totals</varname> hält
+      drei Zahlen fest, je nach dem Status, mit dem ein Eintrag beantwortet wurde:
       angelegt, aktualisiert, gescheitert. Was nicht hineinkommt, steht in
       der Ausgabe des Servers, Datei für Datei (eine Datei, die kein
       JSON-Objekt ist, eine, die kein Bundle ist, wie viele Ressourcen einer
@@ -1117,7 +1117,7 @@ hello</screen>
         Skript sendet auf jedem der beiden Wege eine Ressource eines anderen
         Typs, eine ohne Typ und eine mit einer anderen ID und prüft
         hinterher, dass nichts gespeichert wurde.</para>
-      <para>Jeder Handler, der bis zu einer Anweisung gelangt, beginnt mit
+      <para><indexterm><primary>NUL-Zeichen (U+0000)</primary></indexterm>Jeder Handler, der bis zu einer Anweisung gelangt, beginnt mit
         denselben zwei Zeilen: <function>nul_in_request</function>
         (<filename>packages/fhir/0.1.0/fhir/FhirResult.scaly</filename>)
         sucht nach einem NUL-Zeichen, U+0000, in der Adresse der Anfrage, in
@@ -1153,7 +1153,7 @@ hello</screen>
         to</literal> (es gibt keine frühere Version, auf die zurückgegangen
         werden könnte); bei einer Version, die nicht die aktuelle ist,
         bleibt es bei Status 404. Die Reihenfolge ist die Regel: Eine
-        Anweisung, die etwas entfernt, kommt hinter der, die findet, was an
+        Anweisung, die etwas entfernt, kommt nach der, die findet, was an
         dessen Stelle tritt. Das sichert
         <filename>tools/checks/writes.sh</filename>: die Ablehnung, die
         Ressource und ihre Historie danach und den Rollback einer zweiten
@@ -1164,7 +1164,7 @@ hello</screen>
       <title>Ein bedingtes Aktualisieren rührt nie an, was seine Suche nicht gefunden hat</title>
       <para><indexterm significance="preferred"><primary><function>resource_put_conditional</function></primary></indexterm><indexterm><primary>bedingte Interaktionen</primary><secondary>was ein Aktualisieren überschreiben darf</secondary></indexterm>Ein
         bedingtes Aktualisieren sagt mit seinen Kriterien, um welche
-        Ressource es geht. Ein einziger Treffer wird ersetzt; ohne einen
+        Ressource es geht. Ein einziger Treffer wird ersetzt; ohne Treffer
         legt <function>resource_put_conditional</function> eine Ressource
         an, und zweierlei, was ein Client gesagt haben kann, verbietet das.
         Ein <literal>If-Match</literal>, das eine Version nennt, sagt, dass
@@ -1613,9 +1613,9 @@ hello</screen>
     <section xml:id="dev-interactions-post-alone">
       <title>Eine Adresse, die Daten ändert, antwortet nur auf POST</title>
       <para><indexterm significance="preferred"><primary><function>change_route</function></primary></indexterm><indexterm significance="preferred"><primary><function>post_only</function></primary></indexterm><indexterm><primary>Methoden von HTTP</primary></indexterm>Ein
-        GET sendet alles, was nur etwas ansehen will: ein Link, dem jemand
-        folgt, ein Browser, der im Voraus holt, eine Vorschau, ein Crawler,
-        ein Bild in einer Seite. Es darf nichts tun. Unter
+        GET wird von allem gesendet, was nur etwas ansehen will: von einem Link, dem jemand
+        folgt, einem Browser, der im Voraus lädt, einer Vorschau, einem Crawler,
+        einem Bild in einer Seite. Es darf nichts tun. Unter
         <literal>/fire</literal> sorgen die Methoden von FHIR dafür; eine
         Route neben FHIR muss so eingetragen werden. Eingetragen wird sie
         mit <function>change_route</function> und nie mit
@@ -1630,7 +1630,7 @@ hello</screen>
         changes data: it answers to POST alone</literal> (diese Adresse
         ändert Daten: sie antwortet nur auf POST). Hat der C#-Server für
         jeden Typ, den er speichert, eine eigene Route – beim endgültigen
-        Löschen und den beiden Routen einer Suchtabelle –, so ist ein Typ,
+        Löschen und den beiden Routen einer Suchtabelle –, so gibt es für einen Typ,
         den er nicht speichert, keine Route, und
         <function>post_only</function> antwortet wie der Handler mit 404
         ohne Rumpf. Bei den beiden Routen, die jedes Wort als Typ annehmen,
@@ -1638,8 +1638,8 @@ hello</screen>
         <function>reseed</function>, ist es 405, welcher Typ es auch ist
         und welches Geheimnis: Die Antwort sagt, dass es eine solche
         Adresse im Code gibt, nicht, ob ein Geheimnis gesetzt ist. Bei
-        einer neuen Route mit einem Typ ist zu fragen, welche der beiden
-        Arten sie ist.</para>
+        einer neuen Route mit einem Typ ist zu fragen, zu welcher der beiden
+        Arten sie gehört.</para>
       <para>Eine Route, die auf GET Daten änderte, würde für eine Seite
         jeder beliebigen Website ausgeführt, denn die Schranke, die nach
         dem Ursprung einer Änderung fragt, lässt ein GET durch
@@ -1700,13 +1700,14 @@ hello</screen>
           <para><filename>tools/turns/refused/</filename>: Ressourcen, die
             der Validator ablehnen muss, jede an beide Server gesendet,
             Status 400 und dieselben Bytes.
-            <filename>tools/turns/queries.txt</filename>: die neun Bundles
+            <filename>tools/turns/queries.txt</filename>: die zwölf Bundles
             aus <filename>tools/turns/bundles/</filename>
             (<literal>BUNDLE</literal>-Zeilen: ein Batch mit jeder Methode
             und mit Einträgen, die scheitern, einer aus Suchen, in denen
             Ketten und zusammengesetzte Parameter vorkommen, einer mit
-            Einträgen, die abgelehnt werden, drei Transaktionen, die abgelehnt werden, ein
-            Batch ohne Einträge, ein Bundle eines Typs, der nicht ausgeführt
+            Einträgen, die abgelehnt werden, drei Transaktionen, die abgelehnt werden,
+            drei Bundles mit einem NUL-Zeichen darin, ein Batch ohne Einträge,
+            ein Bundle eines Typs, der nicht ausgeführt
             wird, und ein Rumpf, der kein Bundle ist), die Historie des
             Servers, <literal>metadata</literal>,
             <literal>SearchParameter</literal>, <literal>healthz</literal>

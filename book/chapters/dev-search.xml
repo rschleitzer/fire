@@ -354,9 +354,10 @@ r search_link reach link.other:r</screen>
             <literal>http://example.org/fhir/Patient/p2/_history/3</literal>
             is type <literal>Patient</literal>, id <literal>p2</literal>,
             version <literal>3</literal>. A reference of one part alone is
-            an id without a type. Only the member
-            <literal>reference</literal> is read, and only when it is a
-            string.</para>
+            an id without a type. Of an object only the
+            member <literal>reference</literal> is read, and only when it is
+            a string; a canonical, which is a string without an object, is
+            read itself (<function>reference_row</function>).</para>
         </listitem>
       </varlistentry>
       <varlistentry>
@@ -392,7 +393,8 @@ r search_link reach link.other:r</screen>
       search rows with it.</para>
     <para>One more caller fills a single table for every stored resource
       of a type: <function>sql_create_search</function>, behind the
-      maintenance route that makes the table of one search parameter anew.
+      maintenance route that makes the table of one search parameter anew
+      and an upgrade step that adds one (<xref linkend="dev-storage-upgrade"/>).
       It calls <function>insert_search</function> with that table's line
       for each resource it reads, so a table filled that way holds what a
       write would have put there.</para>
@@ -719,7 +721,7 @@ ORDER BY ... LIMIT $n OFFSET $m</programlisting>
     <para>The answer is appended to the caller's buffers as cells, two a
       resource: its id and its content. For a type that keeps its data
       apart from its content (<function>keeps_data_apart</function>;
-      <xref linkend="dev-storage"/>) the page is read first and the data
+      <xref linkend="dev-storage-binary"/>) the page is read first and the data
       put back into each content
       (<function>restore_all</function>).</para>
 
@@ -811,13 +813,15 @@ general-practitioner !</screen>
       </listitem>
       <listitem>
         <para><function>autocomplete_column</function>: how a date is
-          shown as a day.</para>
+          shown as a day; and <function>sql_autocomplete</function>: how
+          an offset without a count is written.</para>
       </listitem>
     </itemizedlist>
     <para><indexterm><primary><methodname>DbConn.begin_query</methodname></primary></indexterm><indexterm><primary><constant>QUERY_SHAPES</constant></primary></indexterm>A search's text is made for the request, so
       <function>sql_search</function> does not prepare it under a name of
       its own as the statements of a write are. It calls
-      <methodname>DbConn.begin_query</methodname>. On PostgreSQL that
+      <methodname>DbConn.begin_query</methodname>
+      (<xref linkend="dev-storage-queries"/>). On PostgreSQL that
       prepares the text under a name made of its hash
       (<function>put_shape_name</function>) and runs it by that name from
       then on. The text depends on which parameters were asked, how
@@ -1743,7 +1747,7 @@ LIMIT $4 OFFSET $5</programlisting>
 
     <section xml:id="dev-search-ten-thousand">
       <title>A search inside a search sees ten thousand resources</title>
-      <para><indexterm significance="preferred"><primary><function>search_all_saying</function></primary></indexterm>The searches a chain, a reverse chain, a
+      <para><indexterm significance="preferred"><primary><function>search_all_saying</function></primary></indexterm><indexterm><primary>search inside a search</primary></indexterm>The searches a chain, a reverse chain, a
         <literal>_revinclude</literal> and a composite parameter are
         answered with ask for 10000 resources from the first, in the
         default order; the comment over <function>search_all_saying</function>
@@ -1770,16 +1774,18 @@ LIMIT $4 OFFSET $5</programlisting>
 
   <section xml:id="dev-search-tests">
     <title>What Holds Search</title>
-    <para><indexterm><primary><filename>tools/turns/queries.txt</filename></primary></indexterm>Search has no tests of its own in the package. Four scripts of
+    <para><indexterm><primary><filename>tools/turns/queries.txt</filename></primary></indexterm>Search has no tests of its own in the package. Five scripts of
       <filename>tools/checks/</filename> start the Scaly server alone and
       hold what a search decides beyond a list:
       <filename>tools/checks/conditional.sh</filename>,
       <filename>tools/checks/criteria.sh</filename> and
       <filename>tools/checks/limits.sh</filename>
       (<xref linkend="dev-search-one-search"/> and the two sections behind
-      it), and <filename>tools/checks/small.sh</filename>, which has the
+      it), <filename>tools/checks/small.sh</filename>, which has the
       values that stand for themselves, the links and what is refused by
-      name. The rest is held by
+      name, and <filename>tools/checks/parameters.sh</filename>, which asks
+      by every parameter of the model
+      (<xref linkend="dev-search-one-or-list"/>). The rest is held by
       the comparison of the two servers on one database,
       <command>tools/measure.sh turns</command>
       (<xref linkend="dev-testing"/>), in two ways.</para>

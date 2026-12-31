@@ -257,7 +257,7 @@ define fhirclient
 
     <section xml:id="dev-client-again">
       <title>No Answer: <methodname>reach</methodname> and the Second Try</title>
-      <para><indexterm significance="preferred"><primary><methodname>FhirClient.reach</methodname></primary></indexterm><indexterm significance="preferred"><primary><methodname>FhirClient.fail</methodname></primary></indexterm><methodname>FhirClient.reach</methodname> comes before a byte is
+      <para><indexterm significance="preferred"><primary><methodname>FhirClient.reach</methodname></primary></indexterm><indexterm significance="preferred"><primary><methodname>FhirClient.fail</methodname></primary></indexterm><indexterm><primary>request without an answer</primary></indexterm><methodname>FhirClient.reach</methodname> comes before a byte is
         sent. It asks a kept connection, without waiting, whether
         something can be read on it
         (<function>scaly_proc_wait_readable</function>): nothing was

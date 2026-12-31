@@ -435,7 +435,7 @@ package tds 0.1.0</programlisting>
         <para>If the schema was made in this start
           (<function>database_is_fresh</function>), the seed data is put
           in (<function>seed_load</function>,
-          <xref linkend="dev-interactions"/>).</para>
+          <xref linkend="dev-interactions-seed"/>).</para>
       </listitem>
     </orderedlist>
     <para>What a provider's <literal>initialize</literal> does first is
@@ -729,7 +729,8 @@ Now listening on: http://localhost:<replaceable>port</replaceable></screen>
       <literal>Binary</literal> is no base64),
       <constant>REFUSED</constant> and <constant>BROKEN</constant> (a
       search upstream refuses, or fails on; <constant>REFUSED</constant>
-      also a search parameter the type has not).</para>
+      also a search parameter the type has not, and the bound of a purge
+      that cannot be read).</para>
     <variablelist>
       <varlistentry>
         <term><function>sql_create</function><indexterm><primary><function>sql_create</function></primary></indexterm></term>
@@ -1388,7 +1389,7 @@ CREATE INDEX IF NOT EXISTS ix_Patient_gender ON "Patient" (gender);</programlist
 
     <section xml:id="dev-storage-locked">
       <title>An update and a delete look at the current version with the row locked</title>
-      <para><function>lock_current</function> is the first statement of
+      <para><indexterm><primary>lock of a row</primary></indexterm><function>lock_current</function> is the first statement of
         an update, a delete and a rollback, inside the transaction. The
         next version is the one it read and one more, and
         <literal>If-Match</literal> is compared with what it read. Read
@@ -1530,7 +1531,7 @@ CREATE INDEX IF NOT EXISTS ix_Patient_gender ON "Patient" (gender);</programlist
 
     <section xml:id="dev-storage-unbuilt-actions">
       <title>An upgrade action the server cannot do fails the step by its name</title>
-      <para>The generator writes <literal>applybundle</literal> and
+      <para><indexterm><primary>action of an upgrade step</primary></indexterm>The generator writes <literal>applybundle</literal> and
         <literal>datamigration</literal> into a step's record though the
         runtime does neither, and <function>upgrade_step</function>
         prints which one it met and fails. That is on purpose. Left out

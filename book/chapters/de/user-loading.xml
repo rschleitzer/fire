@@ -84,7 +84,7 @@
     </informaltable>
     <para>Eigenes SQL, am Server vorbei, ist kein Weg: Eine Ressource
       besteht aus ihrer Zeile und den Zeilen ihrer Suchtabellen
-      (<xref linkend="user-databases"/>), und nur der Server leitet die
+      (<xref linkend="user-databases-holds"/>), und nur der Server leitet die
       einen aus der anderen ab.</para>
   </section>
 
@@ -352,7 +352,7 @@ Practitioner|drx|1</screen>
       schützt davor, dass die Anfrage aus Versehen gesendet wird, nicht vor
       jemandem, der ein solches Protokoll liest. Wie die übrigen Anfragen
       unter <uri>/admin</uri> sind beide für den gedacht, der die Datenbank
-      pflegt (<xref linkend="user-databases"/>).</para>
+      pflegt (<xref linkend="user-databases-upkeep"/>).</para>
     <para>Die Starts und die Anfragen dieses Abschnitts sind das Beispiel
       <filename>book/examples/user-loading/seeding.sh</filename>; die Schleife,
       die Transaktion und der Import aus den Abschnitten davor sind
@@ -471,13 +471,13 @@ Practitioner|drx|1</screen>
           eine Datei auf derselben Platte, vor einem PostgreSQL hinter dem Netz
           eines Containers. Das sagt etwas darüber, wo die Datenbank stand,
           nicht darüber, welche zu wählen ist: SQLite führt immer nur einen
-          Schreibvorgang aus (<xref linkend="user-databases"/>), und die acht
+          Schreibvorgang aus (<xref linkend="user-databases-three"/>), und die acht
           Schleifen nebeneinander brachten bei beiden einen Gewinn.</para>
       </listitem>
     </itemizedlist>
     <para><indexterm><primary>Indizes</primary><secondary>zum Laden entfernt</secondary></indexterm>Der
       Server kann seine Suchindizes entfernen und neu anlegen
-      (<xref linkend="user-databases"/>), und gedacht ist das für große
+      (<xref linkend="user-databases-indexes"/>), und gedacht ist das für große
       Ladevorgänge. Auch das wurde auf diese Weise versucht, mit denselben
       Vorbehalten: <filename>tools/throughput/load.py</filename> mit 3000
       Patienten und ihren Observations, in einer Datenbank, die für jeden Lauf

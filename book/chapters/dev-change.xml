@@ -122,8 +122,9 @@ scaly build server/fire.scaly -o server/build/fire</programlisting>
         the policy for what the C# server does and should not is in
         <xref linkend="dev-upstream"/>. Either way the C# side is
         generated and built with <filename>upstream/fire.sh</filename>
-        and <command>dotnet build</command>, and the subject of the
-        commit begins with <literal>C#:</literal>
+        and <command>dotnet build</command>. The subject of the commit
+        begins with <literal>C#:</literal> for the first kind and says
+        "both servers" for the second
         (<xref linkend="dev-change-commit"/>).</para>
     </section>
 
@@ -165,7 +166,7 @@ tools/pin-model.sh --check</programlisting>
         tree. It is a variant: a directory of
         <filename>tools/variants/</filename> with a script that makes a
         model of the tree's, and the steps both servers are asked
-        (<xref linkend="dev-testing"/>).</para>
+        (<xref linkend="dev-testing-variant"/>).</para>
     </section>
 
     <section xml:id="dev-change-kinds-tool">
@@ -526,7 +527,7 @@ C#: one repository for the three databases</screen>
         statement about the whole server. So the change that brings the
         behaviour brings the lines, with the fixtures they need, and the
         count in the README moves
-        (<xref linkend="dev-testing"/>).</para>
+        (<xref linkend="dev-testing-adding"/>).</para>
     </section>
 
     <section xml:id="dev-change-both-sides">
@@ -642,8 +643,9 @@ C#: one repository for the three databases</screen>
         -- in <filename>codegen/client.scm</filename>. The others are in
         <filename>packages/fhir/0.1.0/fhir.scaly</filename>,
         <filename>packages/fhirclient/0.1.0/fhirclient.scaly</filename>,
-        <filename>tools/client-test/client-test.scaly</filename> and
-        <filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename>. The
+        <filename>tools/client-test/client-test.scaly</filename>,
+        <filename>tools/fhir-to-xml/fhir-to-xml.scaly</filename> and
+        <filename>book/examples/user-clients/client.scaly</filename>. The
         same holds for the lines that ask for the installation's
         packages, when a newer toolchain is to be the least one. A place
         that was left out shows at the next build -- of that program, so

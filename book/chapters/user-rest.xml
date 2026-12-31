@@ -563,8 +563,7 @@ Content-Length: 131
       entries: version 3, the delete, and the versions 2 and 1. Bringing
       a deleted resource back as it was, undoing a version, and removing
       what deletes left for good are requests beyond FHIR's;
-      <xref linkend="user-bundles"/> and
-      <xref linkend="user-databases"/> have them.</para>
+      <xref linkend="user-databases-upkeep"/> has them.</para>
   </section>
 
   <section xml:id="user-rest-conditional">
@@ -1334,7 +1333,7 @@ curl -s -H "$JSON" -d '{"resourceType":"Observation"}' $BASE/Observation</progra
       <literal>code</literal>: what is in a Coding or a CodeableConcept
       is not checked. The resource a patch leaves
       is not checked at all (<xref linkend="user-rest-patch"/>).</para>
-    <para>One thing is refused in every request, a search and a read as
+    <para><indexterm><primary>NUL character</primary></indexterm>One thing is refused in every request, a search and a read as
       well as a write, before the database is asked: a NUL character,
       U+0000. Written as <literal>%00</literal> in an address or a form,
       as the escape <literal>\u0000</literal> in a string of a JSON

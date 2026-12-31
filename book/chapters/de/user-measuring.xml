@@ -76,7 +76,7 @@
         <tbody>
           <row>
             <entry><literal>scaly</literal>, <literal>csharp</literal>, <literal>both</literal></entry>
-            <entry>pyrtest (<uri>https://github.com/rschleitzer/pyrtest</uri>), eine öffentliche Suite von Blackbox-Tests für einen FHIR-R5-Server über HTTP, mit dem Scaly-Server, mit dem C#-Server oder mit beiden nacheinander; das Ergebnis ist eine Tabelle, die für jede Testdatei angibt, wie viele Tests gelungen sind und wie viele es insgesamt sind</entry>
+            <entry>pyrtest (<uri>https://github.com/rschleitzer/pyrtest</uri>), eine öffentliche Suite von Black-Box-Tests für einen FHIR-R5-Server über HTTP, mit dem Scaly-Server, mit dem C#-Server oder mit beiden nacheinander; das Ergebnis ist eine Tabelle, die für jede Testdatei angibt, wie viele Tests gelungen sind und wie viele es insgesamt sind</entry>
             <entry>pyrtest; dotnet für den C#-Server; Docker, außer bei SQLite</entry>
           </row>
           <row>
@@ -109,7 +109,7 @@ PYRTEST=~/pyrtest FIRE_DATABASE=sqlite tools/measure.sh scaly</programlisting>
       Prüfungen aus und eine weitere für jede Prüfung, die fehlgeschlagen ist.
       Der zweite baut den Server, startet ihn mit einer frischen Datei, lässt die
       Suite laufen und gibt die Tabelle aus; in den Läufen für dieses Buch zählte
-      deren letzte Zeile 259 gelungene Tests von 259, bei SQLite und bei
+      deren letzte Zeile 259 gelungene Tests von 259, mit SQLite und mit
       PostgreSQL in einem Container. In jedem Modus endet das Skript mit Status 1,
       wenn etwas fehlgeschlagen ist; die Tabelle wird trotzdem ausgegeben.
       <envar>FIRE_HTTP_PORT</envar> nennt den Port des Servers, wenn 5580 belegt
@@ -119,9 +119,9 @@ PYRTEST=~/pyrtest FIRE_DATABASE=sqlite tools/measure.sh scaly</programlisting>
       gesucht.</para>
     <para>Gelingt pyrtest, so tut ein Server, was die Suite verlangt. Dass zwei
       Server gleich antworten, sagt das nicht; dafür gibt es den Wechsellauf, und
-      der braucht beide Server. In Läufen für dieses Buch, bei SQLite und bei
+      der braucht beide Server. In Läufen für dieses Buch, mit SQLite und mit
       PostgreSQL, gelangen mit jedem der beiden Server alle 259 Tests, und auch
-      der Wechsellauf gelang: Bei PostgreSQL wurden 487 lesende Anfragen und 369
+      der Wechsellauf gelang: Mit PostgreSQL wurden 487 lesende Anfragen und 369
       schreibende Schritte gleich beantwortet. Der Modus
       <literal>client</literal> gelang ebenfalls, mit 54 Prüfungen je
       Server.</para>
@@ -129,7 +129,7 @@ PYRTEST=~/pyrtest FIRE_DATABASE=sqlite tools/measure.sh scaly</programlisting>
 
   <section xml:id="user-measuring-throughput">
     <title>Das Skript <filename>tools/throughput.sh</filename></title>
-    <para><indexterm significance="preferred"><primary><filename>tools/throughput.sh</filename></primary></indexterm><indexterm><primary>Durchsatz</primary></indexterm>Das
+    <para><indexterm significance="preferred"><primary><filename>tools/throughput.sh</filename></primary></indexterm><indexterm><primary>Durchsatz</primary></indexterm><indexterm><primary><command>oha</command></primary></indexterm>Das
       Skript hat als einziges Argument die Datenbank –
       <literal>postgresql</literal>, <literal>sqlite</literal> oder
       <literal>both</literal>, das auch ohne Argument gilt:</para>
@@ -456,7 +456,7 @@ PYRTEST=~/pyrtest FIRE_DATABASE=sqlite tools/measure.sh scaly</programlisting>
   <section xml:id="user-measuring-readme">
     <title>Die Tabelle im README lesen</title>
     <para><indexterm><primary>Durchsatztabelle des README</primary></indexterm>Die
-      Tabelle unter „What it does in a second“ in <filename>README.md</filename>
+      Tabelle unter <quote>What it does in a second</quote> in <filename>README.md</filename>
       ist aus den beiden Tabellen von
       <command>tools/throughput.sh postgresql</command> zusammengestellt. Ihre
       Bedingungen stehen darüber, und ohne sie sagt ein Messwert nichts: beide
@@ -606,7 +606,7 @@ FIRE_SECONDS=15 tools/throughput.sh postgresql</programlisting>
       Rechners würden Anfragen pro Sekunde nur mit einem Generator auf einem zweiten
       Rechner aussagen, und der erreicht den Server nur durch das, was vor ihm steht,
       denn der Server lauscht auf der Loopback-Adresse und spricht HTTP ohne TLS
-      (<xref linkend="install-configuring"/>) – und was vor dem Server steht, hat seine
+      (<xref linkend="install-configuring-front"/>) – und was vor dem Server steht, hat seine
       eigenen Kosten. Außerdem sind zweitausend Ressourcen zweier Typen eine kleine
       Datenbank: Die Szenarien sagen, was eine Anfrage den Server kostet, nicht, wie
       sich eine Suche in einer großen Datenbank verhält.</para>

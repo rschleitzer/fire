@@ -268,7 +268,7 @@ Content-Length: 27470</screen>
     <title>Eine Antwort der API als Seite</title>
     <para><indexterm><primary>HTML</primary></indexterm><indexterm><primary><literal>Accept</literal></primary></indexterm><indexterm><primary><literal>_format</literal></primary></indexterm>Jede
       Antwort der API, die eine Ressource ist, gibt es in drei Formen: JSON,
-      XML und HTML (<xref linkend="user-overview"/>). Als HTML kommt sie,
+      XML und HTML (<xref linkend="user-overview-formats"/>). Als HTML kommt sie,
       wenn im Query-String <literal>_format=html</literal> oder
       <literal>_format=text/html</literal> steht. Sie kommt auch dann als
       HTML, wenn es kein <literal>_format</literal> gibt und die Kopfzeile
@@ -406,7 +406,7 @@ Content-Length: 267
     <para><indexterm><primary><literal>Binary</literal></primary><secondary>von einem Browser verlangt</secondary></indexterm>Beim
       Lesen eines <literal>Binary</literal>, das Daten hat, bekommt auch
       ein Browser die Bytes dieser Daten und keine Seite
-      (<xref linkend="user-bundles"/>); eine Suche nach
+      (<xref linkend="user-bundles-binary"/>); eine Suche nach
       <literal>Binary</literal> ergibt die Bundle-Seite. Die Bytes kommen
       mit denselben zwei Kopfzeilen: Ein Browser zeigt ein Bild, einen Text
       oder eine gespeicherte HTML-Seite, doch diese Seite führt kein Skript
@@ -440,7 +440,7 @@ Content-Length: 8
       Seite nennt ihre Skripte und Stilvorlagen mit Pfaden, die an der Wurzel
       des Hosts beginnen, und ebenso nennen die Skripte die API:
       <uri>/js/</uri>, <uri>/css/</uri>, <uri>/fire/</uri>. Was vor dem
-      Server steht (<xref linkend="install-configuring"/>), muss diese drei
+      Server steht (<xref linkend="install-configuring-front"/>), muss diese drei
       Pfade unverändert weitergeben. Auch ein Server ohne Web-Verzeichnis
       antwortet mit der Seite; die Skripte werden dann nicht gefunden, und
       ein Browser zeigt eine leere Seite.</para>
@@ -468,10 +468,10 @@ Content-Length: 8
         <para>eine Reihe von Links: <guilabel>JSON</guilabel> und
           <guilabel>XML</guilabel> sowie die Links zu anderen Seiten des
           Ergebnisses, die das Bundle hat, benannt nach ihrer Beziehung:
-          <guilabel>next</guilabel> (nächste),
-          <guilabel>previous</guilabel> (vorige),
-          <guilabel>first</guilabel> (erste), <guilabel>last</guilabel>
-          (letzte);</para>
+          <guilabel>next</guilabel> (nächste) und
+          <guilabel>previous</guilabel> (vorige); auch
+          <guilabel>first</guilabel> (erste) und <guilabel>last</guilabel>
+          (letzte) kennt das Skript, doch der Server sendet sie nicht;</para>
       </listitem>
       <listitem>
         <para>eine Tabelle mit einer Zeile für jeden Eintrag des
@@ -532,7 +532,7 @@ Content-Length: 8
         spitzen Klammern und erzeugt kein Element der Seite.</para>
       <para><indexterm><primary>Blättern</primary></indexterm>Die Links zu
         anderen Seiten eines Ergebnisses sind die des Bundles
-        (<xref linkend="user-search"/>), jedoch ohne den Host: Der Browser
+        (<xref linkend="user-search-paging"/>), jedoch ohne den Host: Der Browser
         fragt den Server, von dem er die Seite hat, und die Antwort ist die
         nächste Bundle-Seite. Das gilt auch für eine Historie. Aus einem
         Link, der nicht zu einer Adresse unter <uri>/fire</uri> führt, wird
@@ -586,7 +586,7 @@ FHIR='Accept: application/fhir+json'</programlisting>
         Kopfzeilen an die Adresse, die der Browser zeigt, ohne deren
         <literal>_format</literal>, falls sie eines hat. Das ist ein
         bedingtes Löschen mit dem Query-String der Seite
-        (<xref linkend="user-rest"/>).</para>
+        (<xref linkend="user-rest-conditional-delete"/>).</para>
       <warning>
         <para><indexterm><primary>Delete all</primary></indexterm><guibutton>Delete
           all</guibutton> beschränkt sich nicht auf die Zeilen der Seite.
@@ -642,7 +642,7 @@ FHIR='Accept: application/fhir+json'</programlisting>
         dazu noch zeigt. Hat die Antwort keinen Rumpf, wie es bei 405 der Fall
         ist, so besteht die Meldung nur aus dem Status. Gelöscht wird dabei so,
         wie die API löscht: Die Versionen bleiben in der Historie, und
-        <xref linkend="user-databases"/> sagt, wie gelöschte Ressourcen
+        <xref linkend="user-databases-upkeep"/> sagt, wie gelöschte Ressourcen
         wiederhergestellt oder endgültig entfernt werden.</para>
     </section>
 
@@ -667,8 +667,9 @@ FHIR='Accept: application/fhir+json'</programlisting>
         bekommt dieselbe Seite, ebenso die Historie eines Typs und die
         Gesamthistorie. Für jede Version gibt es eine Zeile, und der Typ
         darin führt zu dieser Version. Eine Löschung ist ein Eintrag ohne
-        Ressource. In ihrer Zeile stehen der Typ, die ID und die Zeit der
-        Löschung und in der Spalte <guilabel>Version</guilabel> das Wort
+        Ressource. In ihrer Zeile stehen der Typ, die ID, als Zeit die der Version,
+        die durch die Löschung endete (<xref linkend="user-rest-delete"/>), und in der Spalte
+        <guilabel>Version</guilabel> das Wort
         <computeroutput>deleted</computeroutput> (gelöscht); die Zeile hat
         kein Kontrollkästchen und führt nirgendwohin.</para>
       <para>Die Schaltflächen gibt es auch bei einer Historie.
@@ -698,7 +699,7 @@ FHIR='Accept: application/fhir+json'</programlisting>
           <listitem>
             <para>Das Skript macht aus dem Inhalt des Formulars eine Ressource
               und sendet sie als JSON. Hat das Formular eine ID, so ist das
-              eine Aktualisierung (<xref linkend="user-rest"/>):</para>
+              eine Aktualisierung (<xref linkend="user-rest-update"/>):</para>
             <programlisting language="sh">curl -s -i -X PUT -H "$PAGE" -H "$FHIR" -H 'If-Match: W/"1"' \
   "$BASE/Patient/$a" -d \
   '{"resourceType":"Patient","id":"'"$a"'","gender":"male"}' |
@@ -769,7 +770,7 @@ ETag: W/"1"</screen>
             <para>mit der Version, die das Formular zeigt, und ohne Rumpf. Der
               Server entfernt die aktuelle Version endgültig, auch aus der
               Historie, und die Version davor ist wieder die aktuelle
-              (<xref linkend="user-databases"/>). Der Browser geht dann zu der
+              (<xref linkend="user-databases-rollback"/>). Der Browser geht dann zu der
               Version, die der Server in seiner Antwort nennt.</para>
             <para>In zwei Fällen wird ein Rollback abgelehnt. Dann ist nichts
               geändert, die Seite bleibt stehen, und oben steht
@@ -816,7 +817,7 @@ ETag: W/"1"</screen>
         gezeigt, <uri>/fire/Patient/&lt;id&gt;</uri>, und führt so zu deren
         Ressourcenseite. Der Text des Links ist ein Name, nach dem das Skript
         den Server fragt, mit der erweiterten Anfrage, die
-        <xref linkend="user-bundles"/> beschreibt:</para>
+        <xref linkend="user-bundles-autocomplete"/> beschreibt:</para>
       <programlisting language="sh">curl -s "$BASE/Patient/\$autocomplete?_id=$a&amp;_autocomplete=name"</programlisting>
       <screen>["Chalmers"]</screen>
       <para>Der erste Wert der Antwort ist der Text. So fragt das Skript bei
@@ -952,7 +953,7 @@ ETag: W/"1"</screen>
     <para><indexterm><primary>Validierung</primary><secondary>dessen, was eine Seite sendet</secondary></indexterm>Die
       Seite prüft nichts. Was in den Feldern steht, wird gesendet, und der
       Server validiert es wie jede Ressource
-      (<xref linkend="user-rest"/>); was er ablehnt, steht oben auf der
+      (<xref linkend="user-rest-validation"/>); was er ablehnt, steht oben auf der
       Seite:</para>
     <programlisting language="sh">curl -s -X PUT -H "$PAGE" -H "$FHIR" -H 'If-Match: W/"2"' \
   "$BASE/Patient/$a" -d \
@@ -1036,7 +1037,7 @@ ETag: W/"1"</screen>
       Seiten sind Werkzeuge für den, der einen Server betreibt und seine Daten
       kennt. Aus dem, was dieses Kapitel gesagt hat, folgt dreierlei.</para>
     <para>Der Server authentifiziert niemanden
-      (<xref linkend="install-configuring"/>): Wer ihn mit einem Browser
+      (<xref linkend="install-configuring-front"/>): Wer ihn mit einem Browser
       erreicht, dem stehen die Schaltflächen zur Verfügung, und eine Seite
       fragt ein einziges Mal nach, in einem Dialog, bevor sie löscht oder
       eine Version zurücknimmt.
@@ -1051,9 +1052,9 @@ ETag: W/"1"</screen>
       ein Link, den jemand in ein Narrativ geschrieben hat, führt, wohin
       sein Verfasser wollte. Er sendet ein GET, und kein GET ändert etwas,
       auch nicht bei den Anfragen zur Pflege der Datenbank
-      (<xref linkend="user-databases"/>). Eine Änderung, die eine Seite
+      (<xref linkend="user-databases-upkeep"/>). Eine Änderung, die eine Seite
       einer anderen Website den Browser senden lässt, wird abgelehnt
-      (<xref linkend="install-configuring-origins"/>). Beides fragt nicht,
+      (<xref linkend="install-configuring-origins"/>). Keines von beiden fragt,
       wer vor dem Browser sitzt: Was vor dem Server steht, sollte
       <uri>/admin</uri> und <uri>/purgeschema</uri> für alle sperren, die nur
       die Seiten benutzen.</para>
